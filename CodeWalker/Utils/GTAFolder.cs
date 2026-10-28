@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -155,6 +155,7 @@ namespace CodeWalker
                 steamPathValue = steamPathValue.Substring(0, steamPathValue.LastIndexOf("\\GTAV"));
             }
 
+            //ValidateGTAFolder rejects null/empty, so a missing registry value can't sneak in.
             if(ValidateGTAFolder(steamPathValue, false))
             {
                 matches.Add("Steam", steamPathValue);
@@ -179,7 +180,22 @@ namespace CodeWalker
 
             if(AutoDetectFolder(out Dictionary<string, string> matches))
             {
-                var match = matches.First();
+                //Prefer a folder that actually contains the game, rather than whichever entry
+                //happens to come first. A stale Steam value used to win here and get written
+                //into the settings, pointing CodeWalker at a folder that doesn't exist.
+                KeyValuePair<string, string> match = default(KeyValuePair<string, string>);
+                foreach (var m in matches)
+                {
+                    if (match.Key == null)
+                    {
+                        match = m; //fallback: first entry
+                    }
+                    if (ValidateGTAFolder(m.Value, IsGen9Folder(m.Value)))
+                    {
+                        match = m; //preferred: a folder that actually contains the game
+                        break;
+                    }
+                }
                 source = match.Key;
                 return match.Value;
             }

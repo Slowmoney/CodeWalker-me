@@ -1,4 +1,4 @@
-﻿using CodeWalker.GameFiles;
+using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
@@ -43,6 +43,7 @@ namespace CodeWalker
 
         bool MouseLButtonDown = false;
         bool MouseRButtonDown = false;
+        bool MouseMButtonDown = false;
         int MouseX;
         int MouseY;
         System.Drawing.Point MouseDownPoint;
@@ -76,6 +77,22 @@ namespace CodeWalker
 
 
         Ped SelectedPed = new Ped();
+
+        //External clothing packs added by the user via "Add pack...". These are plain folders of
+        //.ydd/.ytd files that are not installed into GTA V, so PedViewer can't see them otherwise.
+        List<PedPack> Packs = new List<PedPack>();
+        //The pack currently being previewed, and the component selected from it per slot.
+        PedPack ActivePack = null;
+        Dictionary<int, PedPackComponent> ActivePackSelection = new Dictionary<int, PedPackComponent>();
+        //Remembers the last pack folder, so adding another pack starts where you left off.
+        string LastPackFolder = null;
+
+        //The ped's own default component selection (drawable + texture) per slot, captured when
+        //the ped is loaded. Switching to a pack that doesn't cover a slot restores this, instead
+        //of leaving the previous pack's part in place.
+        string[] DefaultComponentNames = new string[12];
+        string[] DefaultTextureNames = new string[12];
+        bool restoringDefaults = false;
 
 
         ComboBox[] ComponentComboBoxes = null;
@@ -347,8 +364,29 @@ namespace CodeWalker
             GameFileCache.LoadVehicles = false;
             GameFileCache.LoadArchetypes = false;//to speed things up a little
             GameFileCache.BuildExtendedJenkIndex = false;//to speed things up a little
+
+            //The cache object is created in the constructor, before Init() confirmed the game
+            //folder. Push the now-validated path in before it scans, otherwise it would keep
+            //using whatever folder was current earlier and fail with "folder not found".
+            GameFileCache.SetGTAFolder(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9);
             GameFileCache.DoFullStringIndex = true;//to get all global text from DLC...
-            GameFileCache.Init(UpdateStatus, LogError);
+            try
+            {
+                GameFileCache.Init(UpdateStatus, LogError);
+            }
+            catch (Exception ex)
+            {
+                //A bad/missing game folder used to crash the app on a background thread, which
+                //just closed the window with no explanation. Report it and close cleanly instead.
+                Invoke(new Action(() =>
+                {
+                    MessageBox.Show("Failed to load the GTA V folder:\n\n" + ex.Message,
+                        "CodeWalker", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Close();
+                }));
+                running = false;
+                return;
+            }
 
             //UpdateDlcListComboBox(gameFileCache.DlcNameList);
 
@@ -750,6 +788,9 @@ namespace CodeWalker
                 }
             }
 
+            //remember what the ped wears by default, so a pack switch can fall back to it.
+            CaptureDefaultComponents();
+
             ClipDictComboBox.Text = SelectedPed.InitData?.ClipDictionaryName ?? "";
             ClipComboBox.Text = "idle";
 
@@ -812,14 +853,342 @@ namespace CodeWalker
 
         private void SetComponentDrawable(int index, object comboObj)
         {
+            //When a pack is active, its entries are PackComboItems and are applied directly
+            //from the pack's own files (they're not in the GTA ped dicts).
+            if (comboObj is PackComboItem)
+            {
+                SetPackComponent(index, comboObj);
+                return;
+            }
 
             var comboItem = comboObj as ComponentComboItem;
             var name = comboItem?.DrawableName;
             var tex = comboItem?.TextureName;
 
+            //Restoring a default passes through here too, so make sure the slot is fully reset:
+            //SetComponentDrawable handles the normal case, but a slot that previously held a pack
+            //part needs its external texture reference cleared as well.
             SelectedPed.SetComponentDrawable(index, name, tex, GameFileCache);
 
+            if (restoringDefaults)
+            {
+                ActivePackSelection.Remove(index);
+            }
+
             UpdateModelsUI();
+        }
+
+
+
+
+        //=========================================================================
+        //  External clothing packs
+        //=========================================================================
+
+        private void AddPackButton_Click(object sender, EventArgs e)
+        {
+            //Editable-path dialog instead of FolderBrowserDialog: pack paths are deep and
+            //clicking through the tree every time is painful.
+            using (var f = new SelectPackFolderForm(LastPackFolder))
+            {
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+
+                var folder = f.SelectedFolder;
+                LastPackFolder = folder;
+
+                PedPack pack = null;
+                try
+                {
+                    pack = PedPack.Load(folder, UpdateStatus);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Failed to load pack:\n" + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                if ((pack == null) || (pack.TotalComponentCount == 0))
+                {
+                    var msg = "No usable ped components were found in:\n" + folder +
+                              "\n\nExpected files named like <type>_<index>_<suffix>.ydd " +
+                              "(for example jbib_000_u.ydd).";
+                    if (pack?.Warnings.Count > 0)
+                    {
+                        msg += "\n\n" + string.Join("\n", pack.Warnings.Take(10));
+                    }
+                    MessageBox.Show(msg, "Nothing loaded", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                Packs.Add(pack);
+                PackComboBox.Items.Add(pack);
+                PackComboBox.SelectedItem = pack;
+
+                if (pack.Warnings.Count > 0)
+                {
+                    LogError("Pack " + pack.Name + " loaded with " + pack.Warnings.Count + " warning(s):");
+                    foreach (var w in pack.Warnings.Take(20))
+                    {
+                        LogError("  " + w);
+                    }
+                }
+
+                UpdateStatus(pack.GetSummary());
+            }
+        }
+
+        private void RemovePackButton_Click(object sender, EventArgs e)
+        {
+            if (ActivePack == null) return;
+
+            Packs.Remove(ActivePack);
+            PackComboBox.Items.Remove(ActivePack);
+
+            if (PackComboBox.Items.Count > 0)
+            {
+                PackComboBox.SelectedIndex = 0;
+            }
+            else
+            {
+                SetActivePack(null);
+            }
+        }
+
+        private void PackComboBox_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            SetActivePack(PackComboBox.SelectedItem as PedPack);
+        }
+
+        /// <summary>
+        /// Makes the given pack the active one and fills the component dropdowns with
+        /// whatever the pack provides. Slots the pack doesn't cover are left untouched.
+        /// </summary>
+        private void SetActivePack(PedPack pack)
+        {
+            ActivePack = pack;
+            ActivePackSelection.Clear();
+
+            if (pack == null)
+            {
+                RemovePackButton.Enabled = false;
+
+                //no pack: every slot goes back to the ped's own default part.
+                RestoreDefaultComponents();
+                UpdateStatus("No pack selected");
+                return;
+            }
+
+            RemovePackButton.Enabled = true;
+
+            for (int i = 0; i < 12; i++)
+            {
+                var type = (PedComponentType)i;
+                var comps = pack.GetComponents(type);
+
+                if (comps.Count > 0)
+                {
+                    //this pack covers the slot - show its parts.
+                    PopulatePackCombo(ComponentComboBoxes[i], comps);
+                }
+                else
+                {
+                    //this pack has nothing for the slot. Put the ped's own default back, both in
+                    //the dropdown and on the model, rather than leaving the old pack's part.
+                    RestoreDefaultComponent(i);
+                }
+            }
+
+            UpdateStatus(pack.GetSummary());
+        }
+
+        /// <summary>
+        /// Records the ped's default drawable/texture name for each slot, straight after the
+        /// ped is loaded and its component dropdowns are populated.
+        /// </summary>
+        private void CaptureDefaultComponents()
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                var item = ComponentComboBoxes[i].SelectedItem as ComponentComboItem;
+                DefaultComponentNames[i] = item?.DrawableName;
+                DefaultTextureNames[i] = item?.TextureName;
+            }
+        }
+
+        /// <summary>
+        /// Puts a single slot back to the ped's default: re-populates the dropdown with the
+        /// ped's variations and re-selects the default entry.
+        /// </summary>
+        private void RestoreDefaultComponent(int index)
+        {
+            var c = ComponentComboBoxes[index];
+            var vi = SelectedPed.Ymt?.VariationInfo;
+
+            //rebuild the dropdown from the ped's own variation data.
+            ClearCombo(c);
+            if (vi != null)
+            {
+                PopulateCompCombo(c, vi.GetComponentData(index));
+            }
+
+            //re-select the default entry. SelectComponentComboItem also applies it to the ped.
+            SelectComponentComboItem(c, DefaultComponentNames[index], DefaultTextureNames[index]);
+        }
+
+        private void RestoreDefaultComponents()
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                RestoreDefaultComponent(i);
+            }
+        }
+
+        /// <summary>
+        /// Selects the dropdown entry matching the given drawable/texture names, which in turn
+        /// applies it to the ped via the combo's SelectedIndexChanged handler.
+        /// </summary>
+        private void SelectComponentComboItem(ComboBox c, string drawablename, string texname)
+        {
+            //Restoring a default must not be mistaken for the user picking a pack part.
+            restoringDefaults = true;
+            try
+            {
+                if (string.IsNullOrEmpty(drawablename))
+                {
+                    c.SelectedIndex = 0; //the blank "none" entry
+                    return;
+                }
+
+                for (int i = 0; i < c.Items.Count; i++)
+                {
+                    var item = c.Items[i] as ComponentComboItem;
+                    if (item == null) continue;
+                    if (!string.Equals(item.DrawableName, drawablename, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(item.TextureName, texname, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    c.SelectedIndex = i;
+                    return;
+                }
+
+                //no exact match: fall back to matching the drawable alone.
+                for (int i = 0; i < c.Items.Count; i++)
+                {
+                    var item = c.Items[i] as ComponentComboItem;
+                    if (item == null) continue;
+                    if (!string.Equals(item.DrawableName, drawablename, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    c.SelectedIndex = i;
+                    return;
+                }
+
+                //still nothing - clear the slot rather than leaving a stale part showing.
+                c.SelectedIndex = 0;
+            }
+            finally
+            {
+                restoringDefaults = false;
+            }
+        }
+
+        /// <summary>
+        /// Fills a component dropdown with the pack's entries for that slot.
+        /// </summary>
+        private void PopulatePackCombo(ComboBox c, List<PedPackComponent> comps)
+        {
+            c.Items.Clear();
+            c.Items.Add("");
+
+            foreach (var comp in comps)
+            {
+                foreach (var tex in GetOrderedTextures(comp))
+                {
+                    c.Items.Add(new PackComboItem(comp, tex));
+                }
+            }
+
+            if (c.Items.Count > 1)
+            {
+                c.SelectedIndex = 1;
+            }
+        }
+
+        /// <summary>
+        /// Textures in variant order (a, b, c...), with the no-texture case handled by the caller.
+        /// </summary>
+        private IEnumerable<PedPackTexture> GetOrderedTextures(PedPackComponent comp)
+        {
+            if (comp.Textures.Count == 0)
+            {
+                yield return null; //the drawable alone, using its embedded textures if any
+                yield break;
+            }
+
+            foreach (var tex in comp.Textures.Values.OrderBy(t => t.Variant, StringComparer.OrdinalIgnoreCase))
+            {
+                yield return tex;
+            }
+        }
+
+        /// <summary>
+        /// Applies a pack component to the ped. The drawable goes into the component slot, and
+        /// the chosen .ytd becomes the diffuse override so the external texture is actually used.
+        /// </summary>
+        private void SetPackComponent(int index, object comboObj)
+        {
+            var item = comboObj as PackComboItem;
+            if (item == null)
+            {
+                //empty selection: clear this slot
+                if (ActivePack != null)
+                {
+                    SelectedPed.Drawables[index] = null;
+                    SelectedPed.Textures[index] = null;
+                    SelectedPed.DrawableNames[index] = null;
+                    ActivePackSelection.Remove(index);
+                    UpdateModelsUI();
+                }
+                return;
+            }
+
+            var comp = item.Component;
+            var tex = item.Texture;
+
+            if (comp?.Drawable == null) return;
+
+            //ShallowCopy so that two slots (or a pack reload) can't fight over the same drawable object.
+            SelectedPed.Drawables[index] = comp.Drawable.ShallowCopy() as Drawable;
+            SelectedPed.DrawableNames[index] = comp.DrawableName;
+            SelectedPed.Textures[index] = tex?.Texture; //null is fine: falls back to embedded textures
+
+            ActivePackSelection[index] = comp;
+
+            UpdateModelsUI();
+
+            var msg = comp.DrawableName;
+            if (tex != null) msg += " + " + tex.Name;
+            UpdateStatus("Component " + index + ": " + msg);
+        }
+
+        /// <summary>
+        /// One entry in a pack component dropdown: a drawable plus (optionally) one of its textures.
+        /// </summary>
+        public class PackComboItem
+        {
+            public PedPackComponent Component { get; set; }
+            public PedPackTexture Texture { get; set; }
+
+            public PackComboItem(PedPackComponent comp, PedPackTexture tex)
+            {
+                Component = comp;
+                Texture = tex;
+            }
+
+            public override string ToString()
+            {
+                if (Component == null) return "";
+                if (Texture == null) return Component.DrawableName;
+                return Component.DrawableName + " + " + Texture.Variant;
+            }
         }
 
 
@@ -1070,6 +1439,7 @@ namespace CodeWalker
             {
                 case MouseButtons.Left: MouseLButtonDown = true; break;
                 case MouseButtons.Right: MouseRButtonDown = true; break;
+                case MouseButtons.Middle: MouseMButtonDown = true; break;
             }
 
             if (!ToolsPanelShowButton.Focused)
@@ -1079,6 +1449,14 @@ namespace CodeWalker
 
             MouseDownPoint = e.Location;
             MouseLastPoint = MouseDownPoint;
+
+            if (MouseMButtonDown)
+            {
+                //Blender-style navigation: MMB orbits (Shift+MMB pans).
+                MouseX = e.X;
+                MouseY = e.Y;
+                return;
+            }
 
             if (MouseLButtonDown)
             {
@@ -1099,6 +1477,7 @@ namespace CodeWalker
             {
                 case MouseButtons.Left: MouseLButtonDown = false; break;
                 case MouseButtons.Right: MouseRButtonDown = false; break;
+                case MouseButtons.Middle: MouseMButtonDown = false; break;
             }
 
 
@@ -1117,6 +1496,22 @@ namespace CodeWalker
             //{
             //    dy = -dy;
             //}
+
+            if (MouseMButtonDown)
+            {
+                //Blender-style navigation: MMB orbits, Shift+MMB pans.
+                if (Input.ShiftPressed)
+                {
+                    camera.Pan(dx, dy);
+                }
+                else
+                {
+                    RotateCam(dx, dy);
+                }
+
+                UpdateMousePosition(e);
+                return;
+            }
 
             //if (ControlMode == WorldControlMode.Free && !ControlBrushEnabled)
             {

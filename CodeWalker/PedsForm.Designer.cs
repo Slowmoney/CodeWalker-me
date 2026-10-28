@@ -1,4 +1,4 @@
-﻿namespace CodeWalker
+namespace CodeWalker
 {
     partial class PedsForm
     {
@@ -76,6 +76,10 @@
             this.PedNameComboBox = new System.Windows.Forms.ComboBox();
             this.StatsUpdateTimer = new System.Windows.Forms.Timer(this.components);
             this.ToolsPedTabPage = new System.Windows.Forms.TabPage();
+            this.PackComboBox = new System.Windows.Forms.ComboBox();
+            this.AddPackButton = new System.Windows.Forms.Button();
+            this.RemovePackButton = new System.Windows.Forms.Button();
+            this.label24 = new System.Windows.Forms.Label();
             this.EnableRootMotionCheckBox = new System.Windows.Forms.CheckBox();
             this.label23 = new System.Windows.Forms.Label();
             this.label22 = new System.Windows.Forms.Label();
@@ -630,7 +634,7 @@
             // label3
             // 
             this.label3.AutoSize = true;
-            this.label3.Location = new System.Drawing.Point(3, 11);
+            this.label3.Location = new System.Drawing.Point(3, 75);
             this.label3.Name = "label3";
             this.label3.Size = new System.Drawing.Size(29, 13);
             this.label3.TabIndex = 1;
@@ -643,7 +647,7 @@
             this.PedNameComboBox.AutoCompleteMode = System.Windows.Forms.AutoCompleteMode.SuggestAppend;
             this.PedNameComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.PedNameComboBox.FormattingEnabled = true;
-            this.PedNameComboBox.Location = new System.Drawing.Point(54, 8);
+            this.PedNameComboBox.Location = new System.Drawing.Point(54, 72);
             this.PedNameComboBox.Name = "PedNameComboBox";
             this.PedNameComboBox.Size = new System.Drawing.Size(182, 21);
             this.PedNameComboBox.TabIndex = 0;
@@ -657,6 +661,10 @@
             // 
             // ToolsPedTabPage
             // 
+            this.ToolsPedTabPage.Controls.Add(this.PackComboBox);
+            this.ToolsPedTabPage.Controls.Add(this.AddPackButton);
+            this.ToolsPedTabPage.Controls.Add(this.RemovePackButton);
+            this.ToolsPedTabPage.Controls.Add(this.label24);
             this.ToolsPedTabPage.Controls.Add(this.EnableRootMotionCheckBox);
             this.ToolsPedTabPage.Controls.Add(this.label23);
             this.ToolsPedTabPage.Controls.Add(this.label22);
@@ -697,10 +705,52 @@
             this.ToolsPedTabPage.Text = "Ped";
             this.ToolsPedTabPage.UseVisualStyleBackColor = true;
             // 
+            // label24
+            // 
+            this.label24.AutoSize = true;
+            this.label24.Location = new System.Drawing.Point(3, 11);
+            this.label24.Name = "label24";
+            this.label24.Size = new System.Drawing.Size(35, 13);
+            this.label24.TabIndex = 33;
+            this.label24.Text = "Pack:";
+            // 
+            // PackComboBox
+            // 
+            this.PackComboBox.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.PackComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.PackComboBox.FormattingEnabled = true;
+            this.PackComboBox.Location = new System.Drawing.Point(54, 8);
+            this.PackComboBox.Name = "PackComboBox";
+            this.PackComboBox.Size = new System.Drawing.Size(182, 21);
+            this.PackComboBox.TabIndex = 34;
+            this.PackComboBox.SelectedIndexChanged += new System.EventHandler(this.PackComboBox_SelectedIndexChanged);
+            // 
+            // AddPackButton
+            // 
+            this.AddPackButton.Location = new System.Drawing.Point(54, 33);
+            this.AddPackButton.Name = "AddPackButton";
+            this.AddPackButton.Size = new System.Drawing.Size(88, 23);
+            this.AddPackButton.TabIndex = 35;
+            this.AddPackButton.Text = "Add pack...";
+            this.AddPackButton.UseVisualStyleBackColor = true;
+            this.AddPackButton.Click += new System.EventHandler(this.AddPackButton_Click);
+            // 
+            // RemovePackButton
+            // 
+            this.RemovePackButton.Enabled = false;
+            this.RemovePackButton.Location = new System.Drawing.Point(148, 33);
+            this.RemovePackButton.Name = "RemovePackButton";
+            this.RemovePackButton.Size = new System.Drawing.Size(88, 23);
+            this.RemovePackButton.TabIndex = 36;
+            this.RemovePackButton.Text = "Remove";
+            this.RemovePackButton.UseVisualStyleBackColor = true;
+            this.RemovePackButton.Click += new System.EventHandler(this.RemovePackButton_Click);
+            // 
             // EnableRootMotionCheckBox
             // 
             this.EnableRootMotionCheckBox.AutoSize = true;
-            this.EnableRootMotionCheckBox.Location = new System.Drawing.Point(54, 503);
+            this.EnableRootMotionCheckBox.Location = new System.Drawing.Point(54, 567);
             this.EnableRootMotionCheckBox.Name = "EnableRootMotionCheckBox";
             this.EnableRootMotionCheckBox.Size = new System.Drawing.Size(114, 17);
             this.EnableRootMotionCheckBox.TabIndex = 32;
@@ -711,7 +761,7 @@
             // label23
             // 
             this.label23.AutoSize = true;
-            this.label23.Location = new System.Drawing.Point(3, 422);
+            this.label23.Location = new System.Drawing.Point(3, 486);
             this.label23.Name = "label23";
             this.label23.Size = new System.Drawing.Size(56, 13);
             this.label23.TabIndex = 31;
@@ -720,7 +770,7 @@
             // label22
             // 
             this.label22.AutoSize = true;
-            this.label22.Location = new System.Drawing.Point(24, 472);
+            this.label22.Location = new System.Drawing.Point(24, 536);
             this.label22.Name = "label22";
             this.label22.Size = new System.Drawing.Size(27, 13);
             this.label22.TabIndex = 30;
@@ -733,7 +783,7 @@
             this.ClipComboBox.AutoCompleteMode = System.Windows.Forms.AutoCompleteMode.SuggestAppend;
             this.ClipComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.ClipComboBox.FormattingEnabled = true;
-            this.ClipComboBox.Location = new System.Drawing.Point(54, 469);
+            this.ClipComboBox.Location = new System.Drawing.Point(54, 533);
             this.ClipComboBox.Name = "ClipComboBox";
             this.ClipComboBox.Size = new System.Drawing.Size(182, 21);
             this.ClipComboBox.TabIndex = 29;
@@ -742,7 +792,7 @@
             // label21
             // 
             this.label21.AutoSize = true;
-            this.label21.Location = new System.Drawing.Point(2, 445);
+            this.label21.Location = new System.Drawing.Point(2, 509);
             this.label21.Name = "label21";
             this.label21.Size = new System.Drawing.Size(49, 13);
             this.label21.TabIndex = 28;
@@ -755,7 +805,7 @@
             this.ClipDictComboBox.AutoCompleteMode = System.Windows.Forms.AutoCompleteMode.SuggestAppend;
             this.ClipDictComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.CustomSource;
             this.ClipDictComboBox.FormattingEnabled = true;
-            this.ClipDictComboBox.Location = new System.Drawing.Point(54, 442);
+            this.ClipDictComboBox.Location = new System.Drawing.Point(54, 506);
             this.ClipDictComboBox.Name = "ClipDictComboBox";
             this.ClipDictComboBox.Size = new System.Drawing.Size(182, 21);
             this.ClipDictComboBox.TabIndex = 27;
@@ -764,7 +814,7 @@
             // label20
             // 
             this.label20.AutoSize = true;
-            this.label20.Location = new System.Drawing.Point(22, 373);
+            this.label20.Location = new System.Drawing.Point(22, 437);
             this.label20.Name = "label20";
             this.label20.Size = new System.Drawing.Size(29, 13);
             this.label20.TabIndex = 26;
@@ -778,7 +828,7 @@
             this.CompJbibComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompJbibComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompJbibComboBox.FormattingEnabled = true;
-            this.CompJbibComboBox.Location = new System.Drawing.Point(54, 370);
+            this.CompJbibComboBox.Location = new System.Drawing.Point(54, 434);
             this.CompJbibComboBox.Name = "CompJbibComboBox";
             this.CompJbibComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompJbibComboBox.TabIndex = 25;
@@ -787,7 +837,7 @@
             // label18
             // 
             this.label18.AutoSize = true;
-            this.label18.Location = new System.Drawing.Point(19, 346);
+            this.label18.Location = new System.Drawing.Point(19, 410);
             this.label18.Name = "label18";
             this.label18.Size = new System.Drawing.Size(32, 13);
             this.label18.TabIndex = 24;
@@ -801,7 +851,7 @@
             this.CompDeclComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompDeclComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompDeclComboBox.FormattingEnabled = true;
-            this.CompDeclComboBox.Location = new System.Drawing.Point(54, 343);
+            this.CompDeclComboBox.Location = new System.Drawing.Point(54, 407);
             this.CompDeclComboBox.Name = "CompDeclComboBox";
             this.CompDeclComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompDeclComboBox.TabIndex = 23;
@@ -810,7 +860,7 @@
             // label17
             // 
             this.label17.AutoSize = true;
-            this.label17.Location = new System.Drawing.Point(17, 319);
+            this.label17.Location = new System.Drawing.Point(17, 383);
             this.label17.Name = "label17";
             this.label17.Size = new System.Drawing.Size(34, 13);
             this.label17.TabIndex = 22;
@@ -824,7 +874,7 @@
             this.CompTaskComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompTaskComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompTaskComboBox.FormattingEnabled = true;
-            this.CompTaskComboBox.Location = new System.Drawing.Point(54, 316);
+            this.CompTaskComboBox.Location = new System.Drawing.Point(54, 380);
             this.CompTaskComboBox.Name = "CompTaskComboBox";
             this.CompTaskComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompTaskComboBox.TabIndex = 21;
@@ -833,7 +883,7 @@
             // label16
             // 
             this.label16.AutoSize = true;
-            this.label16.Location = new System.Drawing.Point(17, 292);
+            this.label16.Location = new System.Drawing.Point(17, 356);
             this.label16.Name = "label16";
             this.label16.Size = new System.Drawing.Size(34, 13);
             this.label16.TabIndex = 20;
@@ -847,7 +897,7 @@
             this.CompAccsComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompAccsComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompAccsComboBox.FormattingEnabled = true;
-            this.CompAccsComboBox.Location = new System.Drawing.Point(54, 289);
+            this.CompAccsComboBox.Location = new System.Drawing.Point(54, 353);
             this.CompAccsComboBox.Name = "CompAccsComboBox";
             this.CompAccsComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompAccsComboBox.TabIndex = 19;
@@ -856,7 +906,7 @@
             // label15
             // 
             this.label15.AutoSize = true;
-            this.label15.Location = new System.Drawing.Point(19, 265);
+            this.label15.Location = new System.Drawing.Point(19, 329);
             this.label15.Name = "label15";
             this.label15.Size = new System.Drawing.Size(32, 13);
             this.label15.TabIndex = 18;
@@ -870,7 +920,7 @@
             this.CompTeefComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompTeefComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompTeefComboBox.FormattingEnabled = true;
-            this.CompTeefComboBox.Location = new System.Drawing.Point(54, 262);
+            this.CompTeefComboBox.Location = new System.Drawing.Point(54, 326);
             this.CompTeefComboBox.Name = "CompTeefComboBox";
             this.CompTeefComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompTeefComboBox.TabIndex = 17;
@@ -879,7 +929,7 @@
             // label13
             // 
             this.label13.AutoSize = true;
-            this.label13.Location = new System.Drawing.Point(20, 238);
+            this.label13.Location = new System.Drawing.Point(20, 302);
             this.label13.Name = "label13";
             this.label13.Size = new System.Drawing.Size(31, 13);
             this.label13.TabIndex = 16;
@@ -893,7 +943,7 @@
             this.CompFeetComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompFeetComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompFeetComboBox.FormattingEnabled = true;
-            this.CompFeetComboBox.Location = new System.Drawing.Point(54, 235);
+            this.CompFeetComboBox.Location = new System.Drawing.Point(54, 299);
             this.CompFeetComboBox.Name = "CompFeetComboBox";
             this.CompFeetComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompFeetComboBox.TabIndex = 15;
@@ -902,7 +952,7 @@
             // label12
             // 
             this.label12.AutoSize = true;
-            this.label12.Location = new System.Drawing.Point(15, 211);
+            this.label12.Location = new System.Drawing.Point(15, 275);
             this.label12.Name = "label12";
             this.label12.Size = new System.Drawing.Size(36, 13);
             this.label12.TabIndex = 14;
@@ -916,7 +966,7 @@
             this.CompHandComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompHandComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompHandComboBox.FormattingEnabled = true;
-            this.CompHandComboBox.Location = new System.Drawing.Point(54, 208);
+            this.CompHandComboBox.Location = new System.Drawing.Point(54, 272);
             this.CompHandComboBox.Name = "CompHandComboBox";
             this.CompHandComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompHandComboBox.TabIndex = 13;
@@ -925,7 +975,7 @@
             // label9
             // 
             this.label9.AutoSize = true;
-            this.label9.Location = new System.Drawing.Point(18, 184);
+            this.label9.Location = new System.Drawing.Point(18, 248);
             this.label9.Name = "label9";
             this.label9.Size = new System.Drawing.Size(33, 13);
             this.label9.TabIndex = 12;
@@ -939,7 +989,7 @@
             this.CompLowrComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompLowrComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompLowrComboBox.FormattingEnabled = true;
-            this.CompLowrComboBox.Location = new System.Drawing.Point(54, 181);
+            this.CompLowrComboBox.Location = new System.Drawing.Point(54, 245);
             this.CompLowrComboBox.Name = "CompLowrComboBox";
             this.CompLowrComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompLowrComboBox.TabIndex = 11;
@@ -948,7 +998,7 @@
             // label8
             // 
             this.label8.AutoSize = true;
-            this.label8.Location = new System.Drawing.Point(18, 157);
+            this.label8.Location = new System.Drawing.Point(18, 221);
             this.label8.Name = "label8";
             this.label8.Size = new System.Drawing.Size(33, 13);
             this.label8.TabIndex = 10;
@@ -962,7 +1012,7 @@
             this.CompUpprComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompUpprComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompUpprComboBox.FormattingEnabled = true;
-            this.CompUpprComboBox.Location = new System.Drawing.Point(54, 154);
+            this.CompUpprComboBox.Location = new System.Drawing.Point(54, 218);
             this.CompUpprComboBox.Name = "CompUpprComboBox";
             this.CompUpprComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompUpprComboBox.TabIndex = 9;
@@ -971,7 +1021,7 @@
             // label7
             // 
             this.label7.AutoSize = true;
-            this.label7.Location = new System.Drawing.Point(22, 130);
+            this.label7.Location = new System.Drawing.Point(22, 194);
             this.label7.Name = "label7";
             this.label7.Size = new System.Drawing.Size(29, 13);
             this.label7.TabIndex = 8;
@@ -985,7 +1035,7 @@
             this.CompHairComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompHairComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompHairComboBox.FormattingEnabled = true;
-            this.CompHairComboBox.Location = new System.Drawing.Point(54, 127);
+            this.CompHairComboBox.Location = new System.Drawing.Point(54, 191);
             this.CompHairComboBox.Name = "CompHairComboBox";
             this.CompHairComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompHairComboBox.TabIndex = 7;
@@ -994,7 +1044,7 @@
             // label6
             // 
             this.label6.AutoSize = true;
-            this.label6.Location = new System.Drawing.Point(19, 103);
+            this.label6.Location = new System.Drawing.Point(19, 167);
             this.label6.Name = "label6";
             this.label6.Size = new System.Drawing.Size(32, 13);
             this.label6.TabIndex = 6;
@@ -1008,7 +1058,7 @@
             this.CompBerdComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompBerdComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompBerdComboBox.FormattingEnabled = true;
-            this.CompBerdComboBox.Location = new System.Drawing.Point(54, 100);
+            this.CompBerdComboBox.Location = new System.Drawing.Point(54, 164);
             this.CompBerdComboBox.Name = "CompBerdComboBox";
             this.CompBerdComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompBerdComboBox.TabIndex = 5;
@@ -1017,7 +1067,7 @@
             // label5
             // 
             this.label5.AutoSize = true;
-            this.label5.Location = new System.Drawing.Point(15, 76);
+            this.label5.Location = new System.Drawing.Point(15, 140);
             this.label5.Name = "label5";
             this.label5.Size = new System.Drawing.Size(36, 13);
             this.label5.TabIndex = 4;
@@ -1031,7 +1081,7 @@
             this.CompHeadComboBox.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
             this.CompHeadComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.CompHeadComboBox.FormattingEnabled = true;
-            this.CompHeadComboBox.Location = new System.Drawing.Point(54, 73);
+            this.CompHeadComboBox.Location = new System.Drawing.Point(54, 137);
             this.CompHeadComboBox.Name = "CompHeadComboBox";
             this.CompHeadComboBox.Size = new System.Drawing.Size(182, 21);
             this.CompHeadComboBox.TabIndex = 3;
@@ -1040,7 +1090,7 @@
             // label4
             // 
             this.label4.AutoSize = true;
-            this.label4.Location = new System.Drawing.Point(3, 53);
+            this.label4.Location = new System.Drawing.Point(3, 117);
             this.label4.Name = "label4";
             this.label4.Size = new System.Drawing.Size(69, 13);
             this.label4.TabIndex = 2;
@@ -1164,6 +1214,10 @@
         private System.Windows.Forms.ComboBox PedNameComboBox;
         private System.Windows.Forms.Timer StatsUpdateTimer;
         private System.Windows.Forms.TabPage ToolsPedTabPage;
+        private System.Windows.Forms.ComboBox PackComboBox;
+        private System.Windows.Forms.Button AddPackButton;
+        private System.Windows.Forms.Button RemovePackButton;
+        private System.Windows.Forms.Label label24;
         private System.Windows.Forms.TabControl ToolsTabControl;
         private System.Windows.Forms.Panel ToolsPanel;
         private System.Windows.Forms.Label label5;

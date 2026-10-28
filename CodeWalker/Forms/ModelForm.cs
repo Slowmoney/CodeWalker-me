@@ -1,4 +1,4 @@
-﻿using CodeWalker.GameFiles;
+using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.Utils;
@@ -40,6 +40,7 @@ namespace CodeWalker.Forms
 
         bool MouseLButtonDown = false;
         bool MouseRButtonDown = false;
+        bool MouseMButtonDown = false;
         int MouseX;
         int MouseY;
         System.Drawing.Point MouseDownPoint;
@@ -123,6 +124,12 @@ namespace CodeWalker.Forms
         MetaHash ModelHash;
         Archetype ModelArchetype = null;
         bool EnableRootMotion = false;
+
+        //External texture dictionaries loaded by the user via "Load texture dict...". These are
+        //passed to the renderer as the "extra" dictionary, which is checked first during texture
+        //lookup, so they take priority over (and supplement) any embedded textures.
+        List<YtdFile> ExternalTexDicts = new List<YtdFile>();
+        List<string> ExternalTexDictPaths = new List<string>();
 
 
 
@@ -682,7 +689,7 @@ namespace CodeWalker.Forms
                 {
                     if (ModelArchetype == null) ModelArchetype = TryGetArchetype(ModelHash);
 
-                    Renderer.RenderDrawable(Ydr.Drawable, ModelArchetype, null, ModelHash, null, null, AnimClip);
+                    Renderer.RenderDrawable(Ydr.Drawable, ModelArchetype, null, ModelHash, GetExternalTexDict(), null, AnimClip);
                 }
             }
             else if (Ydd != null)
@@ -696,7 +703,7 @@ namespace CodeWalker.Forms
                         {
                             var arch = TryGetArchetype(kvp.Key);
 
-                            Renderer.RenderDrawable(kvp.Value, arch, null, Ydd.RpfFileEntry.ShortNameHash, null, null, AnimClip);
+                            Renderer.RenderDrawable(kvp.Value, arch, null, Ydd.RpfFileEntry.ShortNameHash, GetExternalTexDict(), null, AnimClip);
                         }
                     }
                 }
@@ -711,7 +718,7 @@ namespace CodeWalker.Forms
                         {
                             if (ModelArchetype == null) ModelArchetype = TryGetArchetype(kvp.Key);
 
-                            Renderer.RenderDrawable(kvp.Value, ModelArchetype, null, kvp.Key, null, null, AnimClip);
+                            Renderer.RenderDrawable(kvp.Value, ModelArchetype, null, kvp.Key, GetExternalTexDict(), null, AnimClip);
                         }
                     }
                 }
@@ -1570,6 +1577,312 @@ namespace CodeWalker.Forms
             }
         }
 
+        /// <summary>
+        /// Combines all user-loaded external texture dictionaries into a single lookup dictionary.
+        /// Returns null when nothing is loaded, so the normal render path is unaffected.
+        /// </summary>
+        private TextureDictionary GetExternalTexDict()
+        {
+            if (ExternalTexDicts.Count == 0) return null;
+
+            //collect textures from all loaded dictionaries as one list, then let
+            //TextureDictionary build its own name-hash index from that list.
+            var textures = new List<Texture>();
+            foreach (var ytd in ExternalTexDicts)
+            {
+                var items = ytd?.TextureDict?.Textures?.data_items;
+                if (items == null) continue;
+                foreach (var tex in items)
+                {
+                    if (tex != null) textures.Add(tex);
+                }
+            }
+            if (textures.Count == 0) return null;
+
+            var combined = new TextureDictionary();
+            combined.BuildFromTextureList(textures);
+            return combined;
+        }
+
+        /// <summary>
+        /// Loads a .ytd file from an arbitrary path on disk and adds it to the external dictionaries.
+        /// Returns null on success, or an error message on failure (so callers can batch-report).
+        /// This is what makes an external texture work with a .ydr that has no embedded textures.
+        /// </summary>
+        private string TryLoadExternalTextureDict(string filename)
+        {
+            if (string.IsNullOrEmpty(filename)) return "empty filename";
+            if (!File.Exists(filename)) return "file not found";
+
+            //don't add the same file twice (e.g. dragging it in again, or a folder overlap).
+            var fullpath = Path.GetFullPath(filename);
+            if (ExternalTexDictPaths.Any(p => string.Equals(p, fullpath, StringComparison.OrdinalIgnoreCase)))
+            {
+                return null; //already loaded, treat as success but add nothing
+            }
+
+            try
+            {
+                var data = File.ReadAllBytes(filename);
+                var ytd = new YtdFile();
+                ytd.Load(data);
+
+                if (ytd.TextureDict == null) return "not a valid texture dictionary";
+
+                ytd.Name = Path.GetFileNameWithoutExtension(filename);
+                ExternalTexDicts.Add(ytd);
+                ExternalTexDictPaths.Add(fullpath);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        /// <summary>Single-file loader used by external callers; reports its own errors.</summary>
+        public bool LoadExternalTextureDict(string filename)
+        {
+            var err = TryLoadExternalTextureDict(filename);
+            if (err != null)
+            {
+                MessageBox.Show("Couldn't load texture dictionary:\n" + filename + "\n\n" + err,
+                    "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+
+            RefreshExternalTextures();
+            UpdateExternalTexDictStatus();
+            return true;
+        }
+
+        /// <summary>
+        /// Loads a batch of texture dictionaries and reports one summary dialog for any failures.
+        /// Used by both the "Load texture dict..." button and drag-and-drop.
+        /// </summary>
+        private void LoadExternalTextureDicts(string[] filenames)
+        {
+            if ((filenames == null) || (filenames.Length == 0)) return;
+
+            var errors = new List<string>();
+            var loaded = 0;
+            var before = ExternalTexDicts.Count;
+
+            foreach (var fn in filenames)
+            {
+                var err = TryLoadExternalTextureDict(fn);
+                if (err != null) errors.Add(Path.GetFileName(fn) + ": " + err);
+                else loaded++;
+            }
+
+            if (loaded > 0)
+            {
+                RefreshExternalTextures();
+                UpdateExternalTexDictStatus();
+
+                //count only the dictionaries added by this batch, for a concise status line.
+                var texcount = ExternalTexDicts
+                    .Skip(before)
+                    .Sum(y => y.TextureDict?.Textures?.data_items?.Length ?? 0);
+
+                var newcount = ExternalTexDicts.Count - before;
+                var msg = (newcount > 0)
+                    ? (newcount + " dict(s), " + texcount + " texture(s) loaded.")
+                    : "Already loaded.";
+                SetTexDictStatus(msg);
+            }
+            else if (errors.Count == 0)
+            {
+                UpdateExternalTexDictStatus();
+                SetTexDictStatus("Already loaded."); //all files were duplicates
+            }
+
+            if (errors.Count > 0)
+            {
+                MessageBox.Show("Some texture dictionaries couldn't be loaded:\n\n" +
+                    string.Join("\n", errors.Take(15)),
+                    "Load texture dictionary", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void LoadTextureDictButton_Click(object sender, EventArgs e)
+        {
+            using (var ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Load texture dictionary";
+                ofd.Filter = "Texture dictionaries (*.ytd)|*.ytd|All files (*.*)|*.*";
+                ofd.Multiselect = true;
+
+                //start in the same RPF folder as the current model, if we know it.
+                var startdir = Path.GetDirectoryName(FilePath);
+                if (!string.IsNullOrEmpty(startdir) && Directory.Exists(startdir))
+                {
+                    ofd.InitialDirectory = startdir;
+                }
+
+                if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+                LoadExternalTextureDicts(ofd.FileNames);
+            }
+        }
+
+
+        //=========================================================================
+        //  Drag and drop of .ytd files onto the viewport
+        //=========================================================================
+
+        /// <summary>
+        /// Collects dropped .ytd paths, descending into any dropped folders.
+        /// </summary>
+        private string[] GetDroppedYtdFiles(DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return null;
+
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if ((paths == null) || (paths.Length == 0)) return null;
+
+            var result = new List<string>();
+            foreach (var path in paths)
+            {
+                try
+                {
+                    if (Directory.Exists(path))
+                    {
+                        result.AddRange(Directory.GetFiles(path, "*.ytd", SearchOption.AllDirectories));
+                    }
+                    else if (path.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.Add(path);
+                    }
+                }
+                catch { } //unreadable folder - just skip it
+            }
+
+            return result.ToArray();
+        }
+
+        private void ModelForm_DragEnter(object sender, DragEventArgs e)
+        {
+            var files = GetDroppedYtdFiles(e);
+            var any = (files != null) && (files.Length > 0);
+
+            e.Effect = any ? DragDropEffects.Copy : DragDropEffects.None;
+
+            if (any)
+            {
+                //show a hint that the window accepts the drop.
+                SetTexDictStatus("Drop to load " + files.Length + " texture dict(s)...");
+            }
+        }
+
+        private void ModelForm_DragLeave(object sender, EventArgs e)
+        {
+            UpdateExternalTexDictStatus();
+        }
+
+        /// <summary>
+        /// Forwards drops that land on child panels (the tools panel covers the left side)
+        /// to the same handler as the form itself, so the whole window accepts .ytd drops.
+        /// </summary>
+        private void ChildPanel_DragEnter(object sender, DragEventArgs e)
+        {
+            ModelForm_DragEnter(sender, e);
+        }
+
+        private void ChildPanel_DragDrop(object sender, DragEventArgs e)
+        {
+            ModelForm_DragDrop(sender, e);
+        }
+
+        private void ChildPanel_DragLeave(object sender, EventArgs e)
+        {
+            ModelForm_DragLeave(sender, e);
+        }
+
+        private void ModelForm_DragDrop(object sender, DragEventArgs e)
+        {
+            var files = GetDroppedYtdFiles(e);
+            if ((files == null) || (files.Length == 0))
+            {
+                UpdateExternalTexDictStatus();
+                return;
+            }
+
+            LoadExternalTextureDicts(files);
+        }
+
+        /// <summary>Shows a temporary message in the external texture dict label.</summary>
+        private void SetTexDictStatus(string text)
+        {
+            ExternalTexDictLabel.Text = text;
+        }
+
+        private void ClearTextureDictsButton_Click(object sender, EventArgs e)
+        {
+            if (ExternalTexDicts.Count == 0) return;
+
+            ExternalTexDicts.Clear();
+            ExternalTexDictPaths.Clear();
+            RefreshExternalTextures();
+            UpdateExternalTexDictStatus();
+        }
+
+        /// <summary>
+        /// Forces the renderer to drop its cached shader parameters so the new dictionaries take
+        /// effect on the next frame. Mirrors what UpdateEmbeddedTextures does for embedded textures.
+        /// </summary>
+        private void RefreshExternalTextures()
+        {
+            var drawables = new List<DrawableBase>();
+            if ((Ydr != null) && (Ydr.Loaded))
+            {
+                drawables.Add(Ydr.Drawable);
+            }
+            else if ((Ydd != null) && (Ydd.Loaded))
+            {
+                drawables.AddRange(Ydd.Dict.Values);
+            }
+            else if ((Yft != null) && (Yft.Loaded))
+            {
+                drawables.Add(Yft.Fragment?.Drawable);
+            }
+            else if ((Ypt != null) && (Ypt.Loaded) && (Ypt.DrawableDict != null))
+            {
+                drawables.AddRange(Ypt.DrawableDict.Values);
+            }
+
+            foreach (var dwbl in drawables)
+            {
+                if (dwbl == null) continue;
+                foreach (var model in dwbl.AllModels)
+                {
+                    if (model?.Geometries == null) continue;
+                    foreach (var geom in model.Geometries)
+                    {
+                        if (geom == null) continue;
+                        geom.UpdateRenderableParameters = true;
+                    }
+                }
+            }
+        }
+
+        private void UpdateExternalTexDictStatus()
+        {
+            if (ExternalTexDicts.Count == 0)
+            {
+                ExternalTexDictLabel.Text = "(no external texture dicts)";
+                ClearTextureDictsButton.Enabled = false;
+                return;
+            }
+
+            var names = ExternalTexDicts
+                .Select((y, i) => y.Name + (y.TextureDict?.Dict != null ? " (" + y.TextureDict.Dict.Count + ")" : ""))
+                .ToArray();
+
+            ExternalTexDictLabel.Text = string.Join(", ", names);
+            ClearTextureDictsButton.Enabled = true;
+        }
+
         private void ShowTextureEditor()
         {
             TextureDictionary td = null;
@@ -1593,9 +1906,17 @@ namespace CodeWalker.Forms
                 f.Show(this);
                 f.LoadTexDict(td, fileName);
             }
+            else if (ExternalTexDicts.Count > 0)
+            {
+                //no embedded dict, but the user loaded external ones - show those instead.
+                YtdForm f = new YtdForm(null, this);
+                f.Show(this);
+                f.LoadTexDict(GetExternalTexDict(), fileName);
+            }
             else
             {
-                MessageBox.Show("Couldn't find embedded texture dict.");
+                MessageBox.Show("Couldn't find embedded texture dict.\n\nUse \"Load texture dict...\" to open an external .ytd file.",
+                    "No textures", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
@@ -2079,10 +2400,19 @@ namespace CodeWalker.Forms
             {
                 case MouseButtons.Left: MouseLButtonDown = true; break;
                 case MouseButtons.Right: MouseRButtonDown = true; break;
+                case MouseButtons.Middle: MouseMButtonDown = true; break;
             }
 
             MouseDownPoint = e.Location;
             MouseLastPoint = MouseDownPoint;
+
+            if (MouseMButtonDown)
+            {
+                //Blender-style navigation: MMB orbits (Shift+MMB pans). Don't touch the widget.
+                MouseX = e.X;
+                MouseY = e.Y;
+                return;
+            }
 
             if (MouseLButtonDown)
             {
@@ -2117,6 +2447,7 @@ namespace CodeWalker.Forms
             {
                 case MouseButtons.Left: MouseLButtonDown = false; break;
                 case MouseButtons.Right: MouseRButtonDown = false; break;
+                case MouseButtons.Middle: MouseMButtonDown = false; break;
             }
 
             if (e.Button == MouseButtons.Left)
@@ -2143,6 +2474,24 @@ namespace CodeWalker.Forms
             if (MouseInvert)
             {
                 dy = -dy;
+            }
+
+            if (MouseMButtonDown)
+            {
+                //Blender-style navigation: MMB orbits, Shift+MMB pans.
+                if (Input.ShiftPressed)
+                {
+                    camera.Pan(dx, dy);
+                }
+                else
+                {
+                    camera.MouseRotate(dx, dy);
+                }
+
+                MouseX = e.X;
+                MouseY = e.Y;
+                MouseLastPoint = e.Location;
+                return;
             }
 
             if (MouseLButtonDown)

@@ -1,4 +1,4 @@
-﻿using SharpDX;
+using SharpDX;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,10 +15,17 @@ namespace CodeWalker.World
         public float Sensitivity;// 0.005f;
         public float TargetDistance = 1.0f;
         public float CurrentDistance = 1.0f;
+        /// <summary>Legacy zoom-easing fields, kept for API compatibility; zoom smoothing is now
+        /// framerate-independent exponential smoothing (see UpdateFollow).</summary>
         public float ZoomCurrentTime = 0.0f;
-        public float ZoomTargetTime = 2.0f;
+        public float ZoomTargetTime = 0.35f;
         public float ZoomVelocity = 0.0f;
         public float ZoomSpeed = 0.1f;
+        /// <summary>
+        /// Fraction of the current distance moved per mouse-wheel notch (0.15 = 15% closer).
+        /// Fixed, proportional, and identical at any distance - so a notch always feels the same.
+        /// </summary>
+        public float ZoomStep = 0.15f;
         public float Width = 1920.0f;
         public float Height = 1080.0f;
         public float FieldOfView;// 1.0f;
@@ -101,18 +108,26 @@ namespace CodeWalker.World
             CurrentRotation = CurrentRotation + ((TargetRotation - CurrentRotation) * sv);
 
             if (TargetDistance > 11000.0f) TargetDistance = 11000.0f; //11km max zoom dist
-            if (TargetDistance < 0.0001f) TargetDistance = 0.0001f; //0.1mm min zoom dist...
-            ZoomCurrentTime += elapsed;
-            if (ZoomCurrentTime > ZoomTargetTime) ZoomCurrentTime = ZoomTargetTime;
-            float currentTime = ZoomCurrentTime / ZoomTargetTime;
-            float deltaDist = TargetDistance - CurrentDistance;
-            if (currentTime < 1.0f && deltaDist > 0.0f)
-            {
-                //TODO: when to properly reset ZoomCurrentTime?
-                float y = currentTime*currentTime*currentTime; //powf(currentTime, 3.0f);
-                deltaDist *= y;
-            }
-            CurrentDistance = CurrentDistance + deltaDist * ZoomSpeed;
+            if (TargetDistance < 0.00001f) TargetDistance = 0.00001f; //10 microns: effectively "touch the pivot"
+
+            //Zoom smoothing. The old code multiplied the remaining gap by a constant 0.1 per
+            //frame, which made the response depend on framerate and never quite settle. Use
+            //exponential smoothing instead, so the feel is identical at any FPS.
+            //
+            //Note: the original also applied a 2-second ease-in cube ramp. That made the camera
+            //visibly trail the wheel (and lagged 50%+ during continuous scrolling), which is the
+            //"floaty" feel we want gone. Exponential smoothing alone is already smooth, so no
+            //extra ramp is applied here.
+            const float zoomResponse = 30.0f; //higher = snappier; ~99% of the gap in 0.17s
+            float zoomAlpha = 1.0f - (float)Math.Exp(-zoomResponse * elapsed);
+
+            float deltaDist = (TargetDistance - CurrentDistance) * zoomAlpha;
+            CurrentDistance += deltaDist;
+            if (Math.Abs(TargetDistance - CurrentDistance) < 1e-5f) CurrentDistance = TargetDistance;
+
+            //the near plane is derived from CurrentDistance, so the projection has to be
+            //rebuilt while the camera is moving - otherwise close-up geometry keeps vanishing.
+            if (Math.Abs(deltaDist) > 1e-7f) UpdateProj = true;
 
             if (IsOrthographic || IsMapView)
             {
@@ -184,7 +199,21 @@ namespace CodeWalker.World
             }
             else
             {
-                ProjMatrix = Matrix.PerspectiveFovRH(FieldOfView, AspectRatio, ZFar, ZNear);
+                //Scale the near plane with how close the camera actually is. With a fixed 1cm
+                //near plane, flying right up to geometry made it vanish instead of filling the
+                //screen - which looked like "zooming stops working". Blender does the same thing.
+                float neardist = Math.Max(CurrentDistance * 0.01f, 1e-5f); //1% of the gap, floor 10um
+                neardist = Math.Min(neardist, ZNear);                       //...never worse than the default
+                neardist = Math.Min(neardist, ZFar * 0.5f);                 //sanity vs far plane
+
+                //Keep the far plane generous enough that distant world geometry still renders.
+                //It only shrinks while the camera is genuinely close to something, which is
+                //exactly when a huge far/near ratio would start z-fighting anyway.
+                float fardist = Math.Max(CurrentDistance * 2000.0f, 5000.0f);
+                fardist = Math.Max(fardist, neardist * 1000.0f);
+                fardist = Math.Min(fardist, ZFar); //never exceed what the user configured
+
+                ProjMatrix = Matrix.PerspectiveFovRH(FieldOfView, AspectRatio, fardist, neardist);
             }
             //ProjMatrix._33/=ZFar;
             //ProjMatrix._43/=ZFar;
@@ -277,13 +306,84 @@ namespace CodeWalker.World
             }
         }
 
+        /// <summary>
+        /// World units of movement per second for free-fly navigation.
+        ///
+        /// The original code multiplied this by the camera distance, so every wheel notch also
+        /// changed how fast you moved - and near the pivot the speed collapsed to nearly zero.
+        /// In a free-fly view the speed should be constant; zoom only affects the view.
+        /// </summary>
+        public float GetMoveSpeed(float baseSpeed)
+        {
+            //Kept as a method so callers stay uniform, but the speed no longer depends on zoom.
+            return baseSpeed;
+        }
+
+        /// <summary>
+        /// Blender-style zoom: fixed proportional step per wheel notch, and the camera is
+        /// allowed to get all the way up to the pivot (free-fly view, not an orbit).
+        ///
+        /// The near plane is kept in proportion (see UpdateFollow) so geometry never vanishes
+        /// before you can reach it.
+        /// </summary>
         public void MouseZoom(int z)
         {
             lock (syncRoot)
             {
-                float v = (z < 0) ? 1.1f : (z > 0) ? 1.0f / 1.1f : 1.0f;
+                if (z == 0) return;
+
+                float notches = Math.Abs(z) / 120.0f;
+                if (notches < 0.01f) notches = 0.01f;
+
+                float factor = (float)Math.Pow(1.0f + ZoomStep, notches);
+                float v = (z > 0) ? (1.0f / factor) : factor; //wheel up = move closer
+
                 TargetDistance *= v;
                 OrthographicTargetSize *= v;
+            }
+        }
+
+        /// <summary>
+        /// Blender-style pan: slides the orbit pivot (the follow entity) across the view plane,
+        /// instead of changing the orbit angles or the orbit distance. The camera keeps looking
+        /// at the same relative offset, so the view appears to slide sideways.
+        /// dx/dy are screen pixel deltas (y positive = downwards, as in WinForms).
+        /// </summary>
+        public void Pan(int dx, int dy)
+        {
+            lock (syncRoot)
+            {
+                if (FollowEntity == null) return;
+                if ((dx == 0) && (dy == 0)) return;
+
+                //how much world space one screen pixel covers at the pivot distance.
+                float dist = IsOrthographic ? OrthographicSize : CurrentDistance;
+                float scale = (2.0f * dist * (float)Math.Tan(FieldOfView * 0.5f)) / Height;
+                if (float.IsNaN(scale) || float.IsInfinity(scale) || (scale <= 0.0f)) return; //degenerate proj/view
+
+                //derive the camera basis from the inverse view quaternion. this is the same
+                //transform already used for movement, so handedness stays consistent.
+                //note: ViewInv*UnitX gives the camera's LEFT, so negate it to get screen-right.
+                Vector3 right = -ViewInvQuaternion.Multiply(Vector3.UnitX);
+                Vector3 up = ViewInvQuaternion.Multiply(Vector3.UnitY);
+
+                if (IsMapView)
+                {
+                    //map view has a fixed axis-aligned orientation, so use world axes directly.
+                    right = Vector3.UnitX;
+                    up = Vector3.UnitY;
+                }
+
+                //dragging right should move the world right, i.e. the pivot left. positive dx => -right.
+                Vector3 shift = (right * -dx) + (up * dy);
+                shift *= scale;
+
+                if (IsMapView)
+                {
+                    shift.Z = 0.0f; //keep the pivot on the map plane
+                }
+
+                FollowEntity.Position += shift;
             }
         }
 

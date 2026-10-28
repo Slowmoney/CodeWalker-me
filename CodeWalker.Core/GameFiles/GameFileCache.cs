@@ -1,4 +1,4 @@
-﻿using SharpDX;
+using SharpDX;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -118,6 +118,22 @@ namespace CodeWalker.GameFiles
         private string GTAFolder;
         private string ExcludeFolders;
 
+        /// <summary>
+        /// Updates the game folder used when the cache is initialised.
+        ///
+        /// This matters because the cache is constructed early (form constructors call the
+        /// factory), while the user's game folder is only confirmed later, in the form's Init().
+        /// Without this the cache would keep pointing at whatever folder was current when it was
+        /// created, causing DirectoryNotFoundException during RpfManager.Init.
+        /// </summary>
+        public void SetGTAFolder(string folder, bool gen9)
+        {
+            GTAFolder = folder;
+            GTAGen9 = gen9;
+        }
+
+        public string GetGTAFolder() { return GTAFolder; }
+
 
 
         public int QueueLength
@@ -188,7 +204,6 @@ namespace CodeWalker.GameFiles
                 RpfMan.EnableMods = EnableMods;
                 RpfMan.BuildExtendedJenkIndex = BuildExtendedJenkIndex;
                 RpfMan.Init(GTAFolder, GTAGen9, UpdateStatus, ErrorLog);//, true);
-
 
                 InitGlobal();
 

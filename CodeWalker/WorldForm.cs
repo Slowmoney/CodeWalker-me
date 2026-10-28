@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
@@ -49,6 +49,7 @@ namespace CodeWalker
 
         bool MouseLButtonDown = false;
         bool MouseRButtonDown = false;
+        bool MouseMButtonDown = false;
         int MouseX;
         int MouseY;
         System.Drawing.Point MouseDownPoint;
@@ -500,7 +501,10 @@ namespace CodeWalker
 
             var s = Settings.Default;
 
-            float moveSpeed = 50.0f;
+            //Free-fly movement speed in world units per second. This used to be multiplied by the
+            //camera distance (up to x20), so zooming also changed how fast you flew. Now it's the
+            //actual speed: Shift = x5, Ctrl = x0.2 as before.
+            float moveSpeed = 100.0f;
 
 
             Input.Update();
@@ -553,8 +557,8 @@ namespace CodeWalker
                 }
                 else
                 {
-                    //normal movement
-                    movevec *= elapsed * moveSpeed * Math.Min(camera.TargetDistance, 20.0f);
+                    //normal movement. speed no longer jumps around when zooming.
+                    movevec *= elapsed * camera.GetMoveSpeed(moveSpeed);
                 }
 
 
@@ -4381,6 +4385,9 @@ namespace CodeWalker
                 return;
             }
 
+            //the cache was built when the form was constructed, before Init() confirmed the
+            //game folder. push the validated path in so a stale one isn't scanned.
+            gameFileCache.SetGTAFolder(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9);
             gameFileCache.Init(UpdateStatus, LogError);
 
             UpdateDlcListComboBox(gameFileCache.DlcNameList);
@@ -6143,6 +6150,7 @@ namespace CodeWalker
             {
                 case MouseButtons.Left: MouseLButtonDown = true; break;
                 case MouseButtons.Right: MouseRButtonDown = true; break;
+                case MouseButtons.Middle: MouseMButtonDown = true; break;
             }
 
             if (!ToolsPanelShowButton.Focused)
@@ -6154,6 +6162,15 @@ namespace CodeWalker
             MouseLastPoint = MouseDownPoint;
             Input.CtrlPressed = (ModifierKeys & Keys.Control) > 0;
             Input.ShiftPressed = (ModifierKeys & Keys.Shift) > 0;
+
+            if (MouseMButtonDown && (ControlMode == WorldControlMode.Free) && !ControlBrushEnabled)
+            {
+                //Blender-style navigation: MMB orbits (Shift+MMB pans). Don't fall through to
+                //selection or widget grabbing, so this works over any object.
+                MouseX = e.X;
+                MouseY = e.Y;
+                return;
+            }
 
             if (ControlMode == WorldControlMode.Free && !ControlBrushEnabled)
             {
@@ -6238,6 +6255,7 @@ namespace CodeWalker
             {
                 case MouseButtons.Left: MouseLButtonDown = false; break;
                 case MouseButtons.Right: MouseRButtonDown = false; break;
+                case MouseButtons.Middle: MouseMButtonDown = false; break;
             }
 
             Input.CtrlPressed = (ModifierKeys & Keys.Control) > 0;
@@ -6282,6 +6300,24 @@ namespace CodeWalker
             if (MouseInvert)
             {
                 dy = -dy;
+            }
+
+            if (MouseMButtonDown && (ControlMode == WorldControlMode.Free) && !ControlBrushEnabled)
+            {
+                //Blender-style navigation: MMB orbits, Shift+MMB pans.
+                if (Input.ShiftPressed)
+                {
+                    camera.Pan(dx, dy);
+                }
+                else
+                {
+                    RotateCam(dx, dy);
+                }
+
+                UpdateMousePosition(e);
+
+                MousedMarker = FindMousedMarker();
+                return;
             }
 
             if (ControlMode == WorldControlMode.Free && !ControlBrushEnabled)
@@ -6471,11 +6507,11 @@ namespace CodeWalker
             {
                 if (k == kb.MoveSlowerZoomIn)
                 {
-                    camera.MouseZoom(1);
+                    camera.MouseZoom(120); //one standard wheel notch
                 }
                 if (k == kb.MoveFasterZoomOut)
                 {
-                    camera.MouseZoom(-1);
+                    camera.MouseZoom(-120);
                 }
             }
 

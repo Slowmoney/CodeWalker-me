@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -42,6 +42,18 @@ namespace CodeWalker.GameFiles
 
             string replpath = folder + "\\";
             var sopt = rootOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories;
+
+            //The game folder may be missing or point somewhere that no longer exists (a stale
+            //setting, or a folder the user has since moved). Fail with something actionable
+            //instead of letting Directory.GetFiles throw a raw DirectoryNotFoundException.
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            {
+                var msg = "GTA V folder not found: \"" + folder + "\"\n\n" +
+                          "Please set the correct game folder path and try again.";
+                errorLog?.Invoke(msg);
+                throw new DirectoryNotFoundException(msg);
+            }
+
             string[] allfiles = Directory.GetFiles(folder, "*.rpf", sopt);
 
             BaseRpfs = new List<RpfFile>();

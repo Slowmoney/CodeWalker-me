@@ -1,4 +1,4 @@
-﻿using CodeWalker.GameFiles;
+using CodeWalker.GameFiles;
 using SharpDX;
 using System;
 using System.Collections.Generic;
@@ -258,10 +258,13 @@ namespace CodeWalker.World
             }
 
 
-            if (d != null) Drawables[index] = d.ShallowCopy() as Drawable;
-            if (t != null) Textures[index] = t;
-            if (c != null) Clothes[index] = c;
-            if (e != null) Expressions[index] = e;
+            //Assign the whole slot, not just the parts that were found. Conditional assignment
+            //left the previous drawable/texture in place when the new one was missing, which made
+            //switching packs leave stale parts on the model (it reads as "the old pack is still on").
+            Drawables[index] = (d != null) ? (d.ShallowCopy() as Drawable) : null;
+            Textures[index] = t;
+            Clothes[index] = c;
+            Expressions[index] = e;
 
             DrawableNames[index] = name;
         }

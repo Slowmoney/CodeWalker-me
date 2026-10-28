@@ -1,4 +1,4 @@
-﻿namespace CodeWalker.Forms
+namespace CodeWalker.Forms
 {
     partial class ModelForm
     {
@@ -66,6 +66,9 @@
             this.SaveSharedTexturesButton = new System.Windows.Forms.Button();
             this.TexturesTreeView = new CodeWalker.WinForms.TreeViewFix();
             this.SaveAllTexturesButton = new System.Windows.Forms.Button();
+            this.LoadTextureDictButton = new System.Windows.Forms.Button();
+            this.ClearTextureDictsButton = new System.Windows.Forms.Button();
+            this.ExternalTexDictLabel = new System.Windows.Forms.Label();
             this.ToolsDetailsTabPage = new System.Windows.Forms.TabPage();
             this.DetailsPropertyGrid = new CodeWalker.WinForms.ReadOnlyPropertyGrid();
             this.ToolsOptionsTabPage = new System.Windows.Forms.TabPage();
@@ -180,6 +183,10 @@
             this.ConsolePanel.Size = new System.Drawing.Size(593, 101);
             this.ConsolePanel.TabIndex = 3;
             this.ConsolePanel.Visible = false;
+            this.ConsolePanel.AllowDrop = true;
+            this.ConsolePanel.DragEnter += new System.Windows.Forms.DragEventHandler(this.ChildPanel_DragEnter);
+            this.ConsolePanel.DragDrop += new System.Windows.Forms.DragEventHandler(this.ChildPanel_DragDrop);
+            this.ConsolePanel.DragLeave += new System.EventHandler(this.ChildPanel_DragLeave);
             // 
             // ConsoleTextBox
             // 
@@ -473,6 +480,9 @@
             this.ToolsMaterialsTabPage.Controls.Add(this.SaveSharedTexturesButton);
             this.ToolsMaterialsTabPage.Controls.Add(this.TexturesTreeView);
             this.ToolsMaterialsTabPage.Controls.Add(this.SaveAllTexturesButton);
+            this.ToolsMaterialsTabPage.Controls.Add(this.LoadTextureDictButton);
+            this.ToolsMaterialsTabPage.Controls.Add(this.ClearTextureDictsButton);
+            this.ToolsMaterialsTabPage.Controls.Add(this.ExternalTexDictLabel);
             this.ToolsMaterialsTabPage.Location = new System.Drawing.Point(4, 22);
             this.ToolsMaterialsTabPage.Name = "ToolsMaterialsTabPage";
             this.ToolsMaterialsTabPage.Padding = new System.Windows.Forms.Padding(3);
@@ -491,15 +501,48 @@
             this.SaveSharedTexturesButton.UseVisualStyleBackColor = true;
             this.SaveSharedTexturesButton.Click += new System.EventHandler(this.SaveSharedTexturesButton_Click);
             // 
+            // LoadTextureDictButton
+            // 
+            this.LoadTextureDictButton.Location = new System.Drawing.Point(0, 31);
+            this.LoadTextureDictButton.Name = "LoadTextureDictButton";
+            this.LoadTextureDictButton.Size = new System.Drawing.Size(136, 23);
+            this.LoadTextureDictButton.TabIndex = 4;
+            this.LoadTextureDictButton.Text = "Load texture dict...";
+            this.LoadTextureDictButton.UseVisualStyleBackColor = true;
+            this.LoadTextureDictButton.Click += new System.EventHandler(this.LoadTextureDictButton_Click);
+            // 
+            // ClearTextureDictsButton
+            // 
+            this.ClearTextureDictsButton.Enabled = false;
+            this.ClearTextureDictsButton.Location = new System.Drawing.Point(140, 31);
+            this.ClearTextureDictsButton.Name = "ClearTextureDictsButton";
+            this.ClearTextureDictsButton.Size = new System.Drawing.Size(101, 23);
+            this.ClearTextureDictsButton.TabIndex = 5;
+            this.ClearTextureDictsButton.Text = "Clear";
+            this.ClearTextureDictsButton.UseVisualStyleBackColor = true;
+            this.ClearTextureDictsButton.Click += new System.EventHandler(this.ClearTextureDictsButton_Click);
+            // 
+            // ExternalTexDictLabel
+            // 
+            this.ExternalTexDictLabel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.ExternalTexDictLabel.AutoEllipsis = true;
+            this.ExternalTexDictLabel.ForeColor = System.Drawing.SystemColors.GrayText;
+            this.ExternalTexDictLabel.Location = new System.Drawing.Point(0, 57);
+            this.ExternalTexDictLabel.Name = "ExternalTexDictLabel";
+            this.ExternalTexDictLabel.Size = new System.Drawing.Size(241, 18);
+            this.ExternalTexDictLabel.TabIndex = 6;
+            this.ExternalTexDictLabel.Text = "(no external texture dicts)";
+            // 
             // TexturesTreeView
             // 
             this.TexturesTreeView.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
             | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.TexturesTreeView.Location = new System.Drawing.Point(0, 32);
+            this.TexturesTreeView.Location = new System.Drawing.Point(0, 78);
             this.TexturesTreeView.Name = "TexturesTreeView";
             this.TexturesTreeView.ShowRootLines = false;
-            this.TexturesTreeView.Size = new System.Drawing.Size(241, 468);
+            this.TexturesTreeView.Size = new System.Drawing.Size(241, 422);
             this.TexturesTreeView.TabIndex = 1;
             // 
             // SaveAllTexturesButton
@@ -1015,6 +1058,13 @@
             this.ToolsDragPanel.MouseMove += new System.Windows.Forms.MouseEventHandler(this.ToolsDragPanel_MouseMove);
             this.ToolsDragPanel.MouseUp += new System.Windows.Forms.MouseEventHandler(this.ToolsDragPanel_MouseUp);
             // 
+            // ToolsPanel (drop target - forwards to the form handler)
+            // 
+            this.ToolsPanel.AllowDrop = true;
+            this.ToolsPanel.DragEnter += new System.Windows.Forms.DragEventHandler(this.ChildPanel_DragEnter);
+            this.ToolsPanel.DragDrop += new System.Windows.Forms.DragEventHandler(this.ChildPanel_DragDrop);
+            this.ToolsPanel.DragLeave += new System.EventHandler(this.ChildPanel_DragLeave);
+            // 
             // ToolsPanelShowButton
             // 
             this.ToolsPanelShowButton.Location = new System.Drawing.Point(15, 15);
@@ -1034,6 +1084,7 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.Color.MidnightBlue;
+            this.AllowDrop = true;
             this.ClientSize = new System.Drawing.Size(877, 604);
             this.Controls.Add(this.ToolsPanel);
             this.Controls.Add(this.ConsolePanel);
@@ -1050,6 +1101,9 @@
             this.MouseDown += new System.Windows.Forms.MouseEventHandler(this.ModelForm_MouseDown);
             this.MouseMove += new System.Windows.Forms.MouseEventHandler(this.ModelForm_MouseMove);
             this.MouseUp += new System.Windows.Forms.MouseEventHandler(this.ModelForm_MouseUp);
+            this.DragEnter += new System.Windows.Forms.DragEventHandler(this.ModelForm_DragEnter);
+            this.DragLeave += new System.EventHandler(this.ModelForm_DragLeave);
+            this.DragDrop += new System.Windows.Forms.DragEventHandler(this.ModelForm_DragDrop);
             this.StatusStrip.ResumeLayout(false);
             this.StatusStrip.PerformLayout();
             this.ConsolePanel.ResumeLayout(false);
@@ -1127,6 +1181,9 @@
         private System.Windows.Forms.Button SaveSharedTexturesButton;
         private System.Windows.Forms.CheckBox HDTexturesCheckBox;
         private System.Windows.Forms.Button SaveAllTexturesButton;
+        private System.Windows.Forms.Button LoadTextureDictButton;
+        private System.Windows.Forms.Button ClearTextureDictsButton;
+        private System.Windows.Forms.Label ExternalTexDictLabel;
         private System.Windows.Forms.Panel MainToolbarPanel;
         private System.Windows.Forms.ToolStrip MainToolbar;
         private System.Windows.Forms.ToolStripSplitButton SaveButton;

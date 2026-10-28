@@ -1,4 +1,4 @@
-﻿using CodeWalker.GameFiles;
+using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
@@ -43,6 +43,7 @@ namespace CodeWalker
 
         bool MouseLButtonDown = false;
         bool MouseRButtonDown = false;
+        bool MouseMButtonDown = false;
         int MouseX;
         int MouseY;
         System.Drawing.Point MouseDownPoint;
@@ -298,6 +299,8 @@ namespace CodeWalker
             GameFileCache.LoadArchetypes = false;//to speed things up a little
             GameFileCache.BuildExtendedJenkIndex = false;//to speed things up a little
             GameFileCache.DoFullStringIndex = true;//to get all global text from DLC...
+            //the cache was built in the constructor, before Init() confirmed the game folder.
+            GameFileCache.SetGTAFolder(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9);
             GameFileCache.Init(UpdateStatus, LogError);
 
             //UpdateDlcListComboBox(gameFileCache.DlcNameList);
@@ -916,6 +919,7 @@ namespace CodeWalker
             {
                 case MouseButtons.Left: MouseLButtonDown = true; break;
                 case MouseButtons.Right: MouseRButtonDown = true; break;
+                case MouseButtons.Middle: MouseMButtonDown = true; break;
             }
 
             if (!ToolsPanelShowButton.Focused)
@@ -925,6 +929,14 @@ namespace CodeWalker
 
             MouseDownPoint = e.Location;
             MouseLastPoint = MouseDownPoint;
+
+            if (MouseMButtonDown)
+            {
+                //Blender-style navigation: MMB orbits (Shift+MMB pans).
+                MouseX = e.X;
+                MouseY = e.Y;
+                return;
+            }
 
             if (MouseLButtonDown)
             {
@@ -945,6 +957,7 @@ namespace CodeWalker
             {
                 case MouseButtons.Left: MouseLButtonDown = false; break;
                 case MouseButtons.Right: MouseRButtonDown = false; break;
+                case MouseButtons.Middle: MouseMButtonDown = false; break;
             }
 
 
@@ -963,6 +976,22 @@ namespace CodeWalker
             //{
             //    dy = -dy;
             //}
+
+            if (MouseMButtonDown)
+            {
+                //Blender-style navigation: MMB orbits, Shift+MMB pans.
+                if (Input.ShiftPressed)
+                {
+                    camera.Pan(dx, dy);
+                }
+                else
+                {
+                    RotateCam(dx, dy);
+                }
+
+                UpdateMousePosition(e);
+                return;
+            }
 
             //if (ControlMode == WorldControlMode.Free && !ControlBrushEnabled)
             {

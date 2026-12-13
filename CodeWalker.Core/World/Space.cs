@@ -55,6 +55,7 @@ namespace CodeWalker.World
             GameFileCache = gameFileCache;
 
 
+            LoadProgress.Begin("space");
             updateStatus("Scanning manifests...");
 
             InitManifestData();
@@ -87,6 +88,35 @@ namespace CodeWalker.World
 
             Inited = true;
             updateStatus("World initialised.");
+        }
+
+
+        //an empty world: the same structures as Init() builds, but with no map data, collisions, paths or nav meshes.
+        //used when the user chose not to load the world at startup, so everything that expects them keeps working.
+        public void InitEmpty(GameFileCache gameFileCache, Action<string> updateStatus)
+        {
+            GameFileCache = gameFileCache;
+
+            interiorLookup.Clear();
+            interiorManifest.Clear();
+            interiorProxies.Clear();
+            dataGroupDict.Clear();
+            nodedict.Clear();
+            boundsdict.Clear();
+            usedboundsdict.Clear();
+            ymaptimes.Clear();
+            ymapweathertypes.Clear();
+            AllYnds.Clear();
+
+            MapDataStore = new SpaceMapDataStore();
+            MapDataStore.Init(new List<MapDataStoreNode>());
+            BoundsStore = new SpaceBoundsStore();
+            BoundsStore.Init(new List<BoundsStoreItem>());
+            NodeGrid = new SpaceNodeGrid();
+            NavGrid = new SpaceNavGrid();
+
+            Inited = true;
+            updateStatus("World not loaded (disabled in Settings > Advanced).");
         }
 
 

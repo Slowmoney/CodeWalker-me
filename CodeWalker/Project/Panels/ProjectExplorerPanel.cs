@@ -22,15 +22,71 @@ namespace CodeWalker.Project.Panels
         private bool inDoubleClick = false; //used in disabling double-click to expand tree nodes
         private List<TreeNode> SelectedNodes = new List<TreeNode>();
 
+        //Nodes can be filled in when they are first opened: a project with thousands of files has far too many tree nodes to create up front.
+        private readonly Dictionary<TreeNode, Action> lazyFill = new Dictionary<TreeNode, Action>();
+        private const string LazyPlaceholderName = "\u0001lazy";
+        private const int LazyCategoryThreshold = 300; //file lists longer than this stay collapsed until opened
+
+        private void LazyChildren(TreeNode node, Action fill)
+        {
+            var ph = node.Nodes.Add("...");
+            ph.Name = LazyPlaceholderName;
+            lazyFill[node] = fill;
+        }
+        private void EnsureFilled(TreeNode node)
+        {
+            if (node == null) return;
+            Action fill;
+            if (!lazyFill.TryGetValue(node, out fill)) return;
+            lazyFill.Remove(node);
+            ProjectTreeView.BeginUpdate();
+            try
+            {
+                foreach (var ph in node.Nodes.Find(LazyPlaceholderName, false)) ph.Remove();
+                fill();
+            }
+            finally
+            {
+                ProjectTreeView.EndUpdate();
+            }
+        }
+        //small lists are filled and opened right away as before; long ones wait until the user opens them
+        private void FillOrDefer(TreeNode node, int count, Action fill)
+        {
+            if (count > LazyCategoryThreshold)
+            {
+                LazyChildren(node, fill);
+            }
+            else
+            {
+                fill();
+                node.Expand();
+            }
+        }
+
         public ProjectExplorerPanel(ProjectForm projectForm)
         {
             ProjectForm = projectForm;
             InitializeComponent();
+            ProjectTreeView.BeforeExpand += (s, e) => EnsureFilled(e.Node);
         }
 
 
         public void LoadProjectTree(ProjectFile projectFile)
         {
+            ProjectTreeView.BeginUpdate();
+            try
+            {
+                LoadProjectTreeCore(projectFile);
+            }
+            finally
+            {
+                ProjectTreeView.EndUpdate();
+            }
+        }
+        private void LoadProjectTreeCore(ProjectFile projectFile)
+        {
+            lazyFill.Clear();
             ProjectTreeView.Nodes.Clear();
 
             CurrentProjectFile = projectFile;
@@ -47,23 +103,26 @@ namespace CodeWalker.Project.Panels
                 var ymapsnode = projnode.Nodes.Add("Ymap Files");
                 ymapsnode.Name = "Ymap";
 
-                foreach (var ymapfile in CurrentProjectFile.YmapFiles)
+                Action fill = () =>
                 {
-                    var ycstr = ymapfile.HasChanged ? "*" : "";
-                    string name = ymapfile.Name;
-                    if (ymapfile.RpfFileEntry != null)
+                    foreach (var ymapfile in CurrentProjectFile.YmapFiles)
                     {
-                        name = ymapfile.RpfFileEntry.Name;
+                        var ycstr = ymapfile.HasChanged ? "*" : "";
+                        string name = ymapfile.Name;
+                        if (ymapfile.RpfFileEntry != null)
+                        {
+                            name = ymapfile.RpfFileEntry.Name;
+                        }
+                        var ymapnode = ymapsnode.Nodes.Add(ycstr + name);
+                        ymapnode.Tag = ymapfile;
+
+                        LazyChildren(ymapnode, () => LoadYmapTreeNodes(ymapfile, ymapnode));
+
+                        JenkIndex.Ensure(name);
+                        JenkIndex.Ensure(Path.GetFileNameWithoutExtension(name));
                     }
-                    var ymapnode = ymapsnode.Nodes.Add(ycstr + name);
-                    ymapnode.Tag = ymapfile;
-
-                    LoadYmapTreeNodes(ymapfile, ymapnode);
-
-                    JenkIndex.Ensure(name);
-                    JenkIndex.Ensure(Path.GetFileNameWithoutExtension(name));
-                }
-                ymapsnode.Expand();
+                };
+                FillOrDefer(ymapsnode, CurrentProjectFile.YmapFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YtypFiles.Count > 0)
@@ -71,23 +130,26 @@ namespace CodeWalker.Project.Panels
                 var ytypsnode = projnode.Nodes.Add("Ytyp Files");
                 ytypsnode.Name = "Ytyp";
 
-                foreach (var ytypfile in CurrentProjectFile.YtypFiles)
+                Action fill = () =>
                 {
-                    var ycstr = ytypfile.HasChanged ? "*" : "";
-                    string name = ytypfile.Name;
-                    if (ytypfile.RpfFileEntry != null)
+                    foreach (var ytypfile in CurrentProjectFile.YtypFiles)
                     {
-                        name = ytypfile.RpfFileEntry.Name;
+                        var ycstr = ytypfile.HasChanged ? "*" : "";
+                        string name = ytypfile.Name;
+                        if (ytypfile.RpfFileEntry != null)
+                        {
+                            name = ytypfile.RpfFileEntry.Name;
+                        }
+                        var ytypnode = ytypsnode.Nodes.Add(ycstr + name);
+                        ytypnode.Tag = ytypfile;
+
+                        LazyChildren(ytypnode, () => LoadYtypTreeNodes(ytypfile, ytypnode));
+
+                        JenkIndex.Ensure(name);
+                        JenkIndex.Ensure(Path.GetFileNameWithoutExtension(name));
                     }
-                    var ytypnode = ytypsnode.Nodes.Add(ycstr + name);
-                    ytypnode.Tag = ytypfile;
-
-                    LoadYtypTreeNodes(ytypfile, ytypnode);
-
-                    JenkIndex.Ensure(name);
-                    JenkIndex.Ensure(Path.GetFileNameWithoutExtension(name));
-                }
-                ytypsnode.Expand();
+                };
+                FillOrDefer(ytypsnode, CurrentProjectFile.YtypFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YbnFiles.Count > 0)
@@ -95,20 +157,23 @@ namespace CodeWalker.Project.Panels
                 var ybnsnode = projnode.Nodes.Add("Ybn Files");
                 ybnsnode.Name = "Ybn";
 
-                foreach (var ybnfile in CurrentProjectFile.YbnFiles)
+                Action fill = () =>
                 {
-                    var ycstr = ybnfile.HasChanged ? "*" : "";
-                    string name = ybnfile.Name;
-                    if (ybnfile.RpfFileEntry != null)
+                    foreach (var ybnfile in CurrentProjectFile.YbnFiles)
                     {
-                        name = ybnfile.RpfFileEntry.Name;
-                    }
-                    var yndnode = ybnsnode.Nodes.Add(ycstr + name);
-                    yndnode.Tag = ybnfile;
+                        var ycstr = ybnfile.HasChanged ? "*" : "";
+                        string name = ybnfile.Name;
+                        if (ybnfile.RpfFileEntry != null)
+                        {
+                            name = ybnfile.RpfFileEntry.Name;
+                        }
+                        var yndnode = ybnsnode.Nodes.Add(ycstr + name);
+                        yndnode.Tag = ybnfile;
 
-                    LoadYbnTreeNodes(ybnfile, yndnode);
-                }
-                ybnsnode.Expand();
+                        LazyChildren(yndnode, () => LoadYbnTreeNodes(ybnfile, yndnode));
+                    }
+                };
+                FillOrDefer(ybnsnode, CurrentProjectFile.YbnFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YndFiles.Count > 0)
@@ -116,20 +181,23 @@ namespace CodeWalker.Project.Panels
                 var yndsnode = projnode.Nodes.Add("Ynd Files");
                 yndsnode.Name = "Ynd";
 
-                foreach (var yndfile in CurrentProjectFile.YndFiles)
+                Action fill = () =>
                 {
-                    var ycstr = yndfile.HasChanged ? "*" : "";
-                    string name = yndfile.Name;
-                    if (yndfile.RpfFileEntry != null)
+                    foreach (var yndfile in CurrentProjectFile.YndFiles)
                     {
-                        name = yndfile.RpfFileEntry.Name;
-                    }
-                    var yndnode = yndsnode.Nodes.Add(ycstr + name);
-                    yndnode.Tag = yndfile;
+                        var ycstr = yndfile.HasChanged ? "*" : "";
+                        string name = yndfile.Name;
+                        if (yndfile.RpfFileEntry != null)
+                        {
+                            name = yndfile.RpfFileEntry.Name;
+                        }
+                        var yndnode = yndsnode.Nodes.Add(ycstr + name);
+                        yndnode.Tag = yndfile;
 
-                    LoadYndTreeNodes(yndfile, yndnode);
-                }
-                yndsnode.Expand();
+                        LazyChildren(yndnode, () => LoadYndTreeNodes(yndfile, yndnode));
+                    }
+                };
+                FillOrDefer(yndsnode, CurrentProjectFile.YndFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YnvFiles.Count > 0)
@@ -137,20 +205,23 @@ namespace CodeWalker.Project.Panels
                 var ynvsnode = projnode.Nodes.Add("Ynv Files");
                 ynvsnode.Name = "Ynv";
 
-                foreach (var ynvfile in CurrentProjectFile.YnvFiles)
+                Action fill = () =>
                 {
-                    var ycstr = ynvfile.HasChanged ? "*" : "";
-                    string name = ynvfile.Name;
-                    if (ynvfile.RpfFileEntry != null)
+                    foreach (var ynvfile in CurrentProjectFile.YnvFiles)
                     {
-                        name = ynvfile.RpfFileEntry.Name;
-                    }
-                    var ynvnode = ynvsnode.Nodes.Add(ycstr + name);
-                    ynvnode.Tag = ynvfile;
+                        var ycstr = ynvfile.HasChanged ? "*" : "";
+                        string name = ynvfile.Name;
+                        if (ynvfile.RpfFileEntry != null)
+                        {
+                            name = ynvfile.RpfFileEntry.Name;
+                        }
+                        var ynvnode = ynvsnode.Nodes.Add(ycstr + name);
+                        ynvnode.Tag = ynvfile;
 
-                    LoadYnvTreeNodes(ynvfile, ynvnode);
-                }
-                ynvsnode.Expand();
+                        LazyChildren(ynvnode, () => LoadYnvTreeNodes(ynvfile, ynvnode));
+                    }
+                };
+                FillOrDefer(ynvsnode, CurrentProjectFile.YnvFiles.Count, fill);
             }
 
             if (CurrentProjectFile.TrainsFiles.Count > 0)
@@ -158,20 +229,23 @@ namespace CodeWalker.Project.Panels
                 var trainsnode = projnode.Nodes.Add("Trains Files");
                 trainsnode.Name = "Trains";
 
-                foreach (var trainfile in CurrentProjectFile.TrainsFiles)
+                Action fill = () =>
                 {
-                    var tcstr = trainfile.HasChanged ? "*" : "";
-                    string name = trainfile.Name;
-                    if (trainfile.RpfFileEntry != null)
+                    foreach (var trainfile in CurrentProjectFile.TrainsFiles)
                     {
-                        name = trainfile.RpfFileEntry.Name;
-                    }
-                    var trainnode = trainsnode.Nodes.Add(tcstr + name);
-                    trainnode.Tag = trainfile;
+                        var tcstr = trainfile.HasChanged ? "*" : "";
+                        string name = trainfile.Name;
+                        if (trainfile.RpfFileEntry != null)
+                        {
+                            name = trainfile.RpfFileEntry.Name;
+                        }
+                        var trainnode = trainsnode.Nodes.Add(tcstr + name);
+                        trainnode.Tag = trainfile;
 
-                    LoadTrainTrackTreeNodes(trainfile, trainnode);
-                }
-                trainsnode.Expand();
+                        LazyChildren(trainnode, () => LoadTrainTrackTreeNodes(trainfile, trainnode));
+                    }
+                };
+                FillOrDefer(trainsnode, CurrentProjectFile.TrainsFiles.Count, fill);
             }
 
             if (CurrentProjectFile.ScenarioFiles.Count > 0)
@@ -179,20 +253,23 @@ namespace CodeWalker.Project.Panels
                 var scenariosnode = projnode.Nodes.Add("Scenario Files");
                 scenariosnode.Name = "Scenarios";
 
-                foreach (var scenariofile in CurrentProjectFile.ScenarioFiles)
+                Action fill = () =>
                 {
-                    var scstr = scenariofile.HasChanged ? "*" : "";
-                    string name = scenariofile.Name;
-                    if (scenariofile.RpfFileEntry != null)
+                    foreach (var scenariofile in CurrentProjectFile.ScenarioFiles)
                     {
-                        name = scenariofile.RpfFileEntry.Name;
-                    }
-                    var scenarionode = scenariosnode.Nodes.Add(scstr + name);
-                    scenarionode.Tag = scenariofile;
+                        var scstr = scenariofile.HasChanged ? "*" : "";
+                        string name = scenariofile.Name;
+                        if (scenariofile.RpfFileEntry != null)
+                        {
+                            name = scenariofile.RpfFileEntry.Name;
+                        }
+                        var scenarionode = scenariosnode.Nodes.Add(scstr + name);
+                        scenarionode.Tag = scenariofile;
 
-                    LoadScenarioTreeNodes(scenariofile, scenarionode);
-                }
-                scenariosnode.Expand();
+                        LazyChildren(scenarionode, () => LoadScenarioTreeNodes(scenariofile, scenarionode));
+                    }
+                };
+                FillOrDefer(scenariosnode, CurrentProjectFile.ScenarioFiles.Count, fill);
             }
 
             if (CurrentProjectFile.AudioRelFiles.Count > 0)
@@ -200,20 +277,23 @@ namespace CodeWalker.Project.Panels
                 var audiorelsnode = projnode.Nodes.Add("Audio Rel Files");
                 audiorelsnode.Name = "AudioRels";
 
-                foreach (var audiorelfile in CurrentProjectFile.AudioRelFiles)
+                Action fill = () =>
                 {
-                    var acstr = audiorelfile.HasChanged ? "*" : "";
-                    string name = audiorelfile.Name;
-                    if (audiorelfile.RpfFileEntry != null)
+                    foreach (var audiorelfile in CurrentProjectFile.AudioRelFiles)
                     {
-                        name = audiorelfile.RpfFileEntry.Name;
-                    }
-                    var audiorelnode = audiorelsnode.Nodes.Add(acstr + name);
-                    audiorelnode.Tag = audiorelfile;
+                        var acstr = audiorelfile.HasChanged ? "*" : "";
+                        string name = audiorelfile.Name;
+                        if (audiorelfile.RpfFileEntry != null)
+                        {
+                            name = audiorelfile.RpfFileEntry.Name;
+                        }
+                        var audiorelnode = audiorelsnode.Nodes.Add(acstr + name);
+                        audiorelnode.Tag = audiorelfile;
 
-                    LoadAudioRelTreeNodes(audiorelfile, audiorelnode);
-                }
-                audiorelsnode.Expand();
+                        LazyChildren(audiorelnode, () => LoadAudioRelTreeNodes(audiorelfile, audiorelnode));
+                    }
+                };
+                FillOrDefer(audiorelsnode, CurrentProjectFile.AudioRelFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YdrFiles.Count > 0)
@@ -221,20 +301,23 @@ namespace CodeWalker.Project.Panels
                 var ydrsnode = projnode.Nodes.Add("Ydr Files");
                 ydrsnode.Name = "Ydr";
 
-                foreach (var ydrfile in CurrentProjectFile.YdrFiles)
+                Action fill = () =>
                 {
-                    var ycstr = "";// ydrfile.HasChanged ? "*" : "";
-                    string name = ydrfile.Name;
-                    if (ydrfile.RpfFileEntry != null)
+                    foreach (var ydrfile in CurrentProjectFile.YdrFiles)
                     {
-                        name = ydrfile.RpfFileEntry.Name;
-                    }
-                    var ydrnode = ydrsnode.Nodes.Add(ycstr + name);
-                    ydrnode.Tag = ydrfile;
+                        var ycstr = "";// ydrfile.HasChanged ? "*" : "";
+                        string name = ydrfile.Name;
+                        if (ydrfile.RpfFileEntry != null)
+                        {
+                            name = ydrfile.RpfFileEntry.Name;
+                        }
+                        var ydrnode = ydrsnode.Nodes.Add(ycstr + name);
+                        ydrnode.Tag = ydrfile;
 
-                    //LoadYdrTreeNodes(ydrfile, ydrnode);
-                }
-                ydrsnode.Expand();
+                        //LoadYdrTreeNodes(ydrfile, ydrnode);
+                    }
+                };
+                FillOrDefer(ydrsnode, CurrentProjectFile.YdrFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YddFiles.Count > 0)
@@ -242,20 +325,23 @@ namespace CodeWalker.Project.Panels
                 var yddsnode = projnode.Nodes.Add("Ydd Files");
                 yddsnode.Name = "Ydd";
 
-                foreach (var yddfile in CurrentProjectFile.YddFiles)
+                Action fill = () =>
                 {
-                    var ycstr = "";// yddfile.HasChanged ? "*" : "";
-                    string name = yddfile.Name;
-                    if (yddfile.RpfFileEntry != null)
+                    foreach (var yddfile in CurrentProjectFile.YddFiles)
                     {
-                        name = yddfile.RpfFileEntry.Name;
-                    }
-                    var yddnode = yddsnode.Nodes.Add(ycstr + name);
-                    yddnode.Tag = yddfile;
+                        var ycstr = "";// yddfile.HasChanged ? "*" : "";
+                        string name = yddfile.Name;
+                        if (yddfile.RpfFileEntry != null)
+                        {
+                            name = yddfile.RpfFileEntry.Name;
+                        }
+                        var yddnode = yddsnode.Nodes.Add(ycstr + name);
+                        yddnode.Tag = yddfile;
 
-                    //LoadYddTreeNodes(yddfile, yddnode);
-                }
-                yddsnode.Expand();
+                        //LoadYddTreeNodes(yddfile, yddnode);
+                    }
+                };
+                FillOrDefer(yddsnode, CurrentProjectFile.YddFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YftFiles.Count > 0)
@@ -263,20 +349,23 @@ namespace CodeWalker.Project.Panels
                 var yftsnode = projnode.Nodes.Add("Yft Files");
                 yftsnode.Name = "Yft";
 
-                foreach (var yftfile in CurrentProjectFile.YftFiles)
+                Action fill = () =>
                 {
-                    var ycstr = "";// yftfile.HasChanged ? "*" : "";
-                    string name = yftfile.Name;
-                    if (yftfile.RpfFileEntry != null)
+                    foreach (var yftfile in CurrentProjectFile.YftFiles)
                     {
-                        name = yftfile.RpfFileEntry.Name;
-                    }
-                    var yftnode = yftsnode.Nodes.Add(ycstr + name);
-                    yftnode.Tag = yftfile;
+                        var ycstr = "";// yftfile.HasChanged ? "*" : "";
+                        string name = yftfile.Name;
+                        if (yftfile.RpfFileEntry != null)
+                        {
+                            name = yftfile.RpfFileEntry.Name;
+                        }
+                        var yftnode = yftsnode.Nodes.Add(ycstr + name);
+                        yftnode.Tag = yftfile;
 
-                    //LoadYftTreeNodes(yftfile, yftnode);
-                }
-                yftsnode.Expand();
+                        //LoadYftTreeNodes(yftfile, yftnode);
+                    }
+                };
+                FillOrDefer(yftsnode, CurrentProjectFile.YftFiles.Count, fill);
             }
 
             if (CurrentProjectFile.YtdFiles.Count > 0)
@@ -284,20 +373,23 @@ namespace CodeWalker.Project.Panels
                 var ytdsnode = projnode.Nodes.Add("Ytd Files");
                 ytdsnode.Name = "Ytd";
 
-                foreach (var ytdfile in CurrentProjectFile.YtdFiles)
+                Action fill = () =>
                 {
-                    var ycstr = "";// ytdfile.HasChanged ? "*" : "";
-                    string name = ytdfile.Name;
-                    if (ytdfile.RpfFileEntry != null)
+                    foreach (var ytdfile in CurrentProjectFile.YtdFiles)
                     {
-                        name = ytdfile.RpfFileEntry.Name;
-                    }
-                    var ytdnode = ytdsnode.Nodes.Add(ycstr + name);
-                    ytdnode.Tag = ytdfile;
+                        var ycstr = "";// ytdfile.HasChanged ? "*" : "";
+                        string name = ytdfile.Name;
+                        if (ytdfile.RpfFileEntry != null)
+                        {
+                            name = ytdfile.RpfFileEntry.Name;
+                        }
+                        var ytdnode = ytdsnode.Nodes.Add(ycstr + name);
+                        ytdnode.Tag = ytdfile;
 
-                    //LoadYtdTreeNodes(ytdfile, ytdnode);
-                }
-                ytdsnode.Expand();
+                        //LoadYtdTreeNodes(ytdfile, ytdnode);
+                    }
+                };
+                FillOrDefer(ytdsnode, CurrentProjectFile.YtdFiles.Count, fill);
             }
 
             projnode.Expand();
@@ -306,6 +398,7 @@ namespace CodeWalker.Project.Panels
 
         private void LoadYmapTreeNodes(YmapFile ymap, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (ymap == null) return;
 
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Entities and CarGens
@@ -400,6 +493,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadYtypTreeNodes(YtypFile ytyp, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (ytyp == null) return;
 
             if (!string.IsNullOrEmpty(node.Name)) return;
@@ -505,6 +599,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadYbnTreeNodes(YbnFile ybn, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (ybn == null) return;
 
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Nodes
@@ -553,6 +648,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadYndTreeNodes(YndFile ynd, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (ynd == null) return;
 
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Nodes
@@ -579,6 +675,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadYnvTreeNodes(YnvFile ynv, TreeNode node)//TODO!
         {
+            lazyFill.Remove(node);
             if (ynv == null) return;
 
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Polygons
@@ -603,6 +700,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadTrainTrackTreeNodes(TrainTrack track, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (track == null) return;
 
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Nodes
@@ -628,6 +726,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadScenarioTreeNodes(YmtFile ymt, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Points
 
             node.Nodes.Clear();
@@ -700,6 +799,7 @@ namespace CodeWalker.Project.Panels
         }
         private void LoadAudioRelTreeNodes(RelFile rel, TreeNode node)
         {
+            lazyFill.Remove(node);
             if (!string.IsNullOrEmpty(node.Name)) return; //named nodes are eg Zones, Rules
 
             node.Nodes.Clear();
@@ -1078,8 +1178,10 @@ namespace CodeWalker.Project.Panels
         private TreeNode GetChildTreeNode(TreeNode node, string name)
         {
             if (node == null) return null;
+            EnsureFilled(node);
             var nodes = node.Nodes.Find(name, false);
             if ((nodes == null) || (nodes.Length != 1)) return null;
+            EnsureFilled(nodes[0]);
             return nodes[0];
         }
         public TreeNode FindYmapTreeNode(YmapFile ymap)
@@ -1091,7 +1193,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < ymapsnode.Nodes.Count; i++)
             {
                 var ymapnode = ymapsnode.Nodes[i];
-                if (ymapnode.Tag == ymap) return ymapnode;
+                if (ymapnode.Tag == ymap) { EnsureFilled(ymapnode); return ymapnode; }
             }
             return null;
         }
@@ -1202,7 +1304,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < ytypsnode.Nodes.Count; i++)
             {
                 var ytypnode = ytypsnode.Nodes[i];
-                if (ytypnode.Tag == ytyp) return ytypnode;
+                if (ytypnode.Tag == ytyp) { EnsureFilled(ytypnode); return ytypnode; }
             }
             return null;
         }
@@ -1332,7 +1434,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < ybnsnode.Nodes.Count; i++)
             {
                 var ybnnode = ybnsnode.Nodes[i];
-                if (ybnnode.Tag == ybn) return ybnnode;
+                if (ybnnode.Tag == ybn) { EnsureFilled(ybnnode); return ybnnode; }
             }
             return null;
         }
@@ -1375,7 +1477,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < yndsnode.Nodes.Count; i++)
             {
                 var yndnode = yndsnode.Nodes[i];
-                if (yndnode.Tag == ynd) return yndnode;
+                if (yndnode.Tag == ynd) { EnsureFilled(yndnode); return yndnode; }
             }
             return null;
         }
@@ -1401,7 +1503,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < ynvsnode.Nodes.Count; i++)
             {
                 var yndnode = ynvsnode.Nodes[i];
-                if (yndnode.Tag == ynv) return yndnode;
+                if (yndnode.Tag == ynv) { EnsureFilled(yndnode); return yndnode; }
             }
             return null;
         }
@@ -1453,7 +1555,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < trainsnode.Nodes.Count; i++)
             {
                 var trainnode = trainsnode.Nodes[i];
-                if (trainnode.Tag == track) return trainnode;
+                if (trainnode.Tag == track) { EnsureFilled(trainnode); return trainnode; }
             }
             return null;
         }
@@ -1479,7 +1581,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < scenariosnode.Nodes.Count; i++)
             {
                 var ymtnode = scenariosnode.Nodes[i];
-                if (ymtnode.Tag == ymt) return ymtnode;
+                if (ymtnode.Tag == ymt) { EnsureFilled(ymtnode); return ymtnode; }
             }
             return null;
         }
@@ -1505,7 +1607,7 @@ namespace CodeWalker.Project.Panels
             for (int i = 0; i < relsnode.Nodes.Count; i++)
             {
                 var relnode = relsnode.Nodes[i];
-                if (relnode.Tag == rel) return relnode;
+                if (relnode.Tag == rel) { EnsureFilled(relnode); return relnode; }
             }
             return null;
         }

@@ -324,6 +324,8 @@ namespace CodeWalker.Rendering
 
                     dxform.RenderScene(context);
 
+                    TryCaptureFrame();
+
                     try
                     {
                         swapchain.Present(1, PresentFlags.None);
@@ -337,6 +339,118 @@ namespace CodeWalker.Rendering
                 Monitor.Exit(syncroot);
                 Rendering = false;
 
+            }
+        }
+
+
+        //---- frame capture (used by the MCP server to take screenshots of what is being rendered) ----
+
+        private readonly object captureLock = new object();
+        private TaskCompletionSource<System.Drawing.Bitmap> captureRequest;
+
+        /// <summary>
+        /// Requests a copy of the next rendered frame. The task completes from the render thread, right after
+        /// the scene has been drawn and before it is presented. It never completes if the window isn't rendering
+        /// (e.g. minimised), so callers should wait with a timeout.
+        /// </summary>
+        public Task<System.Drawing.Bitmap> CaptureNextFrame()
+        {
+            var tcs = new TaskCompletionSource<System.Drawing.Bitmap>();
+            lock (captureLock)
+            {
+                captureRequest?.TrySetCanceled();
+                captureRequest = tcs;
+            }
+            return tcs.Task;
+        }
+
+        private void TryCaptureFrame()
+        {
+            TaskCompletionSource<System.Drawing.Bitmap> tcs;
+            lock (captureLock)
+            {
+                tcs = captureRequest;
+                captureRequest = null;
+            }
+            if (tcs == null) return;
+
+            Texture2D resolved = null;
+            Texture2D staging = null;
+            try
+            {
+                var desc = backbuffer.Description;
+                Texture2D src = backbuffer;
+                if (desc.SampleDescription.Count > 1)
+                {
+                    resolved = new Texture2D(device, new Texture2DDescription()
+                    {
+                        Width = desc.Width,
+                        Height = desc.Height,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = desc.Format,
+                        SampleDescription = new SampleDescription(1, 0),
+                        Usage = ResourceUsage.Default,
+                        BindFlags = BindFlags.ShaderResource,
+                        CpuAccessFlags = CpuAccessFlags.None,
+                        OptionFlags = ResourceOptionFlags.None
+                    });
+                    context.ResolveSubresource(backbuffer, 0, resolved, 0, desc.Format);
+                    src = resolved;
+                }
+                staging = new Texture2D(device, new Texture2DDescription()
+                {
+                    Width = desc.Width,
+                    Height = desc.Height,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = desc.Format,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Staging,
+                    BindFlags = BindFlags.None,
+                    CpuAccessFlags = CpuAccessFlags.Read,
+                    OptionFlags = ResourceOptionFlags.None
+                });
+                context.CopyResource(src, staging);
+
+                var bmp = new System.Drawing.Bitmap(desc.Width, desc.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                var box = context.MapSubresource(staging, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+                try
+                {
+                    var bd = bmp.LockBits(new System.Drawing.Rectangle(0, 0, desc.Width, desc.Height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    var row = new byte[desc.Width * 4];
+                    bool bgra = (desc.Format == Format.B8G8R8A8_UNorm) || (desc.Format == Format.B8G8R8A8_UNorm_SRgb);
+                    for (int y = 0; y < desc.Height; y++)
+                    {
+                        System.Runtime.InteropServices.Marshal.Copy(box.DataPointer + y * box.RowPitch, row, 0, row.Length);
+                        for (int x = 0; x < row.Length; x += 4)
+                        {
+                            if (!bgra)
+                            {
+                                var r = row[x];
+                                row[x] = row[x + 2];
+                                row[x + 2] = r;
+                            }
+                            row[x + 3] = 255;
+                        }
+                        System.Runtime.InteropServices.Marshal.Copy(row, 0, bd.Scan0 + y * bd.Stride, row.Length);
+                    }
+                    bmp.UnlockBits(bd);
+                }
+                finally
+                {
+                    context.UnmapSubresource(staging, 0);
+                }
+                tcs.TrySetResult(bmp);
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetException(ex);
+            }
+            finally
+            {
+                staging?.Dispose();
+                resolved?.Dispose();
             }
         }
 

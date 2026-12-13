@@ -22,6 +22,25 @@ namespace CodeWalker.Rendering
         public double UnloadTime = Settings.Default.GPUCacheFlushTime;// 0.1; //seconds between running unload cycles
         public int MaxItemsPerLoop = 1; //to keep things flowing
 
+        /// <summary>Applies new GPU cache limits immediately (used by the settings window).</summary>
+        public void SetLimits(long geometry, long textures, long collisions)
+        {
+            if (geometry > 0) renderables.CacheLimit = geometry;
+            if (textures > 0) this.textures.CacheLimit = textures;
+            if (collisions > 0) boundcomps.CacheLimit = collisions;
+        }
+        /// <summary>Used / limit of each GPU cache, with a FULL! marker while it is turning items away.</summary>
+        public string GetCacheStats()
+        {
+            Func<string, long, long, bool, string> f = (n, use, lim, full) =>
+                n + " " + TextUtil.GetBytesReadable(use) + "/" + TextUtil.GetBytesReadable(lim) + (full ? " FULL!" : "");
+            return f("GPU geometry", renderables.CacheUse, renderables.CacheLimit, renderables.Starved) + ", "
+                + f("textures", textures.CacheUse, textures.CacheLimit, textures.Starved) + ", "
+                + f("collisions", boundcomps.CacheUse, boundcomps.CacheLimit, boundcomps.Starved);
+        }
+        public bool GeometryCacheStarved { get { return renderables.Starved; } }
+        public bool TextureCacheStarved { get { return textures.Starved; } }
+
         public long TotalGraphicsMemoryUse
         {
             get
@@ -231,6 +250,10 @@ namespace CodeWalker.Rendering
 
 
 
+        public void Invalidate(DrawableBase drawable)
+        {
+            renderables.Invalidate(drawable);
+        }
         public void Invalidate(Bounds bounds)
         {
             boundcomps.Invalidate(bounds);
@@ -281,6 +304,9 @@ namespace CodeWalker.Rendering
         public long CacheUse = 0;
         public double CacheTime;
         public int LoadedCount = 0;//temporary, per loop
+        private long starvedTicks = 0;
+        /// <summary>True while items are being refused because the cache has no room left (checked within the last 2 seconds).</summary>
+        public bool Starved { get { var t = Interlocked.Read(ref starvedTicks); return (t != 0) && ((DateTime.UtcNow.Ticks - t) < TimeSpan.TicksPerSecond * 2); } }
         private long LastFrameTime = 0;
 
         public RenderableCacheLookup(long limit, double time)
@@ -352,6 +378,7 @@ namespace CodeWalker.Rendering
                 else
                 {
                     item.LoadQueued = false; //can try load it again later..
+                    Interlocked.Exchange(ref starvedTicks, DateTime.UtcNow.Ticks);
                 }
                 if (LoadedCount >= maxitemsperloop) break;
             }

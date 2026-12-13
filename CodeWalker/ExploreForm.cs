@@ -187,11 +187,16 @@ namespace CodeWalker
             }
 
 
+            MainTreeView.BeforeExpand += MainTreeView_BeforeExpand;
+
             Task.Run(() =>
             {
                 try
                 {
-                    GTA5Keys.LoadFromPath(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9, Settings.Default.Key);
+                    if (GTA5Keys.PC_AES_KEY == null) //already loaded when another window of this process did it (takes ~10s)
+                    {
+                        GTA5Keys.LoadFromPath(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9, Settings.Default.Key);
+                    }
                 }
                 catch
                 {
@@ -201,9 +206,9 @@ namespace CodeWalker
 
                 RefreshMainTreeView();
 
-                UpdateStatus("Scan complete.");
+                UpdateStatus("Ready. Archives are read when you expand them; the file cache loads when it is first needed.");
 
-                InitFileCache();
+                //the file cache is no longer loaded here, see GetFileCache() / FileCacheReady()
 
                 while (!IsDisposed) //run the file cache content thread until the form exits.
                 {
@@ -235,7 +240,7 @@ namespace CodeWalker
                     if (!FileCache.IsInited)
                     {
                         UpdateStatus("Loading file cache...");
-                        var allRpfs = AllRpfs;
+                        var allRpfs = CollectCacheRpfs(); //reads the structure of every archive that hasn't been expanded yet
                         FileCache.Init(UpdateStatus, UpdateErrorLog, allRpfs); //inits main dicts and archetypes only...
 
                         UpdateStatus("Loading materials...");
@@ -249,11 +254,22 @@ namespace CodeWalker
                 }
             });
         }
+        /// <summary>The file cache as it is right now - never starts loading it (scanning every game archive takes a while).</summary>
+        public GameFileCache PeekFileCache()
+        {
+            return FileCache;
+        }
         public GameFileCache GetFileCache()
         {
-            lock (FileCacheSyncRoot)
+            //don't block the caller (usually the UI thread) while the cache is being initialised
+            if (!Monitor.TryEnter(FileCacheSyncRoot)) return FileCache;
+            try
             {
                 if (FileCache.IsInited) return FileCache;
+            }
+            finally
+            {
+                Monitor.Exit(FileCacheSyncRoot);
             }
             InitFileCache(); //if we got here, it's not inited yet - init it!
             return FileCache; //return it even though it's probably not inited yet..
@@ -277,7 +293,7 @@ namespace CodeWalker
             InitFileType(".meta", "Metadata (XML)", 6, FileTypeAction.ViewXml);
             InitFileType(".ymt", "Metadata (Binary)", 6, FileTypeAction.ViewYmt, true);
             InitFileType(".pso", "Metadata (PSO)", 6, FileTypeAction.ViewJPso, true);
-            InitFileType(".gfx", "Scaleform Flash", 7);
+            InitFileType(".gfx", "Scaleform Flash", 7, FileTypeAction.ViewGfx);
             InitFileType(".ynd", "Path Nodes", 8, FileTypeAction.ViewYnd, true);
             InitFileType(".ynv", "Nav Mesh", 9, FileTypeAction.ViewModel, true);
             InitFileType(".yvr", "Vehicle Record", 9, FileTypeAction.ViewYvr, true);
@@ -388,13 +404,25 @@ namespace CodeWalker
 
 
 
+        private volatile string pendingStatus;
+        private int statusPosted;
         public void UpdateStatus(string text)
         {
             try
             {
                 if (InvokeRequired)
                 {
-                    BeginInvoke(new Action(() => { UpdateStatus(text); }));
+                    //scanning reports every file; only keep the latest text and post a single update at a time,
+                    //otherwise thousands of queued messages starve the UI thread
+                    pendingStatus = text;
+                    if (Interlocked.Exchange(ref statusPosted, 1) == 0)
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            Interlocked.Exchange(ref statusPosted, 0);
+                            StatusLabel.Text = pendingStatus;
+                        }));
+                    }
                 }
                 else
                 {
@@ -498,6 +526,7 @@ namespace CodeWalker
             {
                 for (int i = 0; i < hierarchy.Length; i++)
                 {
+                    EnsureFolderScanned(n?.Tag as MainTreeFolder); //the path may lead into an archive that hasn't been read yet
                     n = FindTreeNode(hierarchy[i], n);
                 }
             }
@@ -716,7 +745,7 @@ namespace CodeWalker
         private void RefreshMainTreeView()
         {
             Ready = false;
-            AllRpfs = null;
+            AllRpfs = new List<RpfFile>();
 
             ClearMainTreeView();
 
@@ -812,13 +841,6 @@ namespace CodeWalker
                     {
                         RpfFile rpf = new RpfFile(path, relpath);
 
-                        rpf.ScanStructure(UpdateStatus, UpdateErrorLog);
-
-                        if (rpf.LastException != null) //incase of corrupted rpf (or renamed NG encrypted RPF)
-                        {
-                            continue;
-                        }
-
                         if (extra)
                         {
                             relpath = path;
@@ -826,7 +848,9 @@ namespace CodeWalker
 
                         node = CreateRpfTreeFolder(rpf, relpath, path);
 
-                        RecurseMainTreeViewRPF(node, allRpfs, extra ? f.Path : null);
+                        //the archive is read later: when it's expanded or selected, when searching, or when the file cache needs it
+                        node.Unscanned = true;
+                        node.RpfRootPath = extra ? f.Path : null;
 
                         if (parentnode != null)
                         {
@@ -852,22 +876,34 @@ namespace CodeWalker
             }
 
 
-            AddMainTreeViewRoot(f);
-
-            if (f.Children != null)
+            //populate the tree in a single UI-thread batch with redraw suspended (one cross-thread Invoke per node froze the UI)
+            Action populate = () =>
             {
-                f.Children.Sort((n1, n2) => n1.Name.CompareTo(n2.Name));
-
-                foreach (var node in f.Children)
+                MainTreeView.BeginUpdate();
+                try
                 {
-                    AddMainTreeViewNode(node);
-                }
-            }
+                    AddMainTreeViewRoot(f);
 
-            if (AllRpfs == null)
+                    if (f.Children != null)
+                    {
+                        f.Children.Sort((n1, n2) => n1.Name.CompareTo(n2.Name));
+
+                        foreach (var node in f.Children)
+                        {
+                            AddMainTreeViewNode(node);
+                        }
+                    }
+                }
+                finally
+                {
+                    MainTreeView.EndUpdate();
+                }
+            };
+            try
             {
-                AllRpfs = allRpfs;
+                if (InvokeRequired) Invoke(populate); else populate();
             }
+            catch { }
 
         }
         private void RecurseMainTreeViewRPF(MainTreeFolder f, List<RpfFile> allRpfs, string rootpath = null)
@@ -915,19 +951,172 @@ namespace CodeWalker
                     }
                 }
 
-                //JenkIndex.Ensure(rpf.Name);
-                if (rpf.AllEntries != null)
+                PrepareRpfEntries(rpf);
+            }
+        }
+        private static void PrepareRpfEntries(RpfFile rpf)
+        {
+            //JenkIndex.Ensure(rpf.Name);
+            if (rpf.AllEntries != null)
+            {
+                foreach (RpfEntry entry in rpf.AllEntries)
                 {
-                    foreach (RpfEntry entry in rpf.AllEntries)
-                    {
-                        if (string.IsNullOrEmpty(entry.NameLower)) continue;
-                        var shortnamel = entry.GetShortNameLower();
-                        JenkIndex.Ensure(shortnamel);
-                        entry.ShortNameHash = JenkHash.GenHash(shortnamel);
-                        entry.NameHash = JenkHash.GenHash(entry.NameLower);
-                    }
+                    if (string.IsNullOrEmpty(entry.NameLower)) continue;
+                    var shortnamel = entry.GetShortNameLower();
+                    JenkIndex.Ensure(shortnamel);
+                    entry.ShortNameHash = JenkHash.GenHash(shortnamel);
+                    entry.NameHash = JenkHash.GenHash(entry.NameLower);
                 }
             }
+        }
+
+        //---- lazy archive scanning
+
+        //reads the archive's structure; safe to call from any thread, only does it once
+        private void ScanRpfFolderStructure(MainTreeFolder f)
+        {
+            var rpf = f?.RpfFile;
+            if (rpf == null) return;
+            lock (rpf)
+            {
+                if (f.ScanAttempted) return;
+                rpf.ScanStructure(UpdateStatus, UpdateErrorLog);
+                f.ScanAttempted = true;
+            }
+        }
+
+        //UI thread: makes sure the archive node has been read and its folders added to the tree
+        private void EnsureFolderScanned(MainTreeFolder f)
+        {
+            if ((f == null) || !f.Unscanned) return;
+            var cursor = Cursor;
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                UpdateStatus("Reading " + f.Name + "...");
+                ScanRpfFolderStructure(f);
+                f.Unscanned = false;
+                var rpf = f.RpfFile;
+                var tn = f.TreeNode;
+                if (tn != null) tn.Nodes.Clear(); //the placeholder
+                if (rpf.LastException != null) //corrupted rpf (or renamed NG encrypted RPF)
+                {
+                    UpdateStatus("Unable to read " + f.Name + ": " + rpf.LastException.Message);
+                    return;
+                }
+                f.RpfFolder = rpf.Root;
+                var list = (f.RpfRootPath == null) ? AllRpfs : new List<RpfFile>();
+                RecurseMainTreeViewRPF(f, list ?? new List<RpfFile>(), f.RpfRootPath);
+                if ((tn != null) && (f.Children != null))
+                {
+                    f.Children.Sort((n1, n2) => n1.Name.CompareTo(n2.Name));
+                    foreach (var child in f.Children)
+                    {
+                        RecurseAddMainTreeViewNodes(child, tn);
+                    }
+                }
+                UpdateStatus("Ready.");
+            }
+            finally
+            {
+                Cursor = cursor;
+            }
+        }
+
+        private void CollectUnscanned(MainTreeFolder f, List<MainTreeFolder> list)
+        {
+            if (f == null) return;
+            if (f.Unscanned) { list.Add(f); return; }
+            if (f.Children != null) foreach (var c in f.Children) CollectUnscanned(c, list);
+        }
+
+        //top-level archives of the game folder (not the ones inside archives)
+        private void CollectTopRpfFolders(MainTreeFolder f, List<MainTreeFolder> list)
+        {
+            if (f == null) return;
+            if (f.RpfFile != null) { list.Add(f); return; }
+            if (f.Children != null) foreach (var c in f.Children) CollectTopRpfFolders(c, list);
+        }
+
+        //Scans everything that hasn't been scanned yet, then runs the action on the UI thread.
+        //Returns false (and does nothing) when everything is already scanned.
+        private bool EnsureAllScanned(Action then)
+        {
+            var un = new List<MainTreeFolder>();
+            CollectUnscanned(RootFolder, un);
+            foreach (var extra in ExtraRootFolders) CollectUnscanned(extra, un);
+            if (un.Count == 0) return false;
+
+            UpdateStatus("Reading all archives...");
+            Cursor = Cursors.WaitCursor;
+            Task.Run(() =>
+            {
+                foreach (var f in un) ScanRpfFolderStructure(f);
+            }).ContinueWith(t =>
+            {
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        MainTreeView.BeginUpdate();
+                        try { foreach (var f in un) EnsureFolderScanned(f); }
+                        finally { MainTreeView.EndUpdate(); }
+                        Cursor = Cursors.Default;
+                        then();
+                    }));
+                }
+                catch { }
+            });
+            return true;
+        }
+
+        //everything the file cache needs: all archives of the game folder, including nested ones, parents first
+        private List<RpfFile> CollectCacheRpfs()
+        {
+            var res = new List<RpfFile>();
+            var tops = new List<MainTreeFolder>();
+            CollectTopRpfFolders(RootFolder, tops);
+            int i = 0;
+            foreach (var f in tops)
+            {
+                i++;
+                if ((i % 10) == 0) UpdateStatus("Reading archives " + i + "/" + tops.Count + "...");
+                ScanRpfFolderStructure(f);
+                if (f.RpfFile.LastException != null) continue;
+                AddRpfRecursive(f.RpfFile, res);
+            }
+            return res;
+        }
+        private void AddRpfRecursive(RpfFile rpf, List<RpfFile> res)
+        {
+            res.Add(rpf);
+            PrepareRpfEntries(rpf);
+            if (rpf.Children != null) foreach (var c in rpf.Children) AddRpfRecursive(c, res);
+        }
+
+        private void MainTreeView_BeforeExpand(object sender, TreeViewCancelEventArgs e)
+        {
+            var f = e.Node?.Tag as MainTreeFolder;
+            if ((f != null) && f.Unscanned) EnsureFolderScanned(f);
+        }
+
+        //Tools that need the file cache wait for it to load instead of getting a half-initialised one: returns true when it's ready,
+        //otherwise starts loading it and runs retry once it is.
+        private bool FileCacheReady(Action retry)
+        {
+            if (FileCache.IsInited) return true;
+            UpdateStatus("Loading the file cache first, this will open when it's ready...");
+            InitFileCache();
+            Task.Run(() =>
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!FileCache.IsInited && !IsDisposed && (sw.ElapsedMilliseconds < 15 * 60 * 1000)) Thread.Sleep(200);
+            }).ContinueWith(t =>
+            {
+                try { BeginInvoke(new Action(() => { if (FileCache.IsInited) retry(); })); }
+                catch { }
+            });
+            return false;
         }
         private void ClearMainTreeView()
         {
@@ -1005,6 +1194,11 @@ namespace CodeWalker
             tn.Tag = f;
 
             f.TreeNode = tn;
+
+            if (f.Unscanned)
+            {
+                tn.Nodes.Add(new TreeNode("...")); //placeholder, replaced when the archive is read
+            }
 
             if (f.Children != null)
             {
@@ -1343,6 +1537,8 @@ namespace CodeWalker
             var terms = term.Split(new[] { '*' }, StringSplitOptions.RemoveEmptyEntries);
             if (terms.Length == 0) return;
 
+            if (EnsureAllScanned(() => Search(text))) return; //searching needs every archive read, it restarts when they are
+
             SearchTextBox.Text = text;
             SearchButton.Image = SearchGlobalButton.Image;
             SearchButton.Text = SearchGlobalButton.Text;
@@ -1562,6 +1758,7 @@ namespace CodeWalker
                 case FileTypeAction.ViewHeightmap:
                 case FileTypeAction.ViewMrf:
                 case FileTypeAction.ViewDistantLights:
+                case FileTypeAction.ViewGfx:
                     return true;
                 case FileTypeAction.ViewHex:
                 default:
@@ -1703,6 +1900,9 @@ namespace CodeWalker
                     case FileTypeAction.ViewYpdb:
                         ViewYpdb(name, path, data, fe);
                         break;
+                    case FileTypeAction.ViewGfx:
+                        ViewGfx(name, path, data);
+                        break;
                     case FileTypeAction.ViewHex:
                     default:
                         ViewHex(name, path, data);
@@ -1749,6 +1949,12 @@ namespace CodeWalker
                 UpdateErrorLog(ex.ToString());
                 return;
             }
+        }
+        private void ViewGfx(string name, string path, byte[] data)
+        {
+            GfxForm f = new GfxForm(this);
+            f.Show();
+            f.LoadGfx(name, path, data);
         }
         private void ViewHex(string name, string path, byte[] data)
         {
@@ -1816,7 +2022,11 @@ namespace CodeWalker
         {
             var nl = e?.NameLower ?? "";
             var fe = Path.GetExtension(nl);
-            ModelForm f = new ModelForm(this);
+            //Drawables and particles open straight away: the game archives are only scanned if the model turns out to need
+            //something from them (textures it doesn't carry itself). Bounds and nav meshes still want the full cache up front.
+            bool lazyCache = (fe == ".ydr") || (fe == ".ydd") || (fe == ".yft") || (fe == ".ypt");
+            if (!lazyCache && !FileCacheReady(() => ViewModel(name, path, data, e))) return;
+            ModelForm f = new ModelForm(this, null, lazyCache);
             f.Show();
             switch (fe)
             {
@@ -3730,6 +3940,7 @@ namespace CodeWalker
         {
             var prev = CurrentFolder;
             CurrentFolder = e.Node?.Tag as MainTreeFolder;
+            if ((CurrentFolder != null) && CurrentFolder.Unscanned) EnsureFolderScanned(CurrentFolder);
             LocationTextBox.Text = CurrentFolder?.Path ?? "";
             if (!string.IsNullOrEmpty(CurrentFolder?.SearchTerm))
             {
@@ -4491,12 +4702,14 @@ namespace CodeWalker
 
         private void ToolsBinSearchMenu_Click(object sender, EventArgs e)
         {
+            if (!FileCacheReady(() => ToolsBinSearchMenu_Click(sender, e))) return;
             BinarySearchForm f = new BinarySearchForm(GetFileCache());
             f.Show(this);
         }
 
         private void ToolsAudioExplorerMenu_Click(object sender, EventArgs e)
         {
+            if (!FileCacheReady(() => ToolsAudioExplorerMenu_Click(sender, e))) return;
             AudioExplorerForm f = new AudioExplorerForm(GetFileCache());
             f.Show(this);
         }
@@ -4509,6 +4722,7 @@ namespace CodeWalker
 
         private void ToolsJenkIndMenu_Click(object sender, EventArgs e)
         {
+            if (!FileCacheReady(() => ToolsJenkIndMenu_Click(sender, e))) return;
             JenkIndForm f = new JenkIndForm(GetFileCache());
             f.Show(this);
         }
@@ -4561,6 +4775,9 @@ namespace CodeWalker
         public bool IsSearchResults { get; set; }
         public string SearchTerm { get; set; }
         public bool IsExtraFolder { get; set; }
+        public bool Unscanned { get; set; } //an archive whose structure hasn't been read yet
+        public bool ScanAttempted { get; set; }
+        public string RpfRootPath { get; set; } //root path used for the entries of an archive in an extra root folder (null for the game folder)
 
         public void AddFile(string file)
         {
@@ -4998,6 +5215,7 @@ namespace CodeWalker
         ViewNametable = 25,
         ViewDistantLights = 26,
         ViewYpdb = 27,
+        ViewGfx = 28,
     }
 
 

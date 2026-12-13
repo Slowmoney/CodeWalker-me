@@ -138,6 +138,7 @@ namespace CodeWalker
             this.label12 = new System.Windows.Forms.Label();
             this.CollisionMeshRangeTrackBar = new System.Windows.Forms.TrackBar();
             this.CollisionMeshesCheckBox = new System.Windows.Forms.CheckBox();
+            this.LaddersCheckBox = new System.Windows.Forms.CheckBox();
             this.FullScreenCheckBox = new System.Windows.Forms.CheckBox();
             this.TimedEntitiesCheckBox = new System.Windows.Forms.CheckBox();
             this.FieldOfViewTrackBar = new System.Windows.Forms.TrackBar();
@@ -1392,6 +1393,7 @@ namespace CodeWalker
             this.OptionsGeneralTabPage.Controls.Add(this.CollisionMeshLayer0CheckBox);
             this.OptionsGeneralTabPage.Controls.Add(this.label12);
             this.OptionsGeneralTabPage.Controls.Add(this.CollisionMeshRangeTrackBar);
+            this.OptionsGeneralTabPage.Controls.Add(this.LaddersCheckBox);
             this.OptionsGeneralTabPage.Controls.Add(this.CollisionMeshesCheckBox);
             this.OptionsGeneralTabPage.Controls.Add(this.FullScreenCheckBox);
             this.OptionsGeneralTabPage.Controls.Add(this.TimedEntitiesCheckBox);
@@ -1710,6 +1712,17 @@ namespace CodeWalker
             this.CollisionMeshesCheckBox.Text = "Show collision meshes";
             this.CollisionMeshesCheckBox.UseVisualStyleBackColor = true;
             this.CollisionMeshesCheckBox.CheckedChanged += new System.EventHandler(this.CollisionMeshesCheckBox_CheckedChanged);
+            // 
+            // LaddersCheckBox
+            // 
+            this.LaddersCheckBox.AutoSize = true;
+            this.LaddersCheckBox.Location = new System.Drawing.Point(10, 150);
+            this.LaddersCheckBox.Name = "LaddersCheckBox";
+            this.LaddersCheckBox.Size = new System.Drawing.Size(120, 17);
+            this.LaddersCheckBox.TabIndex = 190;
+            this.LaddersCheckBox.Text = "Show ladders";
+            this.LaddersCheckBox.UseVisualStyleBackColor = true;
+            this.LaddersCheckBox.CheckedChanged += new System.EventHandler(this.LaddersCheckBox_CheckedChanged);
             // 
             // FullScreenCheckBox
             // 
@@ -3784,6 +3797,7 @@ namespace CodeWalker
         private System.Windows.Forms.TabPage OptionsGeneralTabPage;
         private System.Windows.Forms.TabPage OptionsHelpersTabPage;
         private System.Windows.Forms.CheckBox CollisionMeshesCheckBox;
+        private System.Windows.Forms.CheckBox LaddersCheckBox;
         private System.Windows.Forms.Label label12;
         private System.Windows.Forms.TrackBar CollisionMeshRangeTrackBar;
         private System.Windows.Forms.CheckBox CollisionMeshLayer2CheckBox;

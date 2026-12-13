@@ -22,10 +22,20 @@ namespace CodeWalker.World
         public float ZoomVelocity = 0.0f;
         public float ZoomSpeed = 0.1f;
         /// <summary>
-        /// Fraction of the current distance moved per mouse-wheel notch (0.15 = 15% closer).
-        /// Fixed, proportional, and identical at any distance - so a notch always feels the same.
+        /// Fraction of the current distance covered per mouse-wheel notch (0.15 = 15% closer).
+        ///
+        /// This is proportional, not a fixed number of metres: it gives the same feel at every
+        /// scale, which is what makes zoom predictable. A fixed step cannot work here because
+        /// the camera ranges from 1cm to 11km - a step big enough to matter at 11km would jump
+        /// straight past the pivot when you start 1cm away.
         /// </summary>
         public float ZoomStep = 0.15f;
+        /// <summary>
+        /// Smallest absolute step, so a notch always makes progress even when the proportional
+        /// step underflows near the minimum distance. Kept well below that distance so the first
+        /// zoom-in notch doesn't slam the camera to the floor.
+        /// </summary>
+        public float ZoomMinStep = 0.0001f; //0.1mm
         public float Width = 1920.0f;
         public float Height = 1080.0f;
         public float FieldOfView;// 1.0f;
@@ -320,11 +330,9 @@ namespace CodeWalker.World
         }
 
         /// <summary>
-        /// Blender-style zoom: fixed proportional step per wheel notch, and the camera is
-        /// allowed to get all the way up to the pivot (free-fly view, not an orbit).
-        ///
-        /// The near plane is kept in proportion (see UpdateFollow) so geometry never vanishes
-        /// before you can reach it.
+        /// Blender-style zoom: proportional to the current distance, so a notch always covers
+        /// the same fraction (15%) whether you are 11km out or 1cm from the pivot. A small
+        /// absolute floor guarantees the step never underflows to nothing.
         /// </summary>
         public void MouseZoom(int z)
         {
@@ -336,10 +344,13 @@ namespace CodeWalker.World
                 if (notches < 0.01f) notches = 0.01f;
 
                 float factor = (float)Math.Pow(1.0f + ZoomStep, notches);
-                float v = (z > 0) ? (1.0f / factor) : factor; //wheel up = move closer
+                float step = TargetDistance - (TargetDistance / factor); //fraction of the distance
+                if (step < ZoomMinStep * notches) step = ZoomMinStep * notches;
 
-                TargetDistance *= v;
-                OrthographicTargetSize *= v;
+                TargetDistance += (z > 0) ? -step : step; //wheel up = move closer
+
+                //Orthographic size has its own scale (1..20000), so it keeps its own step.
+                OrthographicTargetSize *= (z > 0) ? (1.0f / factor) : factor;
             }
         }
 

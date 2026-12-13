@@ -238,6 +238,19 @@ namespace CodeWalker
         }
         public static DialogResult ShowDialogNew(this FolderBrowserDialog fbd, IntPtr hWndOwner)
         {
+            string[] paths;
+            return ShowDialogCore(fbd, hWndOwner, false, out paths);
+        }
+
+        //lets the user pick several folders at once (Ctrl/Shift+click in the folder list); falls back to one folder on old systems
+        public static DialogResult ShowDialogMulti(this FolderBrowserDialog fbd, out string[] paths)
+        {
+            return ShowDialogCore(fbd, (IntPtr)0, true, out paths);
+        }
+
+        private static DialogResult ShowDialogCore(FolderBrowserDialog fbd, IntPtr hWndOwner, bool multi, out string[] paths)
+        {
+            paths = new string[0];
             if (Environment.OSVersion.Version.Major >= 6)
             {
                 var ofd = new OpenFileDialog();
@@ -245,7 +258,7 @@ namespace CodeWalker
                 ofd.AddExtension = false;
                 ofd.CheckFileExists = false;
                 ofd.DereferenceLinks = true;
-                ofd.Multiselect = false;
+                ofd.Multiselect = multi;
                 ofd.InitialDirectory = fbd.SelectedPath;
 
                 int result = 0;
@@ -265,13 +278,17 @@ namespace CodeWalker
                 finally { Call(dialogint, dialog, "Unadvise", adviseres); }
                 GC.KeepAlive(pfde);
 
-                fbd.SelectedPath = ofd.FileName;
+                if (result != 0) return DialogResult.Cancel;
 
-                return (result == 0) ? DialogResult.OK : DialogResult.Cancel;
+                fbd.SelectedPath = ofd.FileName;
+                paths = multi && (ofd.FileNames != null) && (ofd.FileNames.Length > 0) ? ofd.FileNames : new[] { ofd.FileName };
+                return DialogResult.OK;
             }
             else
             {
-                return fbd.ShowDialog();
+                var r = fbd.ShowDialog();
+                if (r == DialogResult.OK) paths = new[] { fbd.SelectedPath };
+                return r;
             }
         }
 

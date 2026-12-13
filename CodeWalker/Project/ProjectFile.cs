@@ -348,50 +348,62 @@ namespace CodeWalker.Project
             for (int i = 0; i < YmapFilenames.Count; i++)
             {
                 YmapFilenames[i] = GetUpdatedFilePath(YmapFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YtypFilenames.Count; i++)
             {
                 YtypFilenames[i] = GetUpdatedFilePath(YtypFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YbnFilenames.Count; i++)
             {
                 YbnFilenames[i] = GetUpdatedFilePath(YbnFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YndFilenames.Count; i++)
             {
                 YndFilenames[i] = GetUpdatedFilePath(YndFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YnvFilenames.Count; i++)
             {
                 YnvFilenames[i] = GetUpdatedFilePath(YnvFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < TrainsFilenames.Count; i++)
             {
                 TrainsFilenames[i] = GetUpdatedFilePath(TrainsFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < ScenarioFilenames.Count; i++)
             {
                 ScenarioFilenames[i] = GetUpdatedFilePath(ScenarioFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < AudioRelFilenames.Count; i++)
             {
                 AudioRelFilenames[i] = GetUpdatedFilePath(AudioRelFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YdrFilenames.Count; i++)
             {
                 YdrFilenames[i] = GetUpdatedFilePath(YdrFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YddFilenames.Count; i++)
             {
                 YddFilenames[i] = GetUpdatedFilePath(YddFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YftFilenames.Count; i++)
             {
                 YftFilenames[i] = GetUpdatedFilePath(YftFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
             for (int i = 0; i < YtdFilenames.Count; i++)
             {
                 YtdFilenames[i] = GetUpdatedFilePath(YtdFilenames[i], oldprojpath);
+                nameSets.Clear();
             }
         }
 
@@ -455,6 +467,24 @@ namespace CodeWalker.Project
 
 
 
+        //file name lookups for Add*File: a plain List.Contains is O(n), which made opening thousands of files quadratic
+        private readonly Dictionary<List<string>, HashSet<string>> nameSets = new Dictionary<List<string>, HashSet<string>>();
+        private bool HasName(List<string> list, string name)
+        {
+            HashSet<string> set;
+            if (!nameSets.TryGetValue(list, out set) || (set.Count != list.Count))
+            {
+                set = new HashSet<string>(list);
+                nameSets[list] = set;
+            }
+            return set.Contains(name) && list.Contains(name); //the list stays the source of truth
+        }
+        private void NoteName(List<string> list, string name)
+        {
+            HashSet<string> set;
+            if (nameSets.TryGetValue(list, out set)) set.Add(name);
+        }
+
         public YmapFile AddYmapFile(string filename)
         {
             YmapFile ymap = new YmapFile();
@@ -472,8 +502,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ymap.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ymap.Name;
-            if (YmapFilenames.Contains(relpath)) return false;
-            YmapFilenames.Add(relpath);
+            if (HasName(YmapFilenames, relpath)) return false;
+            YmapFilenames.Add(relpath); NoteName(YmapFilenames, relpath);
             YmapFiles.Add(ymap);
             return true;
         }
@@ -517,6 +547,7 @@ namespace CodeWalker.Project
                 if (YmapFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YmapFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -542,8 +573,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ytyp.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ytyp.Name;
-            if (YtypFilenames.Contains(relpath)) return false;
-            YtypFilenames.Add(relpath);
+            if (HasName(YtypFilenames, relpath)) return false;
+            YtypFilenames.Add(relpath); NoteName(YtypFilenames, relpath);
             YtypFiles.Add(ytyp);
             return true;
         }
@@ -587,6 +618,7 @@ namespace CodeWalker.Project
                 if (YtypFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YtypFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -609,8 +641,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ybn.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ybn.Name;
-            if (YndFilenames.Contains(relpath)) return false;
-            YbnFilenames.Add(relpath);
+            if (HasName(YndFilenames, relpath)) return false;
+            YbnFilenames.Add(relpath); NoteName(YbnFilenames, relpath);
             YbnFiles.Add(ybn);
             return true;
         }
@@ -654,6 +686,7 @@ namespace CodeWalker.Project
                 if (YbnFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YbnFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -676,8 +709,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ynd.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ynd.Name;
-            if (YndFilenames.Contains(relpath)) return false;
-            YndFilenames.Add(relpath);
+            if (HasName(YndFilenames, relpath)) return false;
+            YndFilenames.Add(relpath); NoteName(YndFilenames, relpath);
             YndFiles.Add(ynd);
             return true;
         }
@@ -721,6 +754,7 @@ namespace CodeWalker.Project
                 if (YndFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YndFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -743,8 +777,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ynv.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ynv.Name;
-            if (YnvFilenames.Contains(relpath)) return false;
-            YnvFilenames.Add(relpath);
+            if (HasName(YnvFilenames, relpath)) return false;
+            YnvFilenames.Add(relpath); NoteName(YnvFilenames, relpath);
             YnvFiles.Add(ynv);
             return true;
         }
@@ -788,6 +822,7 @@ namespace CodeWalker.Project
                 if (YnvFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YnvFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -810,8 +845,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(track.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = track.Name;
-            if (TrainsFilenames.Contains(relpath)) return false;
-            TrainsFilenames.Add(relpath);
+            if (HasName(TrainsFilenames, relpath)) return false;
+            TrainsFilenames.Add(relpath); NoteName(TrainsFilenames, relpath);
             TrainsFiles.Add(track);
             return true;
         }
@@ -855,6 +890,7 @@ namespace CodeWalker.Project
                 if (TrainsFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     TrainsFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -879,8 +915,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ymt.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ymt.Name;
-            if (ScenarioFilenames.Contains(relpath)) return false;
-            ScenarioFilenames.Add(relpath);
+            if (HasName(ScenarioFilenames, relpath)) return false;
+            ScenarioFilenames.Add(relpath); NoteName(ScenarioFilenames, relpath);
             ScenarioFiles.Add(ymt);
             return true;
         }
@@ -924,6 +960,7 @@ namespace CodeWalker.Project
                 if (ScenarioFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     ScenarioFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -947,8 +984,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(rel.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = rel.Name;
-            if (AudioRelFilenames.Contains(relpath)) return false;
-            AudioRelFilenames.Add(relpath);
+            if (HasName(AudioRelFilenames, relpath)) return false;
+            AudioRelFilenames.Add(relpath); NoteName(AudioRelFilenames, relpath);
             AudioRelFiles.Add(rel);
             return true;
         }
@@ -992,6 +1029,7 @@ namespace CodeWalker.Project
                 if (AudioRelFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     AudioRelFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -1014,8 +1052,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ydr.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ydr.Name;
-            if (YdrFilenames.Contains(relpath)) return false;
-            YdrFilenames.Add(relpath);
+            if (HasName(YdrFilenames, relpath)) return false;
+            YdrFilenames.Add(relpath); NoteName(YdrFilenames, relpath);
             YdrFiles.Add(ydr);
             return true;
         }
@@ -1059,6 +1097,7 @@ namespace CodeWalker.Project
                 if (YdrFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YdrFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -1081,8 +1120,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ydd.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ydd.Name;
-            if (YddFilenames.Contains(relpath)) return false;
-            YddFilenames.Add(relpath);
+            if (HasName(YddFilenames, relpath)) return false;
+            YddFilenames.Add(relpath); NoteName(YddFilenames, relpath);
             YddFiles.Add(ydd);
             return true;
         }
@@ -1126,6 +1165,7 @@ namespace CodeWalker.Project
                 if (YddFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YddFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -1148,8 +1188,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(yft.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = yft.Name;
-            if (YftFilenames.Contains(relpath)) return false;
-            YftFilenames.Add(relpath);
+            if (HasName(YftFilenames, relpath)) return false;
+            YftFilenames.Add(relpath); NoteName(YftFilenames, relpath);
             YftFiles.Add(yft);
             return true;
         }
@@ -1193,6 +1233,7 @@ namespace CodeWalker.Project
                 if (YftFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YftFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }
@@ -1215,8 +1256,8 @@ namespace CodeWalker.Project
         {
             string relpath = GetRelativePath(ytd.FilePath);
             if (string.IsNullOrEmpty(relpath)) relpath = ytd.Name;
-            if (YtdFilenames.Contains(relpath)) return false;
-            YtdFilenames.Add(relpath);
+            if (HasName(YtdFilenames, relpath)) return false;
+            YtdFilenames.Add(relpath); NoteName(YtdFilenames, relpath);
             YtdFiles.Add(ytd);
             return true;
         }
@@ -1260,6 +1301,7 @@ namespace CodeWalker.Project
                 if (YtdFilenames[i]?.ToLowerInvariant() == oldfilename)
                 {
                     YtdFilenames[i] = newfilename;
+                    nameSets.Clear();
                     HasChanged = true;
                     return true;
                 }

@@ -42,6 +42,30 @@ namespace CodeWalker.World
             LoadMouseSettings();
 
             LoadAdvancedSettings();
+
+            AddWorldCheckBoxes();
+        }
+
+        private CheckBox SkipWorldLoadCheckBox;
+        private CheckBox HideGtaMapCheckBox;
+        private void AddWorldCheckBoxes()
+        {
+            //placed under the other advanced settings
+            SkipWorldLoadCheckBox = new CheckBox();
+            SkipWorldLoadCheckBox.AutoSize = true;
+            SkipWorldLoadCheckBox.Location = new System.Drawing.Point(10, 372);
+            SkipWorldLoadCheckBox.Text = "Don't load the world at startup (map data, collisions, paths, nav meshes)";
+            SkipWorldLoadCheckBox.Checked = Settings.Default.SkipWorldLoad;
+            SkipWorldLoadCheckBox.CheckedChanged += (s, e) => Settings.Default.SkipWorldLoad = SkipWorldLoadCheckBox.Checked;
+            AdvancedTabPage.Controls.Add(SkipWorldLoadCheckBox);
+
+            HideGtaMapCheckBox = new CheckBox();
+            HideGtaMapCheckBox.AutoSize = true;
+            HideGtaMapCheckBox.Location = new System.Drawing.Point(10, 396);
+            HideGtaMapCheckBox.Text = "Don't render the GTA map (only project files are drawn)";
+            HideGtaMapCheckBox.Checked = Settings.Default.HideGtaMap;
+            HideGtaMapCheckBox.CheckedChanged += (s, e) => Settings.Default.HideGtaMap = HideGtaMapCheckBox.Checked;
+            AdvancedTabPage.Controls.Add(HideGtaMapCheckBox);
         }
 
         private void LoadKeyBindings()
@@ -295,6 +319,7 @@ namespace CodeWalker.World
         private void CacheSizeUpDown_ValueChanged(object sender, EventArgs e)
         {
             Settings.Default.CacheSize = (long)CacheSizeUpDown.Value * 1048576;
+            worldForm?.GameFileCache?.SetMaxMemory(Settings.Default.CacheSize);
         }
 
         private void GPUCacheTimeUpDown_ValueChanged(object sender, EventArgs e)
@@ -310,16 +335,23 @@ namespace CodeWalker.World
         private void GeometryCacheSizeUpDown_ValueChanged(object sender, EventArgs e)
         {
             Settings.Default.GPUGeometryCacheSize = (long)GeometryCacheSizeUpDown.Value * 1048576;
+            ApplyGpuCacheLimits();
         }
 
         private void TextureCacheSizeUpDown_ValueChanged(object sender, EventArgs e)
         {
             Settings.Default.GPUTextureCacheSize = (long)TextureCacheSizeUpDown.Value * 1048576;
+            ApplyGpuCacheLimits();
         }
 
         private void CollisionCacheSizeUpDown_ValueChanged(object sender, EventArgs e)
         {
             Settings.Default.GPUBoundCompCacheSize = (long)CollisionCacheSizeUpDown.Value * 1048576;
+            ApplyGpuCacheLimits();
+        }
+        private void ApplyGpuCacheLimits() //take effect right away, no restart needed
+        {
+            worldForm?.Renderer?.RenderableCache?.SetLimits(Settings.Default.GPUGeometryCacheSize, Settings.Default.GPUTextureCacheSize, Settings.Default.GPUBoundCompCacheSize);
         }
     }
 }

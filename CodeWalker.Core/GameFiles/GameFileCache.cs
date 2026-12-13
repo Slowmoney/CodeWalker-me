@@ -22,6 +22,48 @@ namespace CodeWalker.GameFiles
 
         ////dynamic cache
         private Cache<GameFileCacheKey, GameFile> mainCache;
+        //Project drawables / textures that are streamed in live in their own cache. It is much bigger than the game file cache and
+        //a project's models are all "in use" while in view, so a small shared cache would fill up and nothing new could ever load.
+        private Cache<GameFileCacheKey, GameFile> projectCache = new Cache<GameFileCacheKey, GameFile>(4L << 30, 60);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        private class MEMORYSTATUSEX
+        {
+            public uint dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto, SetLastError = true)]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx([System.Runtime.InteropServices.In, System.Runtime.InteropServices.Out] MEMORYSTATUSEX lpBuffer);
+        private static long ProjectCacheBudget()
+        {
+            long budget = 4L << 30;
+            try
+            {
+                var ms = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(ms)) budget = Math.Max(budget, (long)(ms.ullTotalPhys / 2)); //half of the installed RAM
+            }
+            catch { }
+            return Math.Min(budget, 24L << 30);
+        }
+        public long ProjectMemoryUsage { get { return projectCache.CurrentMemoryUsage; } }
+        public long ProjectMaxMemory { get { return projectCache.MaxMemoryUsage; } }
+        public int ProjectItemCount { get { return projectCache.Count; } }
+        public bool ProjectCacheStarved
+        {
+            get
+            {
+                var t = Interlocked.Read(ref projectCache.LastRefusedTicks);
+                return (t != 0) && ((DateTime.UtcNow.Ticks - t) < TimeSpan.TicksPerSecond * 2);
+            }
+        }
         public volatile bool IsInited = false;
 
         private volatile bool archetypesLoaded = false;
@@ -29,6 +71,15 @@ namespace CodeWalker.GameFiles
         private Dictionary<uint, RpfFileEntry> textureLookup = new Dictionary<uint, RpfFileEntry>();
         private Dictionary<MetaHash, MetaHash> textureParents;
         private Dictionary<MetaHash, MetaHash> hdtexturelookup;
+
+        //txd parent/child relationships loaded from project gtxd.meta files. These take priority over
+        //the vanilla ones in textureParents. Copy-on-write (replaced as a whole under requestSyncRoot),
+        //so the render/content threads can read it without locking.
+        private volatile Dictionary<MetaHash, MetaHash> projectTextureParents = new Dictionary<MetaHash, MetaHash>();
+        private volatile int txdParentsVersion = 0;
+        /// <summary>Incremented whenever the project txd relationships change, so cached txd hierarchies can be rebuilt.</summary>
+        public int TxdParentsVersion { get { return txdParentsVersion; } }
+        public int ProjectTxdRelationshipCount { get { return projectTextureParents.Count; } }
 
         private object updateSyncRoot = new object();
         private object requestSyncRoot = new object();
@@ -83,6 +134,18 @@ namespace CodeWalker.GameFiles
         public Dictionary<uint, World.TimecycleMod> TimeCycleModsDict = new Dictionary<uint, World.TimecycleMod>();
 
         public Dictionary<MetaHash, VehicleInitData> VehiclesInitDict { get; set; }
+        /// <summary>Every carcols file that was found (mod kit definitions + global colours).</summary>
+        public List<CarColsFile> CarColsFiles { get; set; }
+        /// <summary>Every carmodcols file that was found (mod part colour options).</summary>
+        public List<CarModColsFile> CarModColsFiles { get; set; }
+        /// <summary>Every carvariations file that was found.</summary>
+        public List<CarVariationsFile> CarVariationsFiles { get; set; }
+        /// <summary>Per-model variation data: which mod kits and colour sets a vehicle uses.</summary>
+        public Dictionary<MetaHash, CVehicleModelInfoVariation_418053801> CarVariationsDict { get; set; }
+        /// <summary>All vehicle mod kits keyed by kit name hash, gathered from every carcols file.</summary>
+        public Dictionary<MetaHash, CVehicleKit> VehicleKitsDict { get; set; }
+        /// <summary>The global carcols colour table (the GTA paint palette), if one was found.</summary>
+        public CVehicleModelInfoVarGlobal VehicleGlobalColors { get; set; }
         public Dictionary<MetaHash, CPedModelInfo__InitData> PedsInitDict { get; set; }
         public Dictionary<MetaHash, PedFile> PedVariationsDict { get; set; }
         public Dictionary<MetaHash, Dictionary<MetaHash, RpfFileEntry>> PedDrawableDicts { get; set; }
@@ -136,11 +199,25 @@ namespace CodeWalker.GameFiles
 
 
 
+        public long MaxMemory { get { return mainCache.MaxMemoryUsage; } }
+        /// <summary>True while files are being turned away because the file cache is full (last 2 seconds).</summary>
+        public bool CacheStarved
+        {
+            get
+            {
+                var t = Interlocked.Read(ref mainCache.LastRefusedTicks);
+                return (t != 0) && ((DateTime.UtcNow.Ticks - t) < TimeSpan.TicksPerSecond * 2);
+            }
+        }
+        public void SetMaxMemory(long bytes)
+        {
+            if (bytes > 0) mainCache.MaxMemoryUsage = bytes;
+        }
         public int QueueLength
         {
             get
             {
-                return requestQueue.Count;
+                return requestQueue.Count + Volatile.Read(ref lazyPending);
             }
         }
         public int ItemCount
@@ -163,6 +240,7 @@ namespace CodeWalker.GameFiles
         public GameFileCache(long size, double cacheTime, string folder, bool gen9, string dlc, bool mods, string excludeFolders)
         {
             mainCache = new Cache<GameFileCacheKey, GameFile>(size, cacheTime);//2GB is good as default
+            projectCache.MaxMemoryUsage = ProjectCacheBudget();
             SelectedDlc = dlc;
             EnableDlc = !string.IsNullOrEmpty(SelectedDlc);
             EnableMods = mods;
@@ -177,6 +255,7 @@ namespace CodeWalker.GameFiles
             IsInited = false;
 
             mainCache.Clear();
+            projectCache.Clear();
 
             textureLookup.Clear();
 
@@ -301,6 +380,7 @@ namespace CodeWalker.GameFiles
             AllRpfs = GetModdedRpfList(RpfMan.AllRpfs);
             DlcRpfs = GetModdedRpfList(RpfMan.DlcRpfs);
 
+            LoadProgress.Begin("global");
             UpdateStatus("Building global dictionaries...");
             InitGlobalDicts();
         }
@@ -308,36 +388,46 @@ namespace CodeWalker.GameFiles
         private void InitDlc()
         {
 
+            LoadProgress.Begin("dlclist");
             UpdateStatus("Building DLC List...");
             InitDlcList();
 
             UpdateStatus("Building active RPF dictionary...");
             InitActiveMapRpfFiles();
 
+            LoadProgress.Begin("mapdicts");
             UpdateStatus("Building map dictionaries...");
             InitMapDicts();
 
+            LoadProgress.Begin("manifests");
             UpdateStatus("Loading manifests...");
             InitManifestDicts();
 
+            LoadProgress.Begin("gtxds");
             UpdateStatus("Loading global texture list...");
             InitGtxds();
 
+            LoadProgress.Begin("mapcaches");
             UpdateStatus("Loading cache...");
             InitMapCaches();
 
+            LoadProgress.Begin("archetypes");
             UpdateStatus("Loading archetypes...");
             InitArchetypeDicts();
 
+            LoadProgress.Begin("strings");
             UpdateStatus("Loading strings...");
             InitStringDicts();
 
+            LoadProgress.Begin("vehicles");
             UpdateStatus("Loading vehicles...");
             InitVehicles();
 
+            LoadProgress.Begin("peds");
             UpdateStatus("Loading peds...");
             InitPeds();
 
+            LoadProgress.Begin("audio");
             UpdateStatus("Loading audio...");
             InitAudio();
 
@@ -1609,6 +1699,39 @@ namespace CodeWalker.GameFiles
 
             VehiclesInitDict = allVehicles;
 
+            //Publish the carcols/carvariations data. Previously these were local variables and
+            //were discarded when this method returned, so nothing outside could read the vehicle
+            //mod kits or the paint palette.
+            CarColsFiles = allCarCols;
+            CarModColsFiles = allCarModCols;
+            CarVariationsFiles = allCarVariations;
+            CarVariationsDict = allCarVariationsDict;
+
+            //Index every mod kit by name so a vehicle's variation can resolve its kits quickly.
+            //Later definitions overwrite earlier ones, which lets mods/DLC override base kits.
+            VehicleKitsDict = new Dictionary<MetaHash, CVehicleKit>();
+            VehicleGlobalColors = null;
+            foreach (var cc in allCarCols)
+            {
+                var vmi = cc?.VehicleModelInfo;
+                if (vmi == null) continue;
+
+                if (vmi.Kits != null)
+                {
+                    foreach (var kit in vmi.Kits)
+                    {
+                        if (kit?.kitName == 0) continue;
+                        VehicleKitsDict[kit.kitName] = kit;
+                    }
+                }
+
+                //the global palette lives in the file that carries the colour table.
+                if ((VehicleGlobalColors == null) && (vmi.Colors?.Length > 0))
+                {
+                    VehicleGlobalColors = vmi;
+                }
+            }
+
         }
 
         public void InitPeds()
@@ -1870,8 +1993,10 @@ namespace CodeWalker.GameFiles
 
 
 
+            int relDone = 0;
             foreach (var datrelentry in datrelentries.Values)
             {
+                LoadProgress.Report(relDone++, datrelentries.Count);
                 var relfile = RpfMan.GetFile<RelFile>(datrelentry);
                 if (relfile == null) continue;
 
@@ -2025,6 +2150,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectFiles.Remove(key);
+                if (projectLazy.Remove(key)) projectCache.Remove(key);
             }
         }
         public void ClearProjectFiles()
@@ -2032,6 +2158,88 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectFiles.Clear();
+                projectCache.Clear(); //streamed project files must not outlive the project
+                projectLazy.Clear();
+                ClearLazyQueue();
+            }
+        }
+
+        //Project drawables / textures (ydr, ydd, yft, ytd) are not parsed when a project is opened - a few thousand of them take tens of GB.
+        //They are listed in the project and streamed in through the normal file cache when something needs them, and dropped again when
+        //the cache is full, exactly like the game's own files.
+        private class LazyProjectFile
+        {
+            public Func<byte[]> Reader;
+            public string Name;
+            public string FilePath;
+            public long Memory;
+        }
+        private Dictionary<GameFileCacheKey, LazyProjectFile> projectLazy = new Dictionary<GameFileCacheKey, LazyProjectFile>();
+
+        public void AddProjectLazyFile(GameFile f, Func<byte[]> reader, long memoryEstimate)
+        {
+            if (f == null) return;
+            if (f.RpfFileEntry == null) return;
+            if (f.RpfFileEntry.ShortNameHash == 0)
+            {
+                f.RpfFileEntry.ShortNameHash = JenkHash.GenHash(f.RpfFileEntry.GetShortNameLower());
+            }
+            var key = new GameFileCacheKey(f.RpfFileEntry.ShortNameHash, f.Type);
+            lock (requestSyncRoot)
+            {
+                projectFiles.Remove(key);
+                projectCache.Remove(key); //forget the previous copy of this file
+                projectLazy[key] = new LazyProjectFile { Reader = reader, Name = f.Name ?? f.RpfFileEntry.Name, FilePath = f.FilePath, Memory = memoryEstimate };
+            }
+        }
+
+        private T GetProjectLazy<T>(GameFileCacheKey key, LazyProjectFile lz) where T : GameFile, new()
+        {
+            var f = projectCache.TryGet(key) as T;
+            if (f == null)
+            {
+                f = new T();
+                f.Name = lz.Name;
+                f.FilePath = lz.FilePath;
+                f.RpfFileEntry = new RpfResourceFileEntry { Name = lz.Name };
+                f.ProjectReader = lz.Reader;
+                f.MemoryUsage = lz.Memory;
+                if (projectCache.TryAdd(key, f))
+                {
+                    TryLoadEnqueue(f);
+                }
+                else
+                {
+                    f.LoadQueued = false;
+                }
+            }
+            else if (!f.Loaded)
+            {
+                TryLoadEnqueue(f);
+            }
+            return f;
+        }
+
+        private bool LoadProjectLazy(GameFile f)
+        {
+            try
+            {
+                var data = f.ProjectReader();
+                if (data == null) return false;
+                switch (f.Type)
+                {
+                    case GameFileType.Ydr: ((YdrFile)f).Load(data); break;
+                    case GameFileType.Ydd: ((YddFile)f).Load(data); break;
+                    case GameFileType.Yft: ((YftFile)f).Load(data); break;
+                    case GameFileType.Ytd: ((YtdFile)f).Load(data); break;
+                    default: return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog("Couldn't load project file " + f.Name + ": " + ex.Message);
+                return false;
             }
         }
 
@@ -2064,8 +2272,73 @@ namespace CodeWalker.GameFiles
             }
         }
 
+        //Project files are streamed in by several worker threads at once (the game's own files go through the single content thread).
+        //Newest requests are served first, so what is on screen now loads before what the camera has already left behind.
+        private readonly ConcurrentStack<GameFile> lazyStack = new ConcurrentStack<GameFile>();
+        private int lazyPending = 0;
+        private int lazyWorkers = 0;
+        private readonly object lazyWorkerLock = new object();
+        private readonly SemaphoreSlim lazySignal = new SemaphoreSlim(0);
+
+        private void EnqueueLazy(GameFile gf)
+        {
+            if (gf.Loaded || gf.LoadQueued) return;
+            gf.LoadQueued = true;
+            Interlocked.Increment(ref lazyPending);
+            lazyStack.Push(gf);
+            EnsureLazyWorkers();
+            lazySignal.Release();
+        }
+        private void EnsureLazyWorkers()
+        {
+            if (lazyWorkers > 0) return;
+            lock (lazyWorkerLock)
+            {
+                if (lazyWorkers > 0) return;
+                int n = Math.Max(2, Environment.ProcessorCount - 2);
+                for (int i = 0; i < n; i++)
+                {
+                    var th = new Thread(LazyWorker) { IsBackground = true, Name = "Project file loader " + i, Priority = ThreadPriority.BelowNormal };
+                    th.Start();
+                }
+                lazyWorkers = n;
+            }
+        }
+        private void LazyWorker()
+        {
+            while (true)
+            {
+                lazySignal.Wait();
+                GameFile gf;
+                if (!lazyStack.TryPop(out gf)) continue;
+                try
+                {
+                    if (!gf.Loaded) gf.Loaded = LoadProjectLazy(gf);
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Decrement(ref lazyPending);
+                }
+            }
+        }
+        private void ClearLazyQueue()
+        {
+            GameFile gf;
+            while (lazyStack.TryPop(out gf))
+            {
+                lazySignal.Wait(0);
+                Interlocked.Decrement(ref lazyPending);
+            }
+        }
+
         public void TryLoadEnqueue(GameFile gf)
         {
+            if (gf.ProjectReader != null)
+            {
+                EnqueueLazy(gf);
+                return;
+            }
             if (((!gf.Loaded)) && (requestQueue.Count < 10))// && (!gf.LoadQueued)
             {
                 requestQueue.Enqueue(gf);
@@ -2101,6 +2374,7 @@ namespace CodeWalker.GameFiles
                 {
                     return pgf as YdrFile;
                 }
+                if (projectLazy.TryGetValue(key, out LazyProjectFile lz)) return GetProjectLazy<YdrFile>(key, lz);
                 YdrFile ydr = mainCache.TryGet(key) as YdrFile;
                 if (ydr == null)
                 {
@@ -2140,6 +2414,7 @@ namespace CodeWalker.GameFiles
                 {
                     return pgf as YddFile;
                 }
+                if (projectLazy.TryGetValue(key, out LazyProjectFile lz)) return GetProjectLazy<YddFile>(key, lz);
                 YddFile ydd = mainCache.TryGet(key) as YddFile;
                 if (ydd == null)
                 {
@@ -2179,6 +2454,7 @@ namespace CodeWalker.GameFiles
                 {
                     return pgf as YtdFile;
                 }
+                if (projectLazy.TryGetValue(key, out LazyProjectFile lz)) return GetProjectLazy<YtdFile>(key, lz);
                 YtdFile ytd = mainCache.TryGet(key) as YtdFile;
                 if (ytd == null)
                 {
@@ -2254,6 +2530,7 @@ namespace CodeWalker.GameFiles
                 {
                     return pgf as YftFile;
                 }
+                if (projectLazy.TryGetValue(key, out LazyProjectFile lz)) return GetProjectLazy<YftFile>(key, lz);
                 if (yft == null)
                 {
                     var e = GetYftEntry(hash);
@@ -2510,6 +2787,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 mainCache.BeginFrame();
+                projectCache.BeginFrame();
             }
         }
 
@@ -2543,6 +2821,11 @@ namespace CodeWalker.GameFiles
                 {
 #endif
 
+                if (req.ProjectReader != null)
+                {
+                    req.Loaded = LoadProjectLazy(req); //a project file, streamed in from where the user keeps it
+                }
+                else
                 switch (req.Type)
                 {
                     case GameFileType.Ydr:
@@ -2643,8 +2926,8 @@ namespace CodeWalker.GameFiles
         }
         public YtdFile TryGetParentYtd(uint hash)
         {
-            MetaHash phash;
-            if (textureParents.TryGetValue(hash, out phash))
+            uint phash = TryGetParentYtdHash(hash);
+            if (phash != 0)
             {
                 return GetYtd(phash);
             }
@@ -2653,8 +2936,93 @@ namespace CodeWalker.GameFiles
         public uint TryGetParentYtdHash(uint hash)
         {
             MetaHash phash = 0;
-            textureParents.TryGetValue(hash, out phash);
+            var pp = projectTextureParents;
+            if ((pp.Count > 0) && pp.TryGetValue(hash, out phash))
+            {
+                return phash; //project gtxd.meta takes priority over vanilla
+            }
+            textureParents?.TryGetValue(hash, out phash);
             return phash;
+        }
+
+        /// <summary>
+        /// Adds/overrides txd parent relationships from a project gtxd.meta. Input is (child, parent) name pairs.
+        /// A relationship that would create a cycle in the effective hierarchy (project + vanilla) is skipped.
+        /// Returns the number of relationships applied; skippedCycles is the number rejected as cycles.
+        /// </summary>
+        public int AddProjectTxdRelationships(IEnumerable<KeyValuePair<string, string>> childParentNames, out int skippedCycles)
+        {
+            skippedCycles = 0;
+            int applied = 0;
+            if (childParentNames == null) return 0;
+            lock (requestSyncRoot)
+            {
+                var pp = new Dictionary<MetaHash, MetaHash>(projectTextureParents);
+                foreach (var kvp in childParentNames)
+                {
+                    if (string.IsNullOrEmpty(kvp.Key) || string.IsNullOrEmpty(kvp.Value)) continue;
+                    var cname = kvp.Key.ToLowerInvariant();
+                    var pname = kvp.Value.ToLowerInvariant();
+                    JenkIndex.Ensure(cname);
+                    JenkIndex.Ensure(pname);
+                    uint chash = JenkHash.GenHash(cname);
+                    uint phash = JenkHash.GenHash(pname);
+                    if (chash == phash) { skippedCycles++; continue; }
+
+                    //walk up from the new parent through the effective hierarchy, make sure we never reach the child
+                    bool cycle = false;
+                    uint cur = phash;
+                    for (int i = 0; (i < 256) && (cur != 0); i++)
+                    {
+                        if (cur == chash) { cycle = true; break; }
+                        MetaHash next;
+                        if (!pp.TryGetValue(cur, out next))
+                        {
+                            if ((textureParents == null) || !textureParents.TryGetValue(cur, out next)) break;
+                        }
+                        cur = next;
+                    }
+                    if (cycle) { skippedCycles++; continue; }
+
+                    pp[chash] = phash;
+                    applied++;
+                }
+                projectTextureParents = pp;
+                txdParentsVersion++;
+            }
+            return applied;
+        }
+
+        /// <summary>True when the parent of this txd comes from a project gtxd.meta (rather than the vanilla game files).</summary>
+        public bool IsProjectTxdRelationship(uint childHash)
+        {
+            return projectTextureParents.ContainsKey(childHash);
+        }
+
+        /// <summary>Forces cached per-model txd hierarchies to be rebuilt (e.g. after project texture dictionaries were reloaded).</summary>
+        public void InvalidateTxdHierarchies()
+        {
+            lock (requestSyncRoot)
+            {
+                txdParentsVersion++;
+            }
+        }
+
+        /// <summary>Removes all txd relationships added from project gtxd.meta files (reverts to vanilla only).</summary>
+        public void ClearProjectTxdRelationships()
+        {
+            lock (requestSyncRoot)
+            {
+                if (projectTextureParents.Count == 0) return;
+                projectTextureParents = new Dictionary<MetaHash, MetaHash>();
+                txdParentsVersion++;
+            }
+        }
+
+        /// <summary>Shows a message in the host window's status bar (if it has one).</summary>
+        public void ReportStatus(string text)
+        {
+            try { UpdateStatus?.Invoke(text); } catch { }
         }
         public uint TryGetHDTextureHash(uint txdhash)
         {

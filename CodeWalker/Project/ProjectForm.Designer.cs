@@ -48,6 +48,7 @@
             this.FileOpenFolderMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator3 = new System.Windows.Forms.ToolStripSeparator();
             this.FileCloseProjectMenu = new System.Windows.Forms.ToolStripMenuItem();
+            this.FileReloadFromDiskMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator4 = new System.Windows.Forms.ToolStripSeparator();
             this.FileSaveProjectMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.FileSaveProjectAsMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -211,6 +212,7 @@
             this.ToolbarOpenFolderMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolbarSaveButton = new System.Windows.Forms.ToolStripButton();
             this.ToolbarSaveAllButton = new System.Windows.Forms.ToolStripButton();
+            this.ToolbarReloadButton = new System.Windows.Forms.ToolStripButton();
             this.toolStripSeparator5 = new System.Windows.Forms.ToolStripSeparator();
             this.FolderBrowserDialog = new System.Windows.Forms.FolderBrowserDialog();
             this.AudioNewStaticEmitterMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -253,6 +255,7 @@
             this.FileOpenFolderMenu,
             this.toolStripSeparator3,
             this.FileCloseProjectMenu,
+            this.FileReloadFromDiskMenu,
             this.toolStripSeparator4,
             this.FileSaveProjectMenu,
             this.FileSaveProjectAsMenu,
@@ -380,6 +383,15 @@
             this.FileCloseProjectMenu.Size = new System.Drawing.Size(163, 22);
             this.FileCloseProjectMenu.Text = "Close Project";
             this.FileCloseProjectMenu.Click += new System.EventHandler(this.FileCloseProjectMenu_Click);
+            // 
+            // FileReloadFromDiskMenu
+            // 
+            this.FileReloadFromDiskMenu.Enabled = false;
+            this.FileReloadFromDiskMenu.Name = "FileReloadFromDiskMenu";
+            this.FileReloadFromDiskMenu.Size = new System.Drawing.Size(163, 22);
+            this.FileReloadFromDiskMenu.Text = "Reload From Disk";
+            this.FileReloadFromDiskMenu.ToolTipText = "Re-read all project files (and gtxd.meta) from disk";
+            this.FileReloadFromDiskMenu.Click += new System.EventHandler(this.FileReloadFromDiskMenu_Click);
             // 
             // toolStripSeparator4
             // 
@@ -1552,6 +1564,7 @@
             this.ToolbarOpenButton,
             this.ToolbarSaveButton,
             this.ToolbarSaveAllButton,
+            this.ToolbarReloadButton,
             this.toolStripSeparator5});
             this.MainToolbar.Location = new System.Drawing.Point(0, 24);
             this.MainToolbar.Name = "MainToolbar";
@@ -1695,6 +1708,16 @@
             this.ToolbarSaveAllButton.Text = "Save All";
             this.ToolbarSaveAllButton.Click += new System.EventHandler(this.ToolbarSaveAllButton_Click);
             // 
+            // ToolbarReloadButton
+            // 
+            this.ToolbarReloadButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.ToolbarReloadButton.Enabled = false;
+            this.ToolbarReloadButton.Name = "ToolbarReloadButton";
+            this.ToolbarReloadButton.Size = new System.Drawing.Size(47, 22);
+            this.ToolbarReloadButton.Text = "Reload";
+            this.ToolbarReloadButton.ToolTipText = "Reload all project files from disk (picks up external changes)";
+            this.ToolbarReloadButton.Click += new System.EventHandler(this.ToolbarReloadButton_Click);
+            // 
             // toolStripSeparator5
             // 
             this.toolStripSeparator5.Name = "toolStripSeparator5";
@@ -1758,6 +1781,7 @@
         private System.Windows.Forms.ToolStripMenuItem FileOpenProjectMenu;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator3;
         private System.Windows.Forms.ToolStripMenuItem FileCloseProjectMenu;
+        private System.Windows.Forms.ToolStripMenuItem FileReloadFromDiskMenu;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator4;
         private System.Windows.Forms.ToolStripMenuItem FileSaveProjectMenu;
         private System.Windows.Forms.ToolStripMenuItem FileSaveProjectAsMenu;
@@ -1775,6 +1799,7 @@
         private WinForms.ToolStripSplitButtonFix ToolbarNewButton;
         private System.Windows.Forms.ToolStripButton ToolbarSaveButton;
         private System.Windows.Forms.ToolStripButton ToolbarSaveAllButton;
+        private System.Windows.Forms.ToolStripButton ToolbarReloadButton;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator5;
         private System.Windows.Forms.ToolStripMenuItem ToolbarNewProjectMenu;
         private WinForms.ToolStripSplitButtonFix ToolbarOpenButton;

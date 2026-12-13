@@ -133,13 +133,14 @@ namespace CodeWalker.Forms
 
 
 
-        public ModelForm(ExploreForm ExpForm = null)
+        public ModelForm(ExploreForm ExpForm = null, GameFileCache cache = null, bool lazyCache = false)
         {
             InitializeComponent();
 
             exploreForm = ExpForm;
 
-            gameFileCache = ExpForm?.GetFileCache();
+            //lazyCache: don't make the explorer scan all the game archives just to show this file; EnsureGameCache() does it on demand
+            gameFileCache = (lazyCache ? ExpForm?.PeekFileCache() : ExpForm?.GetFileCache()) ?? cache;
 
             Renderer = new Renderer(this, gameFileCache);
             camera = Renderer.camera;
@@ -279,6 +280,8 @@ namespace CodeWalker.Forms
             { return; } //couldn't get a lock, try again next time
 
             UpdateControlInputs(elapsed);
+
+            UpdateAnimTimeline(elapsed);
 
 
 
@@ -706,6 +709,7 @@ namespace CodeWalker.Forms
                             Renderer.RenderDrawable(kvp.Value, arch, null, Ydd.RpfFileEntry.ShortNameHash, GetExternalTexDict(), null, AnimClip);
                         }
                     }
+                    RenderSkeletonYftMesh();
                 }
             }
             else if (Ypt != null)
@@ -762,6 +766,42 @@ namespace CodeWalker.Forms
 
 
 
+        /// <summary>Starts loading the game's file cache (archives, archetypes, texture dictionaries) if it isn't loaded yet.</summary>
+        public void EnsureGameCache(string reason)
+        {
+            if (exploreForm == null) return;
+            if ((gameFileCache != null) && gameFileCache.IsInited) return;
+            UpdateStatus("Loading the game files" + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")") + "...");
+            gameFileCache = exploreForm.GetFileCache();
+        }
+        //true when a drawable refers to textures by name only, so they have to come from the game's texture dictionaries
+        private static bool NeedsGameTextures(DrawableBase d)
+        {
+            if (d == null) return false;
+            if (d.Owner is YptFile) return false; //particles only use the textures carried by the file
+            var shaders = d.ShaderGroup?.Shaders?.data_items;
+            if (shaders == null) return false;
+            foreach (var s in shaders)
+            {
+                var ps = s?.ParametersList?.Parameters;
+                if (ps == null) continue;
+                foreach (var p in ps)
+                {
+                    var t = p.Data as TextureBase;
+                    if ((t != null) && !(t is Texture)) return true;
+                }
+            }
+            return false;
+        }
+        private void EnsureGameCacheIfNeeded(params DrawableBase[] drawables)
+        {
+            if ((gameFileCache != null) && gameFileCache.IsInited) return;
+            foreach (var d in drawables)
+            {
+                if (NeedsGameTextures(d)) { EnsureGameCache("it uses textures from the game"); return; }
+            }
+        }
+
         public void LoadModel(YdrFile ydr)
         {
             if (ydr == null) return;
@@ -795,7 +835,11 @@ namespace CodeWalker.Forms
                 DeferredShadingCheckBox.Checked = true;
             }
 
+            EnsureAnimPanel();
+
             UpdateModelsUI(ydr.Drawable);
+
+            EnsureGameCacheIfNeeded(ydr.Drawable);
         }
         public void LoadModels(YddFile ydd)
         {
@@ -829,9 +873,14 @@ namespace CodeWalker.Forms
                 }
             }
 
+            TryAutoAttachSkeleton();
+            EnsureAnimPanel();
+
             UpdateModelsUI(ydd.Dict);
 
             DetailsPropertyGrid.SelectedObject = ydd;
+
+            if (ydd.Drawables != null) EnsureGameCacheIfNeeded(ydd.Drawables);
         }
         public void LoadModel(YftFile yft)
         {
@@ -873,7 +922,11 @@ namespace CodeWalker.Forms
                 DeferredShadingCheckBox.Checked = true;
             }
 
+            EnsureAnimPanel();
+
             UpdateModelsUI(yft.Fragment?.Drawable, yft.Fragment);
+
+            EnsureGameCacheIfNeeded(yft.Fragment?.Drawable);
         }
         public void LoadModel(YbnFile ybn)
         {
@@ -995,6 +1048,7 @@ namespace CodeWalker.Forms
         {
             if (gameFileCache == null) return;
             if (!gameFileCache.IsInited) return;//what to do here? wait for it..?
+            if (string.IsNullOrEmpty(name) && (AnimYcdSource != null)) return;//keep the clip dict loaded from disk
 
             var ycdhash = JenkHash.GenHash(name.ToLowerInvariant());
             var ycd = gameFileCache.GetYcd(ycdhash);
@@ -1004,40 +1058,13 @@ namespace CodeWalker.Forms
                 ycd = gameFileCache.GetYcd(ycdhash);
             }
 
-            Ycd = ycd;
-
-            ClipComboBox.Items.Clear();
-            ClipComboBox.Items.Add("");
-
-            if (ycd?.ClipMapEntries == null)
-            {
-                ClipComboBox.SelectedIndex = 0;
-                AnimClip = null;
-                return;
-            }
-
-            List<string> items = new List<string>();
-            foreach (var cme in ycd.ClipMapEntries)
-            {
-                if (cme.Clip != null)
-                {
-                    items.Add(cme.Clip.ShortName);
-                }
-            }
-
-            items.Sort();
-            foreach (var item in items)
-            {
-                ClipComboBox.Items.Add(item);
-            }
+            AnimYcdSource = null;
+            PopulateClipList(ycd);
         }
 
         private void SelectClip(string name)
         {
-            MetaHash cliphash = JenkHash.GenHash(name);
-            ClipMapEntry cme = null;
-            Ycd?.ClipMap?.TryGetValue(cliphash, out cme);
-            AnimClip = cme;
+            AnimClip = FindClip(name);
         }
 
 
@@ -2157,6 +2184,12 @@ namespace CodeWalker.Forms
             if (gameFileCache == null)
             {
                 MessageBox.Show("This operation requires GameFileCache to continue. This shouldn't happen!");
+                return;
+            }
+            if (!gameFileCache.IsInited)
+            {
+                EnsureGameCache("saving textures");
+                MessageBox.Show("The game files are loading now, which takes a moment. Try again once the status bar says it's ready.");
                 return;
             }
 

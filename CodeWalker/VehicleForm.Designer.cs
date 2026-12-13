@@ -1,4 +1,4 @@
-﻿namespace CodeWalker
+namespace CodeWalker
 {
     partial class VehicleForm
     {
@@ -46,6 +46,11 @@
             this.label6 = new System.Windows.Forms.Label();
             this.ConvRoofButton = new System.Windows.Forms.Button();
             this.VehicleHighDetailCheckBox = new System.Windows.Forms.CheckBox();
+            this.ModsGroupBox = new System.Windows.Forms.GroupBox();
+            this.ModsPanel = new System.Windows.Forms.Panel();
+            this.ModsInfoLabel = new System.Windows.Forms.Label();
+            this.ResetModsButton = new System.Windows.Forms.Button();
+            this.HideStockButton = new System.Windows.Forms.Button();
             this.VehicleNameLabel = new System.Windows.Forms.Label();
             this.VehicleMakeLabel = new System.Windows.Forms.Label();
             this.label5 = new System.Windows.Forms.Label();
@@ -179,6 +184,7 @@
             // ToolsVehicleTabPage
             // 
             this.ToolsVehicleTabPage.Controls.Add(this.ConvRoofPanel);
+            this.ToolsVehicleTabPage.Controls.Add(this.ModsGroupBox);
             this.ToolsVehicleTabPage.Controls.Add(this.VehicleHighDetailCheckBox);
             this.ToolsVehicleTabPage.Controls.Add(this.VehicleNameLabel);
             this.ToolsVehicleTabPage.Controls.Add(this.VehicleMakeLabel);
@@ -192,6 +198,68 @@
             this.ToolsVehicleTabPage.TabIndex = 4;
             this.ToolsVehicleTabPage.Text = "Vehicle";
             this.ToolsVehicleTabPage.UseVisualStyleBackColor = true;
+            // 
+            // ModsGroupBox
+            // 
+            this.ModsGroupBox.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.ModsGroupBox.Controls.Add(this.ModsPanel);
+            this.ModsGroupBox.Controls.Add(this.ModsInfoLabel);
+            this.ModsGroupBox.Controls.Add(this.ResetModsButton);
+            this.ModsGroupBox.Controls.Add(this.HideStockButton);
+            this.ModsGroupBox.Location = new System.Drawing.Point(3, 262);
+            this.ModsGroupBox.Name = "ModsGroupBox";
+            this.ModsGroupBox.Size = new System.Drawing.Size(233, 342);
+            this.ModsGroupBox.TabIndex = 8;
+            this.ModsGroupBox.TabStop = false;
+            this.ModsGroupBox.Text = "Mods";
+            // 
+            // ModsPanel
+            // 
+            this.ModsPanel.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.ModsPanel.AutoScroll = true;
+            this.ModsPanel.Location = new System.Drawing.Point(6, 73);
+            this.ModsPanel.Name = "ModsPanel";
+            this.ModsPanel.Size = new System.Drawing.Size(221, 263);
+            this.ModsPanel.TabIndex = 1;
+            // 
+            // ModsInfoLabel
+            // 
+            this.ModsInfoLabel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.ModsInfoLabel.AutoEllipsis = true;
+            this.ModsInfoLabel.ForeColor = System.Drawing.SystemColors.GrayText;
+            this.ModsInfoLabel.Location = new System.Drawing.Point(6, 22);
+            this.ModsInfoLabel.Name = "ModsInfoLabel";
+            this.ModsInfoLabel.Size = new System.Drawing.Size(160, 18);
+            this.ModsInfoLabel.TabIndex = 2;
+            this.ModsInfoLabel.Text = "No mods loaded";
+            // 
+            // ResetModsButton
+            // 
+            this.ResetModsButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.ResetModsButton.Location = new System.Drawing.Point(172, 19);
+            this.ResetModsButton.Name = "ResetModsButton";
+            this.ResetModsButton.Size = new System.Drawing.Size(55, 23);
+            this.ResetModsButton.TabIndex = 3;
+            this.ResetModsButton.Text = "Stock";
+            this.ResetModsButton.UseVisualStyleBackColor = true;
+            this.ResetModsButton.Click += new System.EventHandler(this.ResetModsButton_Click);
+            // 
+            // HideStockButton
+            // 
+            this.HideStockButton.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.HideStockButton.Location = new System.Drawing.Point(6, 46);
+            this.HideStockButton.Name = "HideStockButton";
+            this.HideStockButton.Size = new System.Drawing.Size(221, 23);
+            this.HideStockButton.TabIndex = 4;
+            this.HideStockButton.Text = "Hide stock body";
+            this.HideStockButton.UseVisualStyleBackColor = true;
+            this.HideStockButton.Click += new System.EventHandler(this.HideStockButton_Click);
             // 
             // ConvRoofPanel
             // 
@@ -914,6 +982,11 @@
         private System.Windows.Forms.Label label5;
         private System.Windows.Forms.Label label4;
         private System.Windows.Forms.CheckBox VehicleHighDetailCheckBox;
+        private System.Windows.Forms.GroupBox ModsGroupBox;
+        private System.Windows.Forms.Panel ModsPanel;
+        private System.Windows.Forms.Label ModsInfoLabel;
+        private System.Windows.Forms.Button ResetModsButton;
+        private System.Windows.Forms.Button HideStockButton;
         private System.Windows.Forms.Panel ConvRoofPanel;
         private System.Windows.Forms.Label ConvRoofDictNameLabel;
         private System.Windows.Forms.Label label7;

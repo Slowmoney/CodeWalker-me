@@ -134,6 +134,54 @@ namespace CodeWalker.GameFiles
 
 
 
+        /// <summary>
+        /// Parses a loose gtxd.meta (CMapParentTxds XML), e.g. from an alt:V / FiveM resource.
+        /// Returns (child, parent) pairs in file order, names trimmed, lowercased and without a
+        /// ".ytd" extension. Tolerant to element name case, comments and a BOM. Duplicates are kept
+        /// (the caller decides what to do with them); empty/self-referencing items are dropped.
+        /// </summary>
+        public static List<KeyValuePair<string, string>> ParseTxdRelationshipsXml(string xml)
+        {
+            var result = new List<KeyValuePair<string, string>>();
+            if (string.IsNullOrWhiteSpace(xml)) return result;
+
+            XmlDocument xmldoc = new XmlDocument();
+            xmldoc.LoadXml(xml.TrimStart('﻿'));
+
+            Func<string, string> clean = (s) =>
+            {
+                s = (s ?? string.Empty).Trim().ToLowerInvariant();
+                if (s.EndsWith(".ytd")) s = s.Substring(0, s.Length - 4);
+                return s;
+            };
+
+            foreach (XmlNode root in xmldoc.ChildNodes)
+            {
+                if ((root.NodeType != XmlNodeType.Element) || !string.Equals(root.Name, "CMapParentTxds", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (XmlNode rels in root.ChildNodes)
+                {
+                    if ((rels.NodeType != XmlNodeType.Element) || !string.Equals(rels.Name, "txdRelationships", StringComparison.OrdinalIgnoreCase)) continue;
+                    foreach (XmlNode item in rels.ChildNodes)
+                    {
+                        if ((item.NodeType != XmlNodeType.Element) || !string.Equals(item.Name, "Item", StringComparison.OrdinalIgnoreCase)) continue;
+                        string parentstr = null;
+                        string childstr = null;
+                        foreach (XmlNode f in item.ChildNodes)
+                        {
+                            if (f.NodeType != XmlNodeType.Element) continue;
+                            if (string.Equals(f.Name, "parent", StringComparison.OrdinalIgnoreCase)) parentstr = clean(f.InnerText);
+                            else if (string.Equals(f.Name, "child", StringComparison.OrdinalIgnoreCase)) childstr = clean(f.InnerText);
+                        }
+                        if (string.IsNullOrEmpty(parentstr) || string.IsNullOrEmpty(childstr)) continue;
+                        if (parentstr == childstr) continue;
+                        result.Add(new KeyValuePair<string, string>(childstr, parentstr));
+                    }
+                }
+            }
+            return result;
+        }
+
+
         private void LoadTxdRelationships(string xml)
         {
             XmlDocument xmldoc = new XmlDocument();

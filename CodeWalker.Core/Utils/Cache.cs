@@ -11,6 +11,7 @@ namespace CodeWalker
     {
         public long MaxMemoryUsage = 536870912; //512mb
         public long CurrentMemoryUsage = 0;
+        public long LastRefusedTicks = 0; //UtcNow ticks of the last time an item was turned away because the cache was full
         public double CacheTime = 10.0; //seconds to keep something that's not used
         public DateTime CurrentTime = DateTime.Now;
 
@@ -57,6 +58,7 @@ namespace CodeWalker
             {
             }
             item.Key = key;
+            item.LastUseTime = DateTime.Now; //a brand new item counts as used just now - otherwise the next Compact() throws it out before it is ever touched
             if (CanAdd())
             {
                 var lln = loadedList.AddLast(item);
@@ -95,6 +97,7 @@ namespace CodeWalker
                 else
                 {
                     //really shouldn't get here, but it's possible under stress.
+                    Interlocked.Exchange(ref LastRefusedTicks, DateTime.UtcNow.Ticks);
                 }
             }
             return false;

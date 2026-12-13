@@ -80,6 +80,11 @@ namespace CodeWalker
 
         bool PlayConvRoofAnim = false;
 
+        //Mod kit state for the selected vehicle, and the combo boxes driving it.
+        VehicleMods CurrentMods = null;
+        List<ComboBox> ModComboBoxes = new List<ComboBox>();
+        bool applyingMods = false;
+
 
 
 
@@ -709,6 +714,8 @@ namespace CodeWalker
             VehicleNameLabel.Text = SelectedVehicle.DisplayName;
             ConvRoofPanel.Visible = SelectedVehicle.ConvRoofClip != null;
 
+            UpdateModsUI();
+
         }
 
         public void LoadModel(YftFile yft, bool movecamera = true)
@@ -725,6 +732,447 @@ namespace CodeWalker
             }
 
             UpdateModelsUI(yft.Fragment.Drawable);
+        }
+
+
+
+        //=========================================================================
+        //  Vehicle mods (body kits, as in the mod shop)
+        //=========================================================================
+
+        /// <summary>
+        /// Rebuilds the mod list for the current vehicle and fills the Mods panel with one
+        /// dropdown per category (spoiler, bumpers, exhaust...).
+        /// </summary>
+        private void UpdateModsUI()
+        {
+            ModsPanel.SuspendLayout();
+
+            //clear the previous vehicle's rows.
+            foreach (var c in ModComboBoxes)
+            {
+                ModsPanel.Controls.Remove(c);
+                c.Dispose();
+            }
+            ModComboBoxes.Clear();
+            ModsPanel.Controls.Clear();
+            CurrentMods = null;
+
+            //drop any mod parts left over from the previous vehicle.
+            lock (Renderer.RenderSyncRoot)
+            {
+                Renderer.VehicleExtraParts.Clear();
+                Renderer.VehiclePartBones.Clear(); //bone attachments are per vehicle
+                Renderer.SelectionDrawableDrawFlags.Clear();
+
+                //the hidden-geometry set is per vehicle, so it can't carry over either.
+                Renderer.VehicleHiddenGeometries.Clear();
+                Renderer.VehicleHiddenGeometriesOwner = 0;
+            }
+            UpdateHideStockButtonText();
+
+            var vehicle = SelectedVehicle;
+            if ((vehicle == null) || (vehicle.Yft == null))
+            {
+                ModsInfoLabel.Text = "No vehicle selected";
+                ModsInfoLabel.ForeColor = SystemColors.GrayText;
+                ModsPanel.ResumeLayout();
+                return;
+            }
+
+            //build the mod list from carcols/carvariations + the fragment's part list.
+            VehicleMods mods = null;
+            try
+            {
+                //The loader must be supplied BEFORE Build, because that's when parts are resolved.
+                mods = VehicleMods.Build(vehicle, GameFileCache, LoadModPartDrawable);
+            }
+            catch (Exception ex)
+            {
+                ModsInfoLabel.Text = "Failed to read mods";
+                ModsInfoLabel.ForeColor = System.Drawing.Color.Firebrick;
+                LogError("Vehicle mods: " + ex.Message);
+                ModsPanel.ResumeLayout();
+                return;
+            }
+            CurrentMods = mods;
+
+            if ((mods == null) || (mods.Slots.Count == 0))
+            {
+                //say why, so it's clear whether the car is stock or the data is missing.
+                var why = (mods?.Warnings.Count > 0) ? mods.Warnings[0] : "This vehicle has no mod options.";
+                ModsInfoLabel.Text = why;
+                ModsInfoLabel.ForeColor = SystemColors.GrayText;
+                ModsPanel.ResumeLayout();
+                return;
+            }
+
+            //report how many options actually have geometry - if this is 0, name matching failed
+            //and selecting a mod would appear to do nothing.
+            int total = 0, withgeom = 0;
+            foreach (var s in mods.Slots)
+            {
+                foreach (var o in s.Options)
+                {
+                    if (o.IsStock) continue;
+                    total++;
+                    if (o.Drawable != null) withgeom++;
+                }
+            }
+
+            ModsInfoLabel.ForeColor = SystemColors.GrayText;
+            ModsInfoLabel.Text = mods.Slots.Count + (mods.Slots.Count == 1 ? " category" : " categories") +
+                                 "  (" + withgeom + "/" + total + " with parts)";
+
+            LogError("Vehicle mods for " + SelectedVehicle.Name + ": " +
+                     mods.Slots.Count + " slots, " + withgeom + "/" + total + " options have geometry, " +
+                     mods.PartsByName.Count + " parts in fragment.");
+            if ((withgeom == 0) && (total > 0))
+            {
+                LogError("  No mod geometry matched. Parts in fragment: " +
+                         string.Join(", ", mods.PartsByName.Keys.Take(20)));
+
+                //dump what the mods expect, and what yft files exist for this vehicle, so it is
+                //possible to tell where the parts actually live.
+                var expect = new List<string>();
+                foreach (var s in mods.Slots)
+                {
+                    foreach (var o in s.Options)
+                    {
+                        if (!o.IsStock) expect.Add(o.ModelName);
+                    }
+                }
+                LogError("  Mods expect (first 20): " + string.Join(", ", expect.Take(20)));
+
+                var frag = SelectedVehicle?.Yft?.Fragment;
+                LogError("  Fragment: DrawableArray count=" + (frag?.DrawableArrayCount ?? 0) +
+                         ", physics children=" + (frag?.PhysicsLODGroup?.PhysicsLOD1?.Children?.data_items?.Length ?? 0) +
+                         ", yft=" + SelectedVehicle?.Yft?.Name);
+
+                //list any yft names in the cache that start with this vehicle's name
+                if (GameFileCache.YftDict != null)
+                {
+                    var vn = (SelectedVehicle?.Name ?? "").ToLowerInvariant();
+                    var related = GameFileCache.YftDict.Values
+                        .Where(e => (e?.NameLower != null) && e.NameLower.Contains(vn))
+                        .Select(e => e.Name)
+                        .Distinct()
+                        .Take(20)
+                        .ToList();
+                    LogError("  Related yft files: " + (related.Count > 0 ? string.Join(", ", related) : "(none)"));
+                }
+            }
+
+            //one row per category: a label, then a dropdown of the available parts.
+            int y = 0;
+            foreach (var slot in mods.Slots)
+            {
+                var label = new Label
+                {
+                    Text = slot.Name,
+                    Location = new System.Drawing.Point(0, y + 3),
+                    Size = new System.Drawing.Size(ModsPanel.ClientSize.Width - 4, 15),
+                    AutoEllipsis = true,
+                    Tag = slot,
+                };
+                ModsPanel.Controls.Add(label);
+                y += 17;
+
+                var combo = new ComboBox
+                {
+                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    Location = new System.Drawing.Point(0, y),
+                    Width = Math.Max(ModsPanel.ClientSize.Width - 24, 120),
+                    Tag = slot,
+                };
+                foreach (var option in slot.Options)
+                {
+                    combo.Items.Add(option);
+                }
+
+                //mark options that have no matching geometry, so an empty entry isn't a surprise.
+                combo.Format += ModCombo_Format;
+
+                ModsPanel.Controls.Add(combo);
+                ModComboBoxes.Add(combo);
+
+                //Default to stock. Set the index BEFORE wiring the change handler, otherwise the
+                //handler fires once per row while the rest of the panel is still being built.
+                combo.SelectedIndex = 0;
+                combo.SelectedIndexChanged += ModCombo_SelectedIndexChanged;
+
+                y += 25;
+            }
+
+            //hide all parts, then show whatever the (all-stock) selection needs.
+            ApplyModSelection();
+
+            ModsPanel.ResumeLayout();
+        }
+
+        /// <summary>
+        /// Appends a marker to options whose geometry wasn't found in the fragment.
+        /// </summary>
+        private void ModCombo_Format(object sender, ListControlConvertEventArgs e)
+        {
+            var opt = e.ListItem as VehicleModOption;
+            if (opt == null) return;
+            if (opt.IsStock) return;
+            if (opt.Drawable == null)
+            {
+                e.Value = opt.Label + "  (no geometry)";
+            }
+        }
+
+        private void ModCombo_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (applyingMods) return; //we're the ones changing it
+
+            var combo = sender as ComboBox;
+            var slot = combo?.Tag as VehicleModSlot;
+            if (slot == null) return;
+
+            slot.Selected = combo.SelectedItem as VehicleModOption;
+
+            ApplyModSelection();
+        }
+
+        /// <summary>
+        /// Pushes the current mod selections into the renderer's draw flags.
+        ///
+        /// Every part in the fragment's DrawableArray is hidden by default, then only the chosen
+        /// parts are switched back on - which is how the mod shop shows one option per slot
+        /// instead of everything at once.
+        ///
+        /// Parts that live in separate .yft files can't be toggled that way: they aren't in the
+        /// fragment at all, so they're handed to the renderer as extras together with the name
+        /// of the bone they bolt onto (from carcols). Without that bone the part would be drawn
+        /// with only the vehicle's origin transform and would float away from the car.
+        /// </summary>
+        private void ApplyModSelection()
+        {
+            var mods = CurrentMods;
+            if (mods == null) return;
+
+            lock (Renderer.RenderSyncRoot)
+            {
+                //hide every part that IS in the fragment, then re-enable the chosen ones.
+                foreach (var part in mods.PartsByName.Values)
+                {
+                    Renderer.SelectionDrawableDrawFlags[part] = false;
+                }
+
+                //selected parts that live in the fragment are switched on.
+                //selected parts that live in separate files are collected as extras instead.
+                var infrag = new HashSet<DrawableBase>(mods.PartsByName.Values);
+                var extras = new List<DrawableBase>();
+
+                foreach (var slot in mods.Slots)
+                {
+                    var opt = slot.Selected;
+                    if ((opt == null) || (opt.Drawable == null)) continue;
+
+                    if (infrag.Contains(opt.Drawable) && !opt.IsExternal)
+                    {
+                        Renderer.SelectionDrawableDrawFlags[opt.Drawable] = true;
+                    }
+                    else
+                    {
+                        extras.Add(opt.Drawable); //external .yft part, drawn alongside the vehicle
+
+                        //Parts bound to a real bone (bumper_f, exhaust_3, ...) are authored around
+                        //their own origin and need the car's bone matrix to land correctly. Parts
+                        //bound to chassis are already in vehicle space, so no entry is stored.
+                        if (opt.NeedsBoneTransform && !string.IsNullOrEmpty(opt.BoneName))
+                        {
+                            Renderer.VehiclePartBones[opt.Drawable] = opt.BoneName;
+                        }
+                        else
+                        {
+                            Renderer.VehiclePartBones.Remove(opt.Drawable);
+                        }
+                    }
+                }
+
+                var key = (uint)(SelectedVehicle?.NameHash ?? 0);
+                if (extras.Count > 0)
+                {
+                    Renderer.VehicleExtraParts[key] = extras;
+                }
+                else
+                {
+                    Renderer.VehicleExtraParts.Remove(key);
+                }
+            }
+        }
+
+        //cache of mod part drawables, so re-opening a vehicle doesn't re-parse them.
+        Dictionary<uint, DrawableBase> ModPartCache = new Dictionary<uint, DrawableBase>();
+
+        /// <summary>
+        /// Loads a vehicle mod part from the game's yft index.
+        ///
+        /// Base-game cars store each mod part as a separate .yft file whose name matches the
+        /// carcols modelName (e.g. "yose_wing_a.yft").
+        ///
+        /// The file is read directly rather than through GameFileCache.GetYft. That path
+        /// enqueues the file for the background content thread, which loads only ONE item per
+        /// frame and drops any request older than 0.5s - so resolving 60+ parts that way mostly
+        /// timed out and every option came back with no geometry.
+        /// </summary>
+        private DrawableBase LoadModPartDrawable(uint hash, string name)
+        {
+            DrawableBase cached;
+            if (ModPartCache.TryGetValue(hash, out cached)) return cached;
+
+            try
+            {
+                var entry = GameFileCache.GetYftEntry(hash);
+                if (entry == null)
+                {
+                    //fall back to hashing the resolved name, in case casing differs.
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        entry = GameFileCache.GetYftEntry(JenkHash.GenHash(name));
+                    }
+                }
+                if (entry == null) return null;
+
+                var data = entry.File.ExtractFile(entry);
+                if (data == null) return null;
+
+                var yft = RpfFile.GetFile<YftFile>(entry, data);
+                var drawable = yft?.Fragment?.Drawable;
+                if (drawable != null)
+                {
+                    ModPartCache[hash] = drawable;
+                }
+                return drawable;
+            }
+            catch (Exception ex)
+            {
+                LogError("Mod part load failed (" + name + "): " + ex.Message);
+                return null;
+            }
+        }
+
+        private void ClearModPartCache()
+        {
+            ModPartCache.Clear();
+        }
+
+        /// <summary>
+        /// Toggles whether the car's own body shell is drawn underneath the selected mod parts.
+        ///
+        /// This exists because the stock body CANNOT be hidden piecewise: a vehicle's body is one
+        /// merged drawable whose geometries all span the entire car (yosemite's paint/mesh
+        /// geometries each cover Y -2.5..+2.3), so the stock bumper is not a separate object that
+        /// could be switched off individually - it's welded into the same meshes as the roof and
+        /// doors. Hiding the body is therefore all-or-nothing, which is still useful for checking
+        /// exactly which geometry a selected mod part contributes.
+        /// </summary>
+        private void HideStockButton_Click(object sender, EventArgs e)
+        {
+            var vehicle = SelectedVehicle;
+            if ((vehicle == null) || (vehicle.Yft == null))
+            {
+                UpdateStatus("No vehicle selected");
+                return;
+            }
+
+            var drawable = vehicle.Yft.Fragment?.Drawable;
+            if (drawable == null)
+            {
+                UpdateStatus("Vehicle has no body drawable");
+                return;
+            }
+
+            lock (Renderer.RenderSyncRoot)
+            {
+                bool currentlyHidden = (Renderer.VehicleHiddenGeometriesOwner == (uint)vehicle.NameHash) &&
+                                       (Renderer.VehicleHiddenGeometries.Count > 0);
+
+                Renderer.VehicleHiddenGeometries.Clear();
+
+                if (currentlyHidden)
+                {
+                    Renderer.VehicleHiddenGeometriesOwner = 0;
+                }
+                else
+                {
+                    //hide every geometry of the body shell, across all its LOD models.
+                    if (drawable.AllModels != null)
+                    {
+                        foreach (var model in drawable.AllModels)
+                        {
+                            if (model?.Geometries == null) continue;
+                            foreach (var geom in model.Geometries)
+                            {
+                                if (geom != null)
+                                {
+                                    Renderer.VehicleHiddenGeometries.Add(geom);
+                                }
+                            }
+                        }
+                    }
+                    Renderer.VehicleHiddenGeometriesOwner = (uint)vehicle.NameHash;
+                }
+
+                UpdateHideStockButtonText();
+            }
+
+            UpdateStatus(Renderer.VehicleHiddenGeometries.Count > 0
+                ? "Stock body hidden (" + Renderer.VehicleHiddenGeometries.Count + " geometries)"
+                : "Stock body shown");
+        }
+
+        /// <summary>Keeps the toggle's label in sync with the actual state.</summary>
+        private void UpdateHideStockButtonText()
+        {
+            bool hidden = (Renderer.VehicleHiddenGeometries.Count > 0) &&
+                          (Renderer.VehicleHiddenGeometriesOwner == (uint)(SelectedVehicle?.NameHash ?? 0));
+
+            HideStockButton.Text = hidden ? "Show stock body" : "Hide stock body";
+        }
+
+        /// <summary>Puts every slot back to stock.</summary>
+        private void ResetModsButton_Click(object sender, EventArgs e)
+        {
+            applyingMods = true;
+            try
+            {
+                foreach (var combo in ModComboBoxes)
+                {
+                    combo.SelectedIndex = 0; //stock is always first
+                }
+                if (CurrentMods != null)
+                {
+                    foreach (var slot in CurrentMods.Slots)
+                    {
+                        slot.Selected = null;
+                    }
+                }
+            }
+            finally
+            {
+                applyingMods = false;
+            }
+
+            ApplyModSelection();
+            UpdateStatus("Mods reset to stock");
+        }
+
+        /// <summary>
+        /// Re-applies the current mod selection, e.g. after the fragment was reloaded.
+        /// </summary>
+        private void RefreshMods()
+        {
+            if (CurrentMods == null) return;
+
+            //the fragment's drawables are rebuilt on reload, so re-link every option to its part.
+            CurrentMods.RelinkParts(SelectedVehicle);
+
+            ApplyModSelection();
         }
 
 

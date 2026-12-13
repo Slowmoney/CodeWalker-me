@@ -1175,11 +1175,11 @@ namespace CodeWalker.Project
             foreach (var ymap in CurrentProjectFile.YmapFiles)
             {
                 string filename = ymap.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYmapFromFile(ymap, filename);
                 }
@@ -1192,11 +1192,11 @@ namespace CodeWalker.Project
             foreach (var ytyp in CurrentProjectFile.YtypFiles)
             {
                 string filename = ytyp.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYtypFromFile(ytyp, filename);
                 }
@@ -1209,11 +1209,11 @@ namespace CodeWalker.Project
             foreach (var ybn in CurrentProjectFile.YbnFiles)
             {
                 string filename = ybn.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYbnFromFile(ybn, filename);
                 }
@@ -1226,11 +1226,11 @@ namespace CodeWalker.Project
             foreach (var ynd in CurrentProjectFile.YndFiles)
             {
                 string filename = ynd.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYndFromFile(ynd, filename);
                 }
@@ -1243,11 +1243,11 @@ namespace CodeWalker.Project
             foreach (var ynv in CurrentProjectFile.YnvFiles)
             {
                 string filename = ynv.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYnvFromFile(ynv, filename);
                 }
@@ -1260,11 +1260,11 @@ namespace CodeWalker.Project
             foreach (var track in CurrentProjectFile.TrainsFiles)
             {
                 string filename = track.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadTrainTrackFromFile(track, filename);
                 }
@@ -1277,11 +1277,11 @@ namespace CodeWalker.Project
             foreach (var scenario in CurrentProjectFile.ScenarioFiles)
             {
                 string filename = scenario.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadScenarioFromFile(scenario, filename);
                 }
@@ -1294,11 +1294,11 @@ namespace CodeWalker.Project
             foreach (var datrel in CurrentProjectFile.AudioRelFiles)
             {
                 string filename = datrel.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadAudioRelFromFile(datrel, filename);
                 }
@@ -1311,11 +1311,11 @@ namespace CodeWalker.Project
             foreach (var ydr in CurrentProjectFile.YdrFiles)
             {
                 string filename = ydr.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYdrFromFile(ydr, filename);
                 }
@@ -1328,11 +1328,11 @@ namespace CodeWalker.Project
             foreach (var ydd in CurrentProjectFile.YddFiles)
             {
                 string filename = ydd.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYddFromFile(ydd, filename);
                 }
@@ -1345,11 +1345,11 @@ namespace CodeWalker.Project
             foreach (var yft in CurrentProjectFile.YftFiles)
             {
                 string filename = yft.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYftFromFile(yft, filename);
                 }
@@ -1362,11 +1362,11 @@ namespace CodeWalker.Project
             foreach (var ytd in CurrentProjectFile.YtdFiles)
             {
                 string filename = ytd.FilePath;
-                if (!File.Exists(filename))
+                if (!ProjectRpf.Exists(filename))
                 {
                     filename = cpath + "\\" + filename;
                 }
-                if (File.Exists(filename))
+                if (ProjectRpf.Exists(filename))
                 {
                     LoadYtdFromFile(ytd, filename);
                 }
@@ -1529,9 +1529,307 @@ namespace CodeWalker.Project
             {
                 GameFileCache.ClearProjectFiles();
                 GameFileCache.ClearProjectArchetypes();
+                GameFileCache.ClearProjectTxdRelationships(); //revert to vanilla gtxd only
             }
+            ProjectRpf.Invalidate(); //forget the scanned archives
+            projectGtxdFiles.Clear();
+            projectGtxdSources.Clear();
+            projectGtxdConflicts = 0;
+            UpdateFormTitleText();
 
         }
+
+
+        //---- gtxd.meta support (txd parent/child relationships from loose resources, e.g. alt:V) ----
+
+        private readonly List<string> projectGtxdFiles = new List<string>();
+        private readonly Dictionary<string, string> projectGtxdSources = new Dictionary<string, string>(); //child -> parent, as loaded from project gtxd.meta files
+        private int projectGtxdConflicts = 0;
+
+        private static readonly string[] resourceRootMarkers = { "fxmanifest.lua", "__resource.lua", "resource.toml", "resource.cfg" };
+
+        /// <summary>
+        /// Finds gtxd.meta files for the given project files: any gtxd.meta that is itself in the list (Open Folder),
+        /// plus gtxd.meta / data\gtxd.meta in each file's directory and its parent directories up to the resource root.
+        /// </summary>
+        public static List<string> FindGtxdMetaFiles(IEnumerable<string> files)
+        {
+            var found = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visitedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Action<string> add = (p) =>
+            {
+                try
+                {
+                    if (!ProjectRpf.Exists(p)) return;
+                    var full = Path.GetFullPath(p);
+                    if (seen.Add(full)) found.Add(full);
+                }
+                catch { }
+            };
+
+            foreach (var file in files)
+            {
+                if (string.IsNullOrEmpty(file)) continue;
+                try
+                {
+                    if (string.Equals(Path.GetFileName(file), "gtxd.meta", StringComparison.OrdinalIgnoreCase))
+                    {
+                        add(file);
+                    }
+
+                    var dir = Path.GetDirectoryName(Path.GetFullPath(file));
+                    for (int level = 0; (level < 8) && !string.IsNullOrEmpty(dir); level++)
+                    {
+                        if (!visitedDirs.Add(dir)) break; //already walked from here upwards
+                        add(Path.Combine(dir, "gtxd.meta"));
+                        add(Path.Combine(dir, "data", "gtxd.meta"));
+                        bool isRoot = false;
+                        foreach (var marker in resourceRootMarkers)
+                        {
+                            if (File.Exists(Path.Combine(dir, marker))) { isRoot = true; break; }
+                        }
+                        if (isRoot) break;
+                        dir = Path.GetDirectoryName(dir);
+                    }
+                }
+                catch { }
+            }
+            found.Sort(StringComparer.OrdinalIgnoreCase);
+            return found;
+        }
+
+        private void LoadProjectGtxd(IEnumerable<string> files, List<string> errorFiles)
+        {
+            if (GameFileCache == null) return;
+            var metas = FindGtxdMetaFiles(files);
+            if (metas.Count == 0) return;
+
+            int cycles = 0;
+            foreach (var meta in metas)
+            {
+                try
+                {
+                    var rels = GtxdFile.ParseTxdRelationshipsXml(TextUtil.GetUTF8Text(ProjectRpf.ReadAllBytes(meta)));
+                    foreach (var rel in rels)
+                    {
+                        string oldParent;
+                        if (projectGtxdSources.TryGetValue(rel.Key, out oldParent) && (oldParent != rel.Value))
+                        {
+                            projectGtxdConflicts++; //same child, different parent in another gtxd.meta - the later file wins
+                        }
+                        projectGtxdSources[rel.Key] = rel.Value;
+                    }
+                    int skipped;
+                    GameFileCache.AddProjectTxdRelationships(rels, out skipped);
+                    cycles += skipped;
+                    if (!projectGtxdFiles.Contains(meta, StringComparer.OrdinalIgnoreCase))
+                    {
+                        projectGtxdFiles.Add(meta);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errorFiles?.Add(meta + " (" + ex.Message + ")");
+                }
+            }
+
+            var msg = "gtxd.meta loaded: " + GameFileCache.ProjectTxdRelationshipCount + " relationships from " + projectGtxdFiles.Count + " file(s)";
+            if (projectGtxdConflicts > 0) msg += ", " + projectGtxdConflicts + " conflicting parent(s) (later file wins)";
+            if (cycles > 0) msg += ", " + cycles + " cyclic relationship(s) skipped";
+            GameFileCache.ReportStatus(msg);
+            System.Diagnostics.Debug.WriteLine(msg);
+            UpdateFormTitleText();
+        }
+
+        /// <summary>
+        /// Re-reads every file of the current project from disk (and re-applies gtxd.meta), so changes made
+        /// outside CodeWalker show up without closing and reopening the project.
+        /// </summary>
+        public void ReloadFromDisk(bool silent = false, Action<List<string>> onCompleted = null)
+        {
+            var errors = new List<string>();
+            if (CurrentProjectFile == null) { onCompleted?.Invoke(errors); return; }
+            if (openFilesBusy)
+            {
+                errors.Add("Files are already being loaded, try again when that finishes.");
+                if (onCompleted != null) onCompleted(errors);
+                else MessageBox.Show(errors[0]);
+                return;
+            }
+            var pf = CurrentProjectFile;
+
+            var unsaved = new List<string>();
+            foreach (var f in pf.YmapFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.YtypFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.YbnFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.YndFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.YnvFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.TrainsFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.ScenarioFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            foreach (var f in pf.AudioRelFiles) if ((f != null) && f.HasChanged) unsaved.Add(f.Name);
+            if ((unsaved.Count > 0) && !silent)
+            {
+                var list = string.Join("\n", unsaved.Take(10)) + ((unsaved.Count > 10) ? "\n..." : "");
+                if (MessageBox.Show(unsaved.Count + " file(s) have unsaved changes that will be lost:\n\n" + list + "\n\nReload from disk anyway?", "Reload from disk", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                {
+                    onCompleted?.Invoke(errors);
+                    return;
+                }
+            }
+
+            ProjectRpf.Invalidate(); //archives get re-scanned from disk
+            bool projectHadChanges = pf.HasChanged;
+            var allPaths = new List<string>();
+
+            //close editing panels and deselect, as these reference the objects that are about to be replaced
+            lock (projectsyncroot)
+            {
+                CloseAllProjectItems();
+                CurrentYmapFile = null;
+                CurrentYtypFile = null;
+                CurrentYbnFile = null;
+                CurrentYndFile = null;
+                CurrentYnvFile = null;
+                CurrentTrainTrack = null;
+                CurrentScenario = null;
+                CurrentAudioFile = null;
+                CurrentYdrFile = null;
+                CurrentYddFile = null;
+                CurrentYftFile = null;
+                CurrentYtdFile = null;
+            }
+            WorldForm?.SelectItem(null);
+
+            //Each file is re-parsed into a fresh object on a worker thread; the fresh object then replaces the old one
+            //(under the project lock, the render thread iterates these lists) in short UI-thread slices.
+            //ytyps go first, so that the ymaps can resolve their entity archetypes against the new ones.
+            var items = new List<ProjectLoadItem>();
+            var scratch = new ProjectFile();
+            scratch.Filepath = pf.Filepath;
+            bool yndTouched = false;
+
+            AddReloadItems(items, pf.YtypFiles, 0, scratch, (sc, path) => sc.AddYtypFile(path), (o, d) => o.Load(d), f => f.FilePath, false,
+                f => { RemoveProjectArchetypes(f); pf.RemoveYtypFile(f); }, o => pf.AddYtypFile(o), o => AddProjectArchetypes(o), errors, allPaths);
+            AddReloadItems(items, pf.YdrFiles, 1, scratch, (sc, path) => sc.AddYdrFile(path), (o, d) => o.Load(d), f => f.FilePath, true,
+                f => { GameFileCache?.RemoveProjectFile(f); pf.RemoveYdrFile(f); }, o => pf.AddYdrFile(o), o => AddLazyAsset(o), errors, allPaths, true);
+            AddReloadItems(items, pf.YddFiles, 1, scratch, (sc, path) => sc.AddYddFile(path), (o, d) => o.Load(d), f => f.FilePath, true,
+                f => { GameFileCache?.RemoveProjectFile(f); pf.RemoveYddFile(f); }, o => pf.AddYddFile(o), o => AddLazyAsset(o), errors, allPaths, true);
+            AddReloadItems(items, pf.YftFiles, 1, scratch, (sc, path) => sc.AddYftFile(path), (o, d) => o.Load(d), f => f.FilePath, true,
+                f => { GameFileCache?.RemoveProjectFile(f); pf.RemoveYftFile(f); }, o => pf.AddYftFile(o), o => AddLazyAsset(o), errors, allPaths, true);
+            AddReloadItems(items, pf.YtdFiles, 1, scratch, (sc, path) => sc.AddYtdFile(path), (o, d) => o.Load(d), f => f.FilePath, true,
+                f => { GameFileCache?.RemoveProjectFile(f); pf.RemoveYtdFile(f); }, o => pf.AddYtdFile(o), o => AddLazyAsset(o), errors, allPaths, true);
+            AddReloadItems(items, pf.YmapFiles, 2, scratch, (sc, path) => sc.AddYmapFile(path), (o, d) => o.Load(d), f => f.FilePath, false,
+                f => pf.RemoveYmapFile(f), o => pf.AddYmapFile(o), o => o.InitYmapEntityArchetypes(GameFileCache), errors, allPaths);
+            AddReloadItems(items, pf.YbnFiles, 3, scratch, (sc, path) => sc.AddYbnFile(path), (o, d) => o.Load(d), f => f.FilePath, false,
+                f => pf.RemoveYbnFile(f), o => pf.AddYbnFile(o), o => { if ((WorldForm != null) && (o.Bounds != null)) WorldForm.UpdateCollisionBoundsGraphics(o.Bounds); }, errors, allPaths);
+            AddReloadItems(items, pf.YndFiles, 4, scratch, (sc, path) => sc.AddYndFile(path), (o, d) => o.Load(d), f => f.FilePath, false,
+                f => pf.RemoveYndFile(f), o => pf.AddYndFile(o), o => { WorldForm?.Space.PatchYndFile(o); yndTouched = true; }, errors, allPaths);
+            AddReloadItems(items, pf.YnvFiles, 5, scratch, (sc, path) => sc.AddYnvFile(path), (o, d) => o.Load(d), f => f.FilePath, false,
+                f => pf.RemoveYnvFile(f), o => pf.AddYnvFile(o), o => { if (WorldForm != null) WorldForm.UpdateNavYnvGraphics(o, true); }, errors, allPaths);
+
+            //small files, replaced on the UI thread in one go
+            if (pf.TrainsFiles.Count > 0) items.Add(new ProjectLoadItem { Path = "trains", Rank = 6, Commit = () => ReloadFiles(pf.TrainsFiles, f => f.FilePath, f => pf.RemoveTrainsFile(f), p => pf.AddTrainsFile(p), (f, p) => LoadTrainTrackFromFile(f, p), errors, allPaths) });
+            if (pf.ScenarioFiles.Count > 0) items.Add(new ProjectLoadItem { Path = "scenario", Rank = 6, Commit = () => ReloadFiles(pf.ScenarioFiles, f => f.FilePath, f => pf.RemoveScenarioFile(f), p => pf.AddScenarioFile(p), (f, p) => LoadScenarioFromFile(f, p), errors, allPaths) });
+            if (pf.AudioRelFiles.Count > 0) items.Add(new ProjectLoadItem { Path = "audio", Rank = 6, Commit = () => ReloadFiles(pf.AudioRelFiles, f => f.FilePath, f => pf.RemoveAudioRelFile(f), p => pf.AddAudioRelFile(p), (f, p) => LoadAudioRelFromFile(f, p), errors, allPaths) });
+
+            RunProjectLoad(items, errors, () =>
+            {
+                if (yndTouched) UpdateYndGraphicsAfterOpen();
+
+                //re-read gtxd.meta: the ones loaded before, plus any that are now found next to the project files
+                if (GameFileCache != null)
+                {
+                    var gtxdPaths = new List<string>(projectGtxdFiles);
+                    gtxdPaths.AddRange(FindGtxdMetaFiles(allPaths));
+                    GameFileCache.ClearProjectTxdRelationships();
+                    projectGtxdFiles.Clear();
+                    projectGtxdSources.Clear();
+                    projectGtxdConflicts = 0;
+                    var existing = gtxdPaths.Where(ProjectRpf.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    LoadProjectGtxd(existing, errors);
+                    GameFileCache.InvalidateTxdHierarchies(); //project ytds were replaced - rebuild the cached txd lists
+                }
+
+                pf.HasChanged = projectHadChanges; //removing/adding the entries above marks the project as changed
+                LoadProjectUI();
+                SetProjectHasChanged(projectHadChanges);
+
+                GameFileCache?.ReportStatus("Project reloaded from disk (" + allPaths.Count + " files)" + ((errors.Count > 0) ? ", " + errors.Count + " problem(s)" : ""));
+            }, onCompleted ?? (silent ? (Action<List<string>>)(e => { }) : null));
+        }
+
+        private void AddReloadItems<T>(List<ProjectLoadItem> items, List<T> files, int rank, ProjectFile scratch, Func<ProjectFile, string, T> create, Action<T, byte[]> load,
+            Func<T, string> getPath, bool jenk, Action<T> remove, Func<T, bool> add, Action<T> post, List<string> errors, List<string> allPaths, bool lazy = false) where T : class
+        {
+            foreach (var old in files.ToArray())
+            {
+                var path = getPath(old);
+                if (string.IsNullOrEmpty(path) || !ProjectRpf.Exists(path))
+                {
+                    errors.Add("File not found, kept the loaded version: " + path);
+                    if (!string.IsNullOrEmpty(path)) allPaths.Add(path);
+                    continue;
+                }
+                allPaths.Add(path);
+                var oldFile = old;
+                var item = new ProjectLoadItem { Path = path, Rank = rank };
+                item.Run = () =>
+                {
+                    if (jenk) AddFilenameToJenkIndex(path);
+                    var fresh = create(new ProjectFile { Filepath = scratch.Filepath }, path); //own scratch per file: parsing runs on several threads
+                    if (fresh == null) throw new InvalidOperationException("Couldn't re-add the file");
+                    if (!lazy) load(fresh, ProjectRpf.ReadAllBytes(path));
+                    item.Result = fresh;
+                };
+                item.Commit = () =>
+                {
+                    var fresh = (T)item.Result;
+                    lock (projectsyncroot)
+                    {
+                        remove(oldFile);
+                        add(fresh);
+                    }
+                    post(fresh);
+                };
+                items.Add(item);
+            }
+        }
+
+        private void ReloadFiles<T>(List<T> files, Func<T, string> getPath, Action<T> remove, Func<string, T> add, Action<T, string> load, List<string> errors, List<string> allPaths) where T : class
+        {
+            foreach (var old in files.ToArray())
+            {
+                var path = getPath(old);
+                if (string.IsNullOrEmpty(path) || !ProjectRpf.Exists(path))
+                {
+                    errors.Add("File not found, kept the loaded version: " + path);
+                    if (!string.IsNullOrEmpty(path)) allPaths.Add(path);
+                    continue;
+                }
+                allPaths.Add(path);
+                T fresh = null;
+                lock (projectsyncroot)
+                {
+                    remove(old);
+                    fresh = add(path);
+                }
+                if (fresh == null)
+                {
+                    errors.Add("Couldn't re-add: " + path);
+                    continue;
+                }
+                try
+                {
+                    load(fresh, path);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(path + ": " + ex.Message);
+                }
+            }
+        }
+
         public void SaveProject(bool saveas = false)
         {
             if (CurrentProjectFile == null) return;
@@ -1554,28 +1852,49 @@ namespace CodeWalker.Project
 
         public void OpenFolder()
         {
-            if (FolderBrowserDialog.ShowDialogNew() != DialogResult.OK) return;
-            var folder = FolderBrowserDialog.SelectedPath;
+            string[] folders;
+            if (FolderBrowserDialog.ShowDialogMulti(out folders) != DialogResult.OK) return;
+            if ((folders == null) || (folders.Length == 0)) return;
 
-            var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
-
-            if (files == null) return;
-            if (files.Length > 100)
+            //several folders can be picked at once; a file that sits in two picked folders (one inside the other) is loaded once
+            var files = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                if (MessageBox.Show("This folder contains many files, loading may take a long time!\nAre you sure you want to continue?", "Large folder warning", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                foreach (var folder in folders)
+                {
+                    if (!Directory.Exists(folder)) continue;
+                    foreach (var f in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                    {
+                        if (seen.Add(f)) files.Add(f);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not read the folder(s):\n" + ex.Message, "Open Folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (files.Count == 0) return;
+            if (files.Count > 100)
+            {
+                var what = (folders.Length > 1) ? ("These " + folders.Length + " folders contain") : "This folder contains";
+                if (MessageBox.Show(what + " many files (" + files.Count + "), loading may take a long time!\nAre you sure you want to continue?", "Large folder warning", MessageBoxButtons.YesNo) != DialogResult.Yes)
                 {
                     return;
                 }
             }
 
-            OpenFiles(files);
+            OpenFiles(files.ToArray());
         }
-        public void OpenFiles(string[] files = null)
+        public void OpenFiles(string[] files = null, Action<List<string>> onCompleted = null)
         {
             if (files == null)
             {
                 string[] filetypes = {
-                    "All supported|*.ymap;*.ytyp;*.ybn;*.ydr;*.ydd;*.yft;*.ytd;*.ynd;*.ynv;*.dat;*.ymt;*.rel",
+                    "All supported|*.ymap;*.ytyp;*.ybn;*.ydr;*.ydd;*.yft;*.ytd;*.ynd;*.ynv;*.dat;*.ymt;*.rel;gtxd.meta;*.rpf",
+                    "Rpf archives|*.rpf",
                     "Ymap files|*.ymap",
                     "Ytyp files|*.ytyp",
                     "Ybn files|*.ybn",
@@ -1593,88 +1912,208 @@ namespace CodeWalker.Project
 
                 files = ShowOpenDialogMulti(string.Join("|", filetypes), string.Empty);
             }
-            if (files == null) return;
-            if (files.Length == 0) return;
+            if ((files == null) || (files.Length == 0))
+            {
+                onCompleted?.Invoke(new List<string>());
+                return;
+            }
+
+            if (openFilesBusy)
+            {
+                if (onCompleted != null) onCompleted(new List<string> { "Files are already being loaded, try again when that finishes." });
+                else MessageBox.Show("Files are already being loaded, please wait until that finishes.");
+                return;
+            }
+
+            if (files.Any(f => string.Equals(Path.GetExtension(f), ".rpf", StringComparison.OrdinalIgnoreCase) && File.Exists(f)))
+            {
+                //archives: list the supported files inside them (on a worker thread), then load those like loose files
+                openFilesBusy = true;
+                Enabled = false;
+                GameFileCache?.ReportStatus("Scanning RPF archive(s)...");
+                var scanErrors = new List<string>();
+                var expanded = new List<string>();
+                var fileList = files;
+                var scanned = 0;
+                WorldForm?.SetProgress(0, fileList.Length);
+                Task.Run(() =>
+                {
+                    foreach (var f in fileList)
+                    {
+                        WorldForm?.SetProgress(scanned++, fileList.Length);
+                        GameFileCache?.ReportStatus("Scanning RPF archive " + scanned + "/" + fileList.Length + ": " + Path.GetFileName(f));
+                        if (string.Equals(Path.GetExtension(f), ".rpf", StringComparison.OrdinalIgnoreCase) && File.Exists(f))
+                        {
+                            try { expanded.AddRange(ProjectRpf.EnumerateFiles(f, IsProjectFileName)); }
+                            catch (Exception ex) { scanErrors.Add(f + ": " + ex.Message); }
+                        }
+                        else
+                        {
+                            expanded.Add(f);
+                        }
+                    }
+                }).ContinueWith(t =>
+                {
+                    Action next = () =>
+                    {
+                        openFilesBusy = false;
+                        Enabled = true;
+                        WorldForm?.SetProgress(0, 0);
+                        if ((expanded.Count > 300) && (onCompleted == null))
+                        {
+                            if (MessageBox.Show("The archive(s) contain " + expanded.Count + " supported files, loading may take a long time!\nAre you sure you want to continue?", "Large archive warning", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                            {
+                                return;
+                            }
+                        }
+                        OpenFilesCore(expanded.ToArray(), scanErrors, onCompleted);
+                    };
+                    try { BeginInvoke(next); }
+                    catch { openFilesBusy = false; }
+                });
+                return;
+            }
+
+            OpenFilesCore(files, new List<string>(), onCompleted);
+        }
+
+        private static bool IsProjectFileName(string name)
+        {
+            var n = (name ?? "").ToLowerInvariant();
+            switch (Path.GetExtension(n))
+            {
+                case ".ymap": case ".ytyp": case ".ybn": case ".ydr": case ".ydd": case ".yft": case ".ytd": case ".ynd": case ".ynv":
+                    return true;
+                case ".dat": return n.StartsWith("trains");
+                case ".rel": return n.EndsWith(".dat151.rel");
+                case ".meta": return n == "gtxd.meta";
+            }
+            return false;
+        }
+
+        private bool WriteProjectFile(string filepath, byte[] data)
+        {
+            try
+            {
+                ProjectRpf.WriteAllBytes(filepath, data, rpf =>
+                    MessageBox.Show("Archive " + rpf.Name + " is currently set to " + rpf.Encryption + " encryption.\nSaving into it requires changing it to OPEN encryption.\nLoading by the game will then require a mod loader such as OpenRPF.asi or OpenIV.asi.\n\nChange it to OPEN encryption and save?",
+                        "Change RPF encryption type", MessageBoxButtons.YesNo) == DialogResult.Yes);
+                if (ProjectRpf.IsVirtualPath(filepath))
+                {
+                    GameFileCache?.ReportStatus("Saved into the archive (a copy of the original is kept as .rpf.bak). The world view keeps showing the old content of this archive until CodeWalker is restarted.");
+                }
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Couldn't save " + filepath + ":\n" + ex.Message, "Save");
+                return false;
+            }
+        }
+
+        private void OpenFilesCore(string[] files, List<string> errorFiles, Action<List<string>> onCompleted)
+        {
+            if (files.Length == 0)
+            {
+                if (onCompleted != null) onCompleted(errorFiles);
+                else if (errorFiles.Count > 0) MessageBox.Show("Problems while scanning:\n" + string.Join("\n", errorFiles.Take(20)));
+                return;
+            }
 
             if (CurrentProjectFile == null)
             {
                 NewProject();
             }
 
-            var errorFiles = new List<string>();
+            //apply txd parent/child relationships from gtxd.meta first, so models resolve their textures through the parent chain
+            LoadProjectGtxd(files, errorFiles);
+
+            //Parsing the files is the slow part, so it runs on a worker thread while the UI stays responsive.
+            //The parsed files are then added to the project on the UI thread in small slices.
+            var items = new List<ProjectLoadItem>();
+            //Files are created off-project, so unloaded files never show up in the project lists. Several worker threads parse at
+            //once, so every file gets its own throw-away ProjectFile (they are only used to build the file object and its paths).
+            var projFilepath = CurrentProjectFile.Filepath;
+            Func<ProjectFile> newScratch = () => new ProjectFile { Filepath = projFilepath };
+            bool needsYndGraphics = false;
             foreach (var file in files)
             {
                 try
                 {
-                    if (!File.Exists(file)) continue;
-                    var fl = file.ToLowerInvariant();
-                    var fn = Path.GetFileName(fl);
-                    var ext = Path.GetExtension(fl);
+                    if (!ProjectRpf.Exists(file)) continue;
+                    var fn = Path.GetFileName(file).ToLowerInvariant();
+                    var ext = Path.GetExtension(fn);
+                    var item = new ProjectLoadItem { Path = file };
                     switch (ext)
                     {
-                        case ".ymap":
-                            var ymap = CurrentProjectFile.AddYmapFile(file);
-                            if (ymap != null) LoadYmapFromFile(ymap, file);
-                            break;
                         case ".ytyp":
-                            var ytyp = CurrentProjectFile.AddYtypFile(file);
-                            if (ytyp != null) LoadYtypFromFile(ytyp, file);
-                            break;
-                        case ".ybn":
-                            var ybn = CurrentProjectFile.AddYbnFile(file);
-                            if (ybn != null) LoadYbnFromFile(ybn, file);
+                            item.Rank = 0;
+                            item.Run = () => { var o = newScratch().AddYtypFile(file); if (o != null) o.Load(ProjectRpf.ReadAllBytes(file)); item.Result = o; };
+                            item.Commit = () => { var o = (YtypFile)item.Result; if ((o != null) && CurrentProjectFile.AddYtypFile(o)) AddProjectArchetypes(o); };
                             break;
                         case ".ydr":
-                            var ydr = CurrentProjectFile.AddYdrFile(file);
-                            if (ydr != null) LoadYdrFromFile(ydr, file);
+                            item.Rank = 1;
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYdrFile(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YdrFile)item.Result; if ((o != null) && CurrentProjectFile.AddYdrFile(o)) AddLazyAsset(o); };
                             break;
                         case ".ydd":
-                            var ydd = CurrentProjectFile.AddYddFile(file);
-                            if (ydd != null) LoadYddFromFile(ydd, file);
+                            item.Rank = 1;
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYddFile(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YddFile)item.Result; if ((o != null) && CurrentProjectFile.AddYddFile(o)) AddLazyAsset(o); };
                             break;
                         case ".yft":
-                            var yft = CurrentProjectFile.AddYftFile(file);
-                            if (yft != null) LoadYftFromFile(yft, file);
+                            item.Rank = 1;
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYftFile(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YftFile)item.Result; if ((o != null) && CurrentProjectFile.AddYftFile(o)) AddLazyAsset(o); };
                             break;
                         case ".ytd":
-                            var ytd = CurrentProjectFile.AddYtdFile(file);
-                            if (ytd != null) LoadYtdFromFile(ytd, file);
+                            item.Rank = 1;
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYtdFile(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YtdFile)item.Result; if ((o != null) && CurrentProjectFile.AddYtdFile(o)) AddLazyAsset(o); };
+                            break;
+                        case ".ymap":
+                            item.Rank = 2; //after the ytyps, so project archetypes resolve
+                            item.Run = () => { var o = newScratch().AddYmapFile(file); if (o != null) o.Load(ProjectRpf.ReadAllBytes(file)); item.Result = o; };
+                            item.Commit = () => { var o = (YmapFile)item.Result; if ((o != null) && CurrentProjectFile.AddYmapFile(o)) o.InitYmapEntityArchetypes(GameFileCache); };
+                            break;
+                        case ".ybn":
+                            item.Rank = 3;
+                            item.Run = () => { var o = newScratch().AddYbnFile(file); if (o != null) o.Load(ProjectRpf.ReadAllBytes(file)); item.Result = o; };
+                            item.Commit = () =>
+                            {
+                                var o = (YbnFile)item.Result;
+                                if ((o != null) && CurrentProjectFile.AddYbnFile(o) && (WorldForm != null) && (o.Bounds != null)) WorldForm.UpdateCollisionBoundsGraphics(o.Bounds);
+                            };
                             break;
                         case ".ynd":
-                            var ynd = CurrentProjectFile.AddYndFile(file);
-                            if (ynd != null) LoadYndFromFile(ynd, file);
+                            item.Rank = 4;
+                            needsYndGraphics = true;
+                            item.Run = () => { var o = newScratch().AddYndFile(file); if (o != null) o.Load(ProjectRpf.ReadAllBytes(file)); item.Result = o; };
+                            item.Commit = () => { var o = (YndFile)item.Result; if ((o != null) && CurrentProjectFile.AddYndFile(o)) WorldForm?.Space.PatchYndFile(o); };
                             break;
                         case ".ynv":
-                            var ynv = CurrentProjectFile.AddYnvFile(file);
-                            if (ynv != null) LoadYnvFromFile(ynv, file);
+                            item.Rank = 5;
+                            item.Run = () => { var o = newScratch().AddYnvFile(file); if (o != null) o.Load(ProjectRpf.ReadAllBytes(file)); item.Result = o; };
+                            item.Commit = () =>
+                            {
+                                var o = (YnvFile)item.Result;
+                                if ((o != null) && CurrentProjectFile.AddYnvFile(o) && (WorldForm != null)) WorldForm.UpdateNavYnvGraphics(o, true);
+                            };
                             break;
                         case ".ymt":
-                            var ymtdata = File.ReadAllBytes(file);
-                            var ymt = new YmtFile();
-                            ymt.Load(ymtdata);
-                            ymt.RpfFileEntry.Name = Path.GetFileName(file);
-                            ymt.FilePath = file;
-                            ymt.Name = ymt.RpfFileEntry.Name;
-                            if (ymt.ContentType == YmtFileContentType.ScenarioPointRegion)
-                            {
-                                CurrentProjectFile.AddScenarioFile(ymt);
-                            }
-                            break;
                         case ".dat":
-                            if (fn.StartsWith("trains"))
-                            {
-                                var track = CurrentProjectFile.AddTrainsFile(file);
-                                if (track != null) LoadTrainTrackFromFile(track, file);
-                            }
-                            break;
                         case ".rel":
-                            if (fn.EndsWith(".dat151.rel"))
-                            {
-                                var dat151 = CurrentProjectFile.AddAudioRelFile(file);
-                                if (dat151 != null) LoadAudioRelFromFile(dat151, file);
-                            }
+                            item.Rank = 6; //small files, handled on the UI thread as before
+                            item.Commit = () => { CommitMiscProjectFile(file, fn, ext); };
                             break;
+                        default:
+                            continue;
                     }
+                    items.Add(item);
                 }
                 catch
                 {
@@ -1682,13 +2121,207 @@ namespace CodeWalker.Project
                 }
             }
 
-            SetProjectHasChanged(true);
-            LoadProjectTree();
-
-
-            if (errorFiles.Count > 0)
+            RunProjectLoad(items, errorFiles, () =>
             {
-                MessageBox.Show("Errors were encountered while loading file(s):\n" + String.Join("\n", errorFiles));
+                if (needsYndGraphics) UpdateYndGraphicsAfterOpen();
+                SetProjectHasChanged(true);
+                LoadProjectTree();
+                GameFileCache?.ReportStatus("Loaded " + items.Count + " project file(s)" + ((errorFiles.Count > 0) ? ", " + errorFiles.Count + " problem(s)" : ""));
+            }, onCompleted);
+        }
+
+        //drawables and textures are listed in the project but not parsed; the file cache streams them in when they are drawn
+        private void AddLazyAsset(GameFile o, string filename = null)
+        {
+            if (GameFileCache == null) return;
+            var path = filename ?? o.FilePath;
+            long size = ProjectRpf.GetLoadedSize(path); //from the resource header: no need to read the file
+            if (size <= 0) size = 4 << 20;
+            GameFileCache.AddProjectLazyFile(o, () => ProjectRpf.ReadAllBytes(path), size);
+        }
+
+        private bool openFilesBusy = false;
+        public bool IsOpeningFiles { get { return openFilesBusy; } }
+
+        private class ProjectLoadItem
+        {
+            public string Path;
+            public int Rank;
+            public Action Run;      //worker thread: create + parse the file
+            public Action Commit;   //UI thread: add the parsed file to the project
+            public object Result;
+            public Exception Error;
+        }
+
+        //Shared by open and reload: parses the items on a worker thread, then commits them to the project on the UI thread,
+        //a few milliseconds at a time so the UI keeps responding. finalize runs on the UI thread after the last commit.
+        private void RunProjectLoad(List<ProjectLoadItem> items, List<string> errors, Action finalize, Action<List<string>> onCompleted)
+        {
+            openFilesBusy = true;
+            Enabled = false;
+            items = items.OrderBy(i => i.Rank).ToList(); //stable: ytyps first, ymaps after them, ...
+            int total = items.Count;
+            int parsed = 0;
+            int idx = 0;
+            System.Windows.Forms.Timer timer = null;
+
+            Action step = null;
+            step = () =>
+            {
+                if (IsDisposed) { openFilesBusy = false; return; }
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while ((idx < items.Count) && (sw.ElapsedMilliseconds < 40))
+                {
+                    var item = items[idx++];
+                    if (item.Error != null) { errors.Add(item.Path + ": " + item.Error.Message); continue; }
+                    try { item.Commit?.Invoke(); }
+                    catch (Exception ex) { errors.Add(item.Path + ": " + ex.Message); }
+                }
+                if (idx < items.Count)
+                {
+                    GameFileCache?.ReportStatus("Adding files to the project: " + idx + "/" + items.Count + "...");
+                    WorldForm?.SetProgress(total + idx, total * 2 + 1);
+                    BeginInvoke(step);
+                    return;
+                }
+
+                try
+                {
+                    finalize?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    errors.Add("Internal error: " + ex.Message);
+                }
+                finally
+                {
+                    openFilesBusy = false;
+                    Enabled = true;
+                    WorldForm?.SetProgress(0, 0);
+                }
+
+                if (onCompleted != null)
+                {
+                    onCompleted(errors);
+                }
+                else if (errors.Count > 0)
+                {
+                    MessageBox.Show("Problems while loading file(s):\n" + string.Join("\n", errors.Take(20)) + ((errors.Count > 20) ? "\n..." : ""));
+                }
+            };
+
+            if (total == 0)
+            {
+                step();
+                return;
+            }
+
+            timer = new System.Windows.Forms.Timer { Interval = 250 };
+            timer.Tick += (s, e) =>
+            {
+                var n = Volatile.Read(ref parsed);
+                GameFileCache?.ReportStatus("Loading project files: " + n + "/" + total + "...");
+                WorldForm?.SetProgress(n, total * 2 + 1); //parsing is the first half of the bar, adding to the project the second
+            };
+            WorldForm?.SetProgress(0, total * 2 + 1);
+            timer.Start();
+
+            //Parsing is the slow part (about 15 ms for a typical model), so it runs on several worker threads at once, a little below
+            //normal priority so the UI stays smooth. The loaders keep no shared state, and results are identical to a single thread.
+            int workers = Math.Max(1, Math.Min(total, Environment.ProcessorCount - 1));
+            int next = -1;
+            int active = workers;
+            for (int w = 0; w < workers; w++)
+            {
+                var th = new Thread(() =>
+                {
+                    try
+                    {
+                        while (true)
+                        {
+                            int i = Interlocked.Increment(ref next);
+                            if (i >= items.Count) break;
+                            var item = items[i];
+                            try { item.Run?.Invoke(); }
+                            catch (Exception ex) { item.Error = ex; }
+                            Interlocked.Increment(ref parsed);
+                        }
+                    }
+                    finally
+                    {
+                        if (Interlocked.Decrement(ref active) == 0)
+                        {
+                            Action done = () =>
+                            {
+                                timer.Stop();
+                                timer.Dispose();
+                                step();
+                            };
+                            try { BeginInvoke(done); }
+                            catch { openFilesBusy = false; } //form is gone
+                        }
+                    }
+                });
+                th.IsBackground = true;
+                th.Priority = ThreadPriority.BelowNormal;
+                th.Name = "Project loader " + w;
+                th.Start();
+            }
+        }
+
+        private void UpdateYndGraphicsAfterOpen()
+        {
+            if (WorldForm == null) return;
+            var updatedFiles = new HashSet<YndFile>();
+            var dependencyCache = new Dictionary<YndFile, List<YndFile>>();
+            foreach (var file in CurrentProjectFile.YndFiles)
+            {
+                if (!dependencyCache.TryGetValue(file, out var dependencies))
+                {
+                    dependencies = WorldForm.Space.GetYndFilesThatDependOnYndFile(file).ToList();
+                    dependencyCache[file] = dependencies;
+                }
+                foreach (var affected in dependencies)
+                {
+                    if (!CurrentProjectFile.ContainsYnd(affected) && updatedFiles.Add(affected))
+                    {
+                        WorldForm.UpdatePathYndGraphics(affected, true);
+                    }
+                }
+                WorldForm.UpdatePathYndGraphics(file, true);
+            }
+        }
+
+        private void CommitMiscProjectFile(string file, string fn, string ext)
+        {
+            switch (ext)
+            {
+                case ".ymt":
+                    var ymtdata = ProjectRpf.ReadAllBytes(file);
+                    var ymt = new YmtFile();
+                    ymt.Load(ymtdata);
+                    ymt.RpfFileEntry.Name = Path.GetFileName(file);
+                    ymt.FilePath = file;
+                    ymt.Name = ymt.RpfFileEntry.Name;
+                    if (ymt.ContentType == YmtFileContentType.ScenarioPointRegion)
+                    {
+                        CurrentProjectFile.AddScenarioFile(ymt);
+                    }
+                    break;
+                case ".dat":
+                    if (fn.StartsWith("trains"))
+                    {
+                        var track = CurrentProjectFile.AddTrainsFile(file);
+                        if (track != null) LoadTrainTrackFromFile(track, file);
+                    }
+                    break;
+                case ".rel":
+                    if (fn.EndsWith(".dat151.rel"))
+                    {
+                        var dat151 = CurrentProjectFile.AddAudioRelFile(file);
+                        if (dat151 != null) LoadAudioRelFromFile(dat151, file);
+                    }
+                    break;
             }
         }
 
@@ -1967,7 +2600,7 @@ namespace CodeWalker.Project
                 filepath = ymapname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -1993,7 +2626,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetYmapHasChanged(false);
@@ -3329,7 +3962,7 @@ namespace CodeWalker.Project
                 filepath = ytypname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -3360,7 +3993,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetYtypHasChanged(false);
@@ -3462,7 +4095,7 @@ namespace CodeWalker.Project
             {
                 archetype = CurrentYtypFile.AddArchetype();
                 YdrFile ydr = new YdrFile();
-                RpfFile.LoadResourceFile(ydr, File.ReadAllBytes(file), 165);
+                RpfFile.LoadResourceFile(ydr, ProjectRpf.ReadAllBytes(file), 165);
                 var name = Path.GetFileNameWithoutExtension(file);
                 var hash = JenkHash.GenHash(name);
                 archetype._BaseArchetypeDef.name = hash;
@@ -4025,7 +4658,7 @@ namespace CodeWalker.Project
                 filepath = ybnname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -4055,7 +4688,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetYbnHasChanged(false);
@@ -4653,7 +5286,7 @@ namespace CodeWalker.Project
                 filepath = yndname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -4683,7 +5316,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetYndHasChanged(false);
@@ -4939,7 +5572,7 @@ namespace CodeWalker.Project
                 filepath = ynvname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -4969,7 +5602,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetYnvHasChanged(false);
@@ -5120,7 +5753,7 @@ namespace CodeWalker.Project
                 filepath = trackname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -5150,7 +5783,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetTrainTrackHasChanged(false);
@@ -5368,7 +6001,7 @@ namespace CodeWalker.Project
                 filepath = ymtname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -5400,7 +6033,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetScenarioHasChanged(false);
@@ -6338,7 +6971,7 @@ namespace CodeWalker.Project
                 filepath = relname;
             }
             string origfile = filepath;
-            if (!File.Exists(filepath))
+            if (!ProjectRpf.Exists(filepath))
             {
                 saveas = true;
             }
@@ -6368,7 +7001,7 @@ namespace CodeWalker.Project
 
             if (data != null)
             {
-                File.WriteAllBytes(filepath, data);
+                if (!WriteProjectFile(filepath, data)) return;
             }
 
             SetAudioFileHasChanged(false);
@@ -8748,7 +9381,7 @@ namespace CodeWalker.Project
 
         private void LoadYmapFromFile(YmapFile ymap, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             ymap.Load(data);
 
@@ -8756,7 +9389,7 @@ namespace CodeWalker.Project
         }
         private void LoadYtypFromFile(YtypFile ytyp, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             ytyp.Load(data);
 
@@ -8764,7 +9397,7 @@ namespace CodeWalker.Project
         }
         private void LoadYbnFromFile(YbnFile ybn, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             ybn.Load(data);
 
@@ -8778,7 +9411,7 @@ namespace CodeWalker.Project
         }
         private void LoadYndFromFile(YndFile ynd, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
             ynd.Load(data);
             WorldForm.Space.PatchYndFile(ynd);
 
@@ -8810,7 +9443,7 @@ namespace CodeWalker.Project
 
         private void LoadYnvFromFile(YnvFile ynv, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             ynv.Load(data);
 
@@ -8821,7 +9454,7 @@ namespace CodeWalker.Project
         }
         private void LoadTrainTrackFromFile(TrainTrack track, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             string fname = new FileInfo(filename).Name;
 
@@ -8838,13 +9471,13 @@ namespace CodeWalker.Project
         }
         private void LoadScenarioFromFile(YmtFile ymt, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             ymt.Load(data);
         }
         private void LoadAudioRelFromFile(RelFile rel, string filename)
         {
-            byte[] data = File.ReadAllBytes(filename);
+            byte[] data = ProjectRpf.ReadAllBytes(filename);
 
             rel.Load(data, rel?.RpfFileEntry);
         }
@@ -8852,53 +9485,25 @@ namespace CodeWalker.Project
         {
             AddFilenameToJenkIndex(filename);
 
-            byte[] data = File.ReadAllBytes(filename);
-
-            ydr.Load(data);
-
-            if (GameFileCache != null)
-            {
-                GameFileCache.AddProjectFile(ydr);
-            }
+            AddLazyAsset(ydr, filename); //parsed when it is needed, not now
         }
         private void LoadYddFromFile(YddFile ydd, string filename)
         {
             AddFilenameToJenkIndex(filename);
 
-            byte[] data = File.ReadAllBytes(filename);
-
-            ydd.Load(data);
-
-            if (GameFileCache != null)
-            {
-                GameFileCache.AddProjectFile(ydd);
-            }
+            AddLazyAsset(ydd, filename); //parsed when it is needed, not now
         }
         private void LoadYftFromFile(YftFile yft, string filename)
         {
             AddFilenameToJenkIndex(filename);
 
-            byte[] data = File.ReadAllBytes(filename);
-
-            yft.Load(data);
-
-            if (GameFileCache != null)
-            {
-                GameFileCache.AddProjectFile(yft);
-            }
+            AddLazyAsset(yft, filename); //parsed when it is needed, not now
         }
         private void LoadYtdFromFile(YtdFile ytd, string filename)
         {
             AddFilenameToJenkIndex(filename);
 
-            byte[] data = File.ReadAllBytes(filename);
-
-            ytd.Load(data);
-
-            if (GameFileCache != null)
-            {
-                GameFileCache.AddProjectFile(ytd);
-            }
+            AddLazyAsset(ytd, filename); //parsed when it is needed, not now
         }
 
 
@@ -8925,13 +9530,18 @@ namespace CodeWalker.Project
 
         private void UpdateFormTitleText()
         {
+            var gtxdinfo = "";
+            if ((GameFileCache != null) && (GameFileCache.ProjectTxdRelationshipCount > 0))
+            {
+                gtxdinfo = " [gtxd.meta: " + GameFileCache.ProjectTxdRelationshipCount + " relationships]";
+            }
             if (CurrentProjectFile == null)
             {
-                Text = "Project - CodeWalker by dexyfex";
+                Text = "Project - CodeWalker by dexyfex" + gtxdinfo;
             }
             else
             {
-                Text = CurrentProjectFile.Name + " - CodeWalker by dexyfex";
+                Text = CurrentProjectFile.Name + " - CodeWalker by dexyfex" + gtxdinfo;
             }
         }
 
@@ -8939,6 +9549,8 @@ namespace CodeWalker.Project
         {
             bool enable = (CurrentProjectFile != null);
             FileCloseProjectMenu.Enabled = enable;
+            FileReloadFromDiskMenu.Enabled = enable;
+            ToolbarReloadButton.Enabled = enable;
             FileSaveProjectMenu.Enabled = enable;
             FileSaveProjectAsMenu.Enabled = enable;
         }
@@ -9508,6 +10120,14 @@ namespace CodeWalker.Project
         private void FileOpenFolderMenu_Click(object sender, EventArgs e)
         {
             OpenFolder();
+        }
+        private void FileReloadFromDiskMenu_Click(object sender, EventArgs e)
+        {
+            ReloadFromDisk();
+        }
+        private void ToolbarReloadButton_Click(object sender, EventArgs e)
+        {
+            ReloadFromDisk();
         }
         private void FileCloseProjectMenu_Click(object sender, EventArgs e)
         {

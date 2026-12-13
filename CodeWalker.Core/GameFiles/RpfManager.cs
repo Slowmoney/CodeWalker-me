@@ -67,8 +67,11 @@ namespace CodeWalker.GameFiles
             ModRpfDict = new Dictionary<string, RpfFile>();
             ModEntryDict = new Dictionary<string, RpfEntry>();
 
+            LoadProgress.Begin("scan");
+            int scanIndex = -1;
             foreach (string rpfpath in allfiles)
             {
+                LoadProgress.Report(++scanIndex, allfiles.Length); //archives scanned so far, of all of them
                 try
                 {
                     RpfFile rf = new RpfFile(rpfpath, rpfpath.Replace(replpath, ""));
@@ -104,6 +107,7 @@ namespace CodeWalker.GameFiles
 
             if (buildIndex)
             {
+                LoadProgress.Begin("jenkindex");
                 updateStatus("Building jenkindex...");
                 BuildBaseJenkIndex();
             }
@@ -366,8 +370,10 @@ namespace CodeWalker.GameFiles
         {
             JenkIndex.Clear();
             StringBuilder sb = new StringBuilder();
+            int jenkDone = 0;
             foreach (RpfFile file in AllRpfs)
             {
+                LoadProgress.Report(jenkDone++, AllRpfs.Count);
                 try
                 {
                     JenkIndex.Ensure(file.Name);

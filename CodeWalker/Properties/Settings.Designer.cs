@@ -986,5 +986,53 @@ namespace CodeWalker.Properties {
                 this["GTAGen9"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool McpEnabled {
+            get {
+                return ((bool)(this["McpEnabled"]));
+            }
+            set {
+                this["McpEnabled"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("8765")]
+        public int McpPort {
+            get {
+                return ((int)(this["McpPort"]));
+            }
+            set {
+                this["McpPort"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool SkipWorldLoad {
+            get {
+                return ((bool)(this["SkipWorldLoad"]));
+            }
+            set {
+                this["SkipWorldLoad"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool HideGtaMap {
+            get {
+                return ((bool)(this["HideGtaMap"]));
+            }
+            set {
+                this["HideGtaMap"] = value;
+            }
+        }
     }
 }

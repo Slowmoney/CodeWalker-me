@@ -10,6 +10,7 @@ namespace CodeWalker.GameFiles
     {
         public volatile bool Loaded = false;
         public volatile bool LoadQueued = false;
+        public Func<byte[]> ProjectReader; //set on project files that are streamed in on demand: returns the raw (RSC7) file data
         public RpfFileEntry RpfFileEntry { get; set; }
         public string Name { get; set; }
         public string FilePath { get; set; } //used by the project form.

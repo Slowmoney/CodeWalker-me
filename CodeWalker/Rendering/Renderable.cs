@@ -65,6 +65,7 @@ namespace CodeWalker.Rendering
     {
         public YtdFile[] SDtxds;
         public YtdFile[] HDtxds;
+        public int TxdParentsVersion = 0; //GameFileCache.TxdParentsVersion at the time SDtxds/HDtxds were cached
         public bool AllTexturesLoaded = false;
 
         public RenderableModel[] HDModels;

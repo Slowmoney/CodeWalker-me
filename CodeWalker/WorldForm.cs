@@ -216,6 +216,9 @@ namespace CodeWalker
         public WorldForm()
         {
             InitializeComponent();
+            InitProgressBar();
+            LoadProgress.Enabled = true; //start-up progress: scanning archives, caches, world
+            LoadProgress.Changed = (done, total) => { if (!IsDisposed) SetProgress(done, total, done + "/" + total); };
 
             Renderer = new Renderer(this, gameFileCache);
             camera = Renderer.camera;
@@ -230,6 +233,8 @@ namespace CodeWalker
             initedOk = Renderer.Init();
 
             GTAFolder.UpdateEnhancedFormTitle(this);
+
+            McpSetup();
         }
 
 
@@ -691,7 +696,10 @@ namespace CodeWalker
 
             if (renderworld)
             {
-                space.GetVisibleYmaps(camera, hour, weathertype, renderworldVisibleYmapDict);
+                if (!Settings.Default.HideGtaMap) //"don't render the GTA map": only project / cutscene ymaps get drawn
+                {
+                    space.GetVisibleYmaps(camera, hour, weathertype, renderworldVisibleYmapDict);
+                }
 
                 spaceEnts = space.TemporaryEntities;
             }
@@ -832,7 +840,7 @@ namespace CodeWalker
 
         private List<T> RenderWorldBaseWaterQuads<T>(IEnumerable<T> quads, MapSelectionMode requiredMode) where T : BaseWaterQuad
         {
-            List<T> renderwaterquadlist = water.GetVisibleQuads<T>(camera, quads);
+            List<T> renderwaterquadlist = Settings.Default.HideGtaMap ? new List<T>() : water.GetVisibleQuads<T>(camera, quads); //the GTA water is part of the GTA map
 
             ProjectForm?.GetVisibleWaterQuads<T>(camera, renderwaterquadlist);
 
@@ -2130,6 +2138,8 @@ namespace CodeWalker
             MapBox b = new MapBox();
             Vector3 pos = Vector3.Zero;
             float size = 0.5f;
+            Vector3? boxmin = null;
+            Vector3? boxmax = null;
             if (ext is MCExtensionDefLightEffect)
             {
                 var le = ext as MCExtensionDefLightEffect;
@@ -2183,6 +2193,10 @@ namespace CodeWalker
             {
                 var ld = ext as MCExtensionDefLadder;
                 pos = ld.Data.offsetPosition;
+                var lb = ld.Data.bottom;
+                var lt = ld.Data.top;
+                boxmin = Vector3.Min(lb, lt) - new Vector3(0.3f);
+                boxmax = Vector3.Max(lb, lt) + new Vector3(0.3f);
             }
             else if (ext is MCExtensionDefBuoyancy)
             {
@@ -2211,8 +2225,8 @@ namespace CodeWalker
             }
 
 
-            b.BBMin = pos - size;
-            b.BBMax = pos + size;
+            b.BBMin = boxmin ?? (pos - size);
+            b.BBMax = boxmax ?? (pos + size);
             b.CamRelPos = camrel;
 
             return b;
@@ -4180,6 +4194,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(0, 12);
                 UpdateStatus("Loading timecycles...");
                 timecycle.Init(gameFileCache, UpdateStatus);
                 timecycle.SetTime(Renderer.timeofday);
@@ -4192,6 +4207,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(1, 12);
                 UpdateStatus("Loading materials...");
                 BoundsMaterialTypes.Init(gameFileCache);
 #if !DEBUG
@@ -4203,6 +4219,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(2, 12);
                 UpdateStatus("Loading weather...");
                 weather.Init(gameFileCache, UpdateStatus, timecycle);
                 UpdateWeatherTypesComboBox(weather);
@@ -4215,6 +4232,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(3, 12);
                 UpdateStatus("Loading clouds...");
                 clouds.Init(gameFileCache, UpdateStatus, weather);
                 UpdateCloudTypesComboBox(clouds);
@@ -4227,6 +4245,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(4, 12);
                 UpdateStatus("Loading water...");
                 water.Init(gameFileCache, UpdateStatus);
 #if !DEBUG
@@ -4238,6 +4257,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(5, 12);
                 UpdateStatus("Loading trains...");
                 trains.Init(gameFileCache, UpdateStatus);
 #if !DEBUG
@@ -4249,6 +4269,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(6, 12);
                 UpdateStatus("Loading scenarios...");
                 scenarios.Init(gameFileCache, UpdateStatus, timecycle);
 #if !DEBUG
@@ -4260,6 +4281,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(7, 12);
                 UpdateStatus("Loading popzones...");
                 popzones.Init(gameFileCache, UpdateStatus);
 #if !DEBUG
@@ -4271,6 +4293,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(8, 12);
                 UpdateStatus("Loading heightmaps...");
                 heightmaps.Init(gameFileCache, UpdateStatus);
 #if !DEBUG
@@ -4282,6 +4305,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(9, 12);
                 UpdateStatus("Loading watermaps...");
                 watermaps.Init(gameFileCache, UpdateStatus);
 #if !DEBUG
@@ -4293,6 +4317,7 @@ namespace CodeWalker
             try
             {
 #endif
+                LoadProgress.Report(10, 12);
                 UpdateStatus("Loading audio zones...");
                 audiozones.Init(gameFileCache, UpdateStatus);
 #if !DEBUG
@@ -4304,8 +4329,17 @@ namespace CodeWalker
             try
             {
 #endif
-                UpdateStatus("Loading world...");
-                space.Init(gameFileCache, UpdateStatus);
+                if (Settings.Default.SkipWorldLoad)
+                {
+                    //the user asked not to load the map data, collisions, paths and nav meshes (Settings > Advanced)
+                    space.InitEmpty(gameFileCache, UpdateStatus);
+                }
+                else
+                {
+                    LoadProgress.Report(11, 12);
+                    UpdateStatus("Loading world...");
+                    space.Init(gameFileCache, UpdateStatus);
+                }
 #if !DEBUG
             }
             catch (Exception ex)
@@ -4314,6 +4348,9 @@ namespace CodeWalker
             }
 #endif
             UpdateStatus("World loaded");
+            LoadProgress.Done();
+            LoadProgress.Changed = null;
+            SetProgress(0, 0);
 
         }
 
@@ -4482,6 +4519,89 @@ namespace CodeWalker
                 {
                     StatusLabel.Text = text;
                 }
+            }
+            catch { }
+        }
+        private ProgressBar progressBar; //a real Windows progress bar (green), hosted in the status strip
+        private ToolStripControlHost progressHost;
+        private bool explicitProgress; //a project load is driving the bar
+        private int streamPeak; //most items that were waiting at once during the current streaming burst
+        /// <summary>
+        /// While models / textures are streaming in for the view, shows how much of the current batch is done:
+        /// the bar spans the biggest queue seen since it was last empty, and the label says how many are still waiting.
+        /// </summary>
+        /// <summary>Fill level of every cache, so it is clear which one is the bottleneck.</summary>
+        private string GetCacheStatsText()
+        {
+            try
+            {
+                var gfc = gameFileCache;
+                string files = "Files " + TextUtil.GetBytesReadable(gfc.MemoryUsage) + "/" + TextUtil.GetBytesReadable(gfc.MaxMemory) + (gfc.CacheStarved ? " FULL!" : "") + " q" + gfc.QueueLength;
+                if (gfc.ProjectItemCount > 0 || gfc.ProjectMemoryUsage > 0)
+                {
+                    files += ", Project " + TextUtil.GetBytesReadable(gfc.ProjectMemoryUsage) + "/" + TextUtil.GetBytesReadable(gfc.ProjectMaxMemory) + " (" + gfc.ProjectItemCount + ")" + (gfc.ProjectCacheStarved ? " FULL!" : "");
+                }
+                return files + ", " + Renderer.RenderableCache.GetCacheStats() + " q" + Renderer.RenderableCache.TotalQueueLength;
+            }
+            catch { return ""; }
+        }
+        private void UpdateStreamProgress()
+        {
+            if (progressBar == null || explicitProgress) return;
+            int pending = 0;
+            try
+            {
+                pending = (Renderer?.RenderableCache?.TotalQueueLength ?? 0) + (gameFileCache?.QueueLength ?? 0);
+            }
+            catch { }
+            if (pending <= 0)
+            {
+                streamPeak = 0;
+                if (progressHost.Visible) { progressHost.Visible = false; progressLabel.Visible = false; }
+                return;
+            }
+            if (pending > streamPeak) streamPeak = pending;
+            progressBar.Maximum = Math.Max(1, streamPeak);
+            progressBar.Value = Math.Min(progressBar.Maximum, Math.Max(0, streamPeak - pending));
+            progressLabel.Text = "Loading: " + pending + " left";
+            progressHost.Visible = true;
+            progressLabel.Visible = true;
+        }
+        private ToolStripStatusLabel progressLabel;
+        private void InitProgressBar()
+        {
+            progressBar = new ProgressBar { Name = "StatusProgressBar", Width = 220, Height = 16, Style = ProgressBarStyle.Continuous, Minimum = 0, Maximum = 100 };
+            progressHost = new ToolStripControlHost(progressBar) { Name = "StatusProgressHost", AutoSize = false, Width = 220, Height = 18, Margin = new Padding(4, 2, 4, 2), Visible = false };
+            progressLabel = new ToolStripStatusLabel { Name = "StatusProgressLabel", AutoSize = true, Visible = false };
+            StatusStrip.Items.Insert(1, progressLabel);
+            StatusStrip.Items.Insert(2, progressHost);
+        }
+        /// <summary>Shows a progress bar in the status bar (max &lt;= 0 hides it). Safe to call from any thread.</summary>
+        public void SetProgress(int value, int max, string text = null)
+        {
+            try
+            {
+                if (InvokeRequired)
+                {
+                    BeginInvoke(new Action(() => { SetProgress(value, max, text); }));
+                    return;
+                }
+                if (progressBar == null) return;
+                explicitProgress = (max > 0);
+                streamPeak = 0;
+                if (max <= 0)
+                {
+                    progressHost.Visible = false;
+                    progressLabel.Visible = false;
+                    return;
+                }
+                if (value < 0) value = 0;
+                if (value > max) value = max;
+                progressBar.Maximum = max;
+                progressBar.Value = value;
+                progressLabel.Text = text ?? ((int)(100L * value / max) + "%");
+                progressHost.Visible = true;
+                progressLabel.Visible = true;
             }
             catch { }
         }
@@ -6118,7 +6238,8 @@ namespace CodeWalker
         private void StatsUpdateTimer_Tick(object sender, EventArgs e)
         {
 
-            StatsLabel.Text = Renderer.GetStatusText();
+            StatsLabel.Text = Renderer.GetStatusText() + " | " + GetCacheStatsText();
+            UpdateStreamProgress();
 
             if (Renderer.timerunning)
             {
@@ -7237,6 +7358,11 @@ namespace CodeWalker
         {
             rendercollisionmeshes = CollisionMeshesCheckBox.Checked;
             Renderer.rendercollisionmeshes = rendercollisionmeshes;
+        }
+
+        private void LaddersCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            Renderer.renderladders = LaddersCheckBox.Checked;
         }
 
         private void CollisionMeshRangeTrackBar_Scroll(object sender, EventArgs e)

@@ -1,4 +1,4 @@
-﻿using CodeWalker.GameFiles;
+using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.World;
 using SharpDX;
@@ -112,6 +112,11 @@ namespace CodeWalker.Rendering
         public bool renderdistlodlights = true; //render distant lod lights (coronas)
         public bool rendercars = false;
         public bool renderfragwindows = false; //render selection geometry for window glass data in fragments 
+        public bool renderladders = false; //render CExtensionDefLadder archetype extensions
+        public float renderladdersmaxdist = 250.0f;
+        public List<VertexTypePC> LadderLineVerts = new List<VertexTypePC>();
+        public int laddersdrawn = 0; //ladders drawn in the current frame
+        public int ladderarchetypes = 0; //rendered archetypes that have extensions, in the current frame
 
         public bool rendercollisionmeshes = Settings.Default.ShowCollisionMeshes;
         public bool rendercollisionmeshlayerdrawable = true;
@@ -290,6 +295,9 @@ namespace CodeWalker.Rendering
 
             SelectionLineVerts.Clear();
             SelectionTriVerts.Clear();
+            LadderLineVerts.Clear();
+            laddersdrawn = 0;
+            ladderarchetypes = 0;
             WhiteBoxes.Clear();
             WhiteSpheres.Clear();
             SelectionBoxes.Clear();
@@ -392,11 +400,20 @@ namespace CodeWalker.Rendering
             long vr = renderableCache.TotalGraphicsMemoryUse + (shaders != null ? shaders.TotalGraphicsMemoryUse : 0);
             string vram = TextUtil.GetBytesReadable(vr);
             //StatsLabel.Text = string.Format("Drawn: {0} geom, Loaded: {1}/{5} dr, {2}/{6} tx, Vram: {3}, Fps: {4}", rgc, crc, ctc, vram, fps, tcrc, tctc);
-            return string.Format("Drawn: {0} geom, Loaded: {1} dr, {2} tx, Vram: {3}, Fps: {4}", rgc, crc, ctc, vram, fps);
+            string res = string.Format("Drawn: {0} geom, Loaded: {1} dr, {2} tx, Vram: {3}, Fps: {4}", rgc, crc, ctc, vram, fps);
+            if (renderladders)
+            {
+                res += string.Format(", Ladders: {0} (archetypes with extensions: {1})", laddersdrawn, ladderarchetypes);
+            }
+            return res;
         }
 
 
 
+        public void Invalidate(DrawableBase drawable)
+        {
+            renderableCache.Invalidate(drawable);
+        }
         public void Invalidate(Bounds bounds)
         {
             renderableCache.Invalidate(bounds);
@@ -1288,9 +1305,15 @@ namespace CodeWalker.Rendering
             }
 
 
+            var pshader = shaders.Paths;
+            if (LadderLineVerts.Count > 0)
+            {
+                shaders.SetDepthStencilMode(context, DepthStencilMode.DisableAll);
+                pshader.RenderLines(context, LadderLineVerts, camera, shaders.GlobalLights);
+            }
+
             shaders.SetDepthStencilMode(context, clip ? DepthStencilMode.Enabled : DepthStencilMode.DisableAll);
 
-            var pshader = shaders.Paths;
             if (SelectionTriVerts.Count > 0)
             {
                 pshader.RenderTriangles(context, SelectionTriVerts, camera, shaders.GlobalLights);
@@ -2953,7 +2976,23 @@ namespace CodeWalker.Rendering
                 {
                     for (int i = 0; i < darr.Length; i++)
                     {
-                        RenderDrawable(darr[i], arch, ent, txdhash, null, null, animClip);
+                        var part = darr[i];
+                        if (part == null) continue;
+
+                        //Respect the per-drawable draw flags here too. Previously every part was
+                        //drawn unconditionally, so all body mods appeared at once and there was no
+                        //way to show a chosen one. VehicleForm now uses these flags to switch
+                        //individual mod parts on and off, like the mod shop does.
+                        bool drawFlag = true;
+                        if (SelectionDrawableDrawFlags.TryGetValue(part, out drawFlag) == false)
+                        {
+                            drawFlag = true; //not mentioned: draw it (keeps existing behaviour)
+                        }
+
+                        if (drawFlag)
+                        {
+                            RenderDrawable(part, arch, ent, txdhash, null, null, animClip);
+                        }
                     }
                 }
             }
@@ -3073,6 +3112,89 @@ namespace CodeWalker.Rendering
             return true;
         }
 
+        private void RenderArchetypeLadders(Archetype arche, Vector3 camrel, Quaternion orientation, Vector3 scale)
+        {
+            var exts = arche.Extensions;
+            for (int i = 0; i < exts.Length; i++)
+            {
+                var ladder = exts[i] as MCExtensionDefLadder;
+                if (ladder == null) continue;
+                RenderLadder(ref ladder._Data, camrel, orientation, scale);
+            }
+        }
+
+        public void RenderLadder(ref CExtensionDefLadder ld, Vector3 camrel, Quaternion orientation, Vector3 scale)
+        {
+            //draws a ladder as: two rails + rungs (orange), a normal arrow (cyan; points to the side the player
+            //climbs from), and top/bottom markers (green/red, grey when the player can't get off there).
+            uint corange = (uint)new Color4(1.0f, 0.55f, 0.0f, 1.0f).ToRgba();
+            uint ccyan = (uint)new Color4(0.0f, 0.9f, 1.0f, 1.0f).ToRgba();
+            uint cgreen = (uint)new Color4(0.1f, 1.0f, 0.1f, 1.0f).ToRgba();
+            uint cred = (uint)new Color4(1.0f, 0.1f, 0.1f, 1.0f).ToRgba();
+            uint cgrey = (uint)new Color4(0.5f, 0.5f, 0.5f, 1.0f).ToRgba();
+
+            Vector3 bot = camrel + orientation.Multiply(ld.bottom * scale);
+            Vector3 top = camrel + orientation.Multiply(ld.top * scale);
+            if (((bot + top) * 0.5f).Length() > renderladdersmaxdist) return;
+            Vector3 nrm = orientation.Multiply(ld.normal);
+            if (nrm.LengthSquared() > 0.0001f) nrm.Normalize(); else nrm = Vector3.UnitY;
+
+            Vector3 up = top - bot;
+            float len = up.Length();
+            if (len < 0.001f) return;
+            up /= len;
+            laddersdrawn++;
+
+            Vector3 side = Vector3.Cross(nrm, up);
+            if (side.LengthSquared() < 0.0001f)
+            {
+                side = Vector3.Cross(Vector3.UnitZ, nrm);
+                if (side.LengthSquared() < 0.0001f) side = Vector3.UnitX;
+            }
+            side.Normalize();
+
+            float hw = 0.25f; //half width of the drawn ladder
+
+            AddLadderLine(bot - side * hw, top - side * hw, corange);
+            AddLadderLine(bot + side * hw, top + side * hw, corange);
+            AddLadderLine(bot, top, corange);
+
+            int nrungs = Math.Min((int)(len / 0.3f), 200);
+            float step = len / (nrungs + 1);
+            for (int i = 1; i <= nrungs; i++)
+            {
+                Vector3 c = bot + up * (step * i);
+                AddLadderLine(c - side * hw, c + side * hw, corange);
+            }
+
+            //normal arrow from the middle of the ladder
+            Vector3 mid = (bot + top) * 0.5f;
+            Vector3 tip = mid + nrm * 0.7f;
+            AddLadderLine(mid, tip, ccyan);
+            AddLadderLine(tip, tip - nrm * 0.15f + side * 0.1f, ccyan);
+            AddLadderLine(tip, tip - nrm * 0.15f - side * 0.1f, ccyan);
+
+            //top/bottom markers: cross + small arrow along the normal
+            uint ctop = (ld.canGetOffAtTop != 0) ? cgreen : cgrey;
+            uint cbot = (ld.canGetOffAtBottom != 0) ? cred : cgrey;
+            RenderLadderMarker(top, side, nrm, ctop);
+            RenderLadderMarker(bot, side, nrm, cbot);
+        }
+
+        private void AddLadderLine(Vector3 p1, Vector3 p2, uint col)
+        {
+            LadderLineVerts.Add(new VertexTypePC() { Position = p1, Colour = col });
+            LadderLineVerts.Add(new VertexTypePC() { Position = p2, Colour = col });
+        }
+
+        private void RenderLadderMarker(Vector3 p, Vector3 side, Vector3 nrm, uint col)
+        {
+            const float r = 0.2f;
+            AddLadderLine(p - side * r, p + side * r, col);
+            AddLadderLine(p - nrm * r, p + nrm * r, col);
+            AddLadderLine(p - Vector3.UnitZ * r, p + Vector3.UnitZ * r, col);
+        }
+
         public bool RenderArchetype(Archetype arche, YmapEntityDef entity, Renderable rndbl = null, bool cull = true, ClipMapEntry animClip = null)
         {
             //enqueue a single archetype for rendering.
@@ -3106,6 +3228,12 @@ namespace CodeWalker.Rendering
             }
 
             float dist = bscent.Length();
+
+            if (renderladders && (arche.Extensions != null))
+            {
+                ladderarchetypes++;
+                RenderArchetypeLadders(arche, camrel, orientation, scale);
+            }
 
             if (boundsmode == BoundsShaderMode.Sphere)
             {
@@ -3389,6 +3517,16 @@ namespace CodeWalker.Rendering
                             dgeom.UpdateRenderableParameters = false;
                         }
 
+                        //Vehicle mods: some body geometry is hidden to make room for a bolt-on
+                        //mod part (the stock bumper lives inside the merged body drawable, there
+                        //is no separate drawable to switch off).
+                        if ((VehicleHiddenGeometries.Count > 0) &&
+                            (VehicleHiddenGeometriesOwner != 0) &&
+                            (VehicleHiddenGeometries.Contains(dgeom)))
+                        {
+                            continue;
+                        }
+
                         if (isselected)
                         {
                             if (geom.disableRendering || SelectionGeometryDrawFlags.ContainsKey(dgeom))
@@ -3451,6 +3589,116 @@ namespace CodeWalker.Rendering
             }
         }
 
+        /// <summary>
+        /// Extra drawables to draw with the current vehicle, keyed by the vehicle name hash.
+        /// Used for mod parts that live in separate .yft files (base-game vehicles store them
+        /// that way), since those aren't part of the fragment and RenderFragment can't know them.
+        /// </summary>
+        public Dictionary<uint, List<DrawableBase>> VehicleExtraParts = new Dictionary<uint, List<DrawableBase>>();
+
+        /// <summary>
+        /// Geometries of the car's body to skip this frame, keyed by the vehicle name hash.
+        ///
+        /// A vehicle's body is ONE merged drawable: yosemite.yft holds 4 models whose 21/18/12/6
+        /// geometries (vehicle_paint3, vehicle_mesh, ...) already contain the stock bumpers, hood,
+        /// boot and so on. There is no separate "stock bumper" drawable to switch off, so showing
+        /// a bolt-on mod means suppressing the body geometry occupying the same region. This is
+        /// what the mod shop effectively does when it swaps a bumper.
+        ///
+        /// Cleared whenever the selection changes, and only consulted for the current vehicle.
+        /// </summary>
+        public HashSet<DrawableGeometry> VehicleHiddenGeometries = new HashSet<DrawableGeometry>();
+
+        /// <summary>Vehicle whose geometry list VehicleHiddenGeometries applies to.</summary>
+        public uint VehicleHiddenGeometriesOwner = 0;
+
+        /// <summary>
+        /// Attachment bone name for each external mod part, keyed by the part drawable.
+        ///
+        /// Rockstar shipped external mod parts in TWO different conventions, and only the carcols
+        /// bone distinguishes them:
+        ///
+        ///   bone = chassis  -> geometry already sits in vehicle-local space; draw as-is.
+        ///   bone = bumper_f -> geometry is around its own origin (bone-local) and MUST be
+        ///                      multiplied by that bone's matrix from the CAR's skeleton.
+        ///
+        /// Evidence: bansh2_bumf1's raw bounds are X -1.85..0.29, Y -0.31..0.39. Multiplied by
+        /// banshee2's bumper_f bone it becomes X -1.07..1.07, Y 1.56..2.26 - identical to
+        /// bansh2_bumf2's raw bounds, which Rockstar had already pre-baked. Parts absent from
+        /// this dictionary are drawn with just the vehicle's entity transform.
+        /// </summary>
+        public Dictionary<DrawableBase, string> VehiclePartBones = new Dictionary<DrawableBase, string>();
+
+        /// <summary>
+        /// Looks up a bone's matrix by name from a vehicle's skeleton.
+        /// Returns null when the skeleton or the bone isn't present.
+        ///
+        /// Bone tags are NOT jenk hashes: they use Bone.CalculateBoneHash, an uppercased ELF
+        /// hash folded into the ushort range ("bumper_f" -> 22841). Verified against banshee2,
+        /// yosemite, sultan, buffalo and sentinel.
+        /// </summary>
+        private Matrix? TryGetBoneTransform(DrawableBase vehicleDrawable, string boneName)
+        {
+            if (vehicleDrawable == null) return null;
+            if (string.IsNullOrEmpty(boneName)) return null;
+
+            var skel = vehicleDrawable.Skeleton;
+            var bones = skel?.Bones?.Items;
+            if (bones == null) return null;
+
+            var tag = Bone.CalculateBoneHash(boneName);
+
+            Bone bone = null;
+            if (skel.BonesMap != null)
+            {
+                skel.BonesMap.TryGetValue(tag, out bone);
+            }
+            if (bone == null)
+            {
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    var b = bones[i];
+                    if (b == null) continue;
+                    if (b.Tag != tag) continue;
+                    bone = b;
+                    break;
+                }
+            }
+            if (bone == null) return null;
+
+            //AnimTransform is the bone's world-space matrix (already accumulated through its
+            //parents), i.e. the vehicle-local frame of that bone.
+            return bone.AnimTransform;
+        }
+
+        /// <summary>
+        /// Bakes a bone matrix into a renderable's per-model transforms, converting the part from
+        /// bone-local space into the vehicle's local space.
+        ///
+        /// The vertex shader applies a model transform only when the RENDERABLE-level
+        /// HasTransforms flag is set (BasicShader uploads HasTransforms into VSEntityVars, and
+        /// BasicVS.hlsli does "mul(float4(ipos,1), Transform)" only when HasTransforms == 1).
+        /// An external mod part .yft has no OwnerFragmentPhys, so Renderable.Init leaves
+        /// HasTransforms false and the matrix would be silently ignored - hence setting it here.
+        /// </summary>
+        private void ApplyBoneTransform(Renderable rnd, Matrix bonematrix)
+        {
+            if (rnd?.AllModels == null) return;
+
+            for (int i = 0; i < rnd.AllModels.Length; i++)
+            {
+                var model = rnd.AllModels[i];
+                if (model == null) continue;
+
+                //row-vector convention: the shader computes v * Transform, so the bone matrix is
+                //post-multiplied onto whatever the model already had.
+                model.Transform = Matrix.Multiply(model.Transform, bonematrix);
+                model.UseTransform = true;
+            }
+
+            rnd.HasTransforms = true;
+        }
+
         public void RenderVehicle(Vehicle vehicle, ClipMapEntry animClip = null)
         {
 
@@ -3462,9 +3710,52 @@ namespace CodeWalker.Rendering
 
                 RenderFragment(null, vehicle.RenderEntity, f, txdhash, animClip);
 
+                //Draw any selected mod parts that aren't part of the fragment.
+                //
+                //Whether a part needs a bone transform depends on its carcols bone, because
+                //Rockstar shipped both conventions (see VehiclePartBones above):
+                //  - bone = chassis (0): already in vehicle space, e.g. bansh2_spoiler1.
+                //  - bone = bumper_f:    bone-local, e.g. bansh2_bumf1, needs the bone matrix.
+                List<DrawableBase> extras;
+                if (VehicleExtraParts.TryGetValue((uint)vehicle.NameHash, out extras) && (extras != null))
+                {
+                    //the car's own skeleton supplies the attachment bones.
+                    var cardrawable = f.Drawable;
+
+                    for (int i = 0; i < extras.Count; i++)
+                    {
+                        var d = extras[i];
+                        if (d == null) continue;
+
+                        bool drawThis = true;
+                        if (SelectionDrawableDrawFlags.TryGetValue(d, out drawThis) == false)
+                        {
+                            drawThis = true;
+                        }
+                        if (!drawThis) continue;
+
+                        RenderDrawable(d, null, vehicle.RenderEntity, txdhash, null, null, null);
+
+                        string boneName;
+                        if (VehiclePartBones.TryGetValue(d, out boneName) && !string.IsNullOrEmpty(boneName))
+                        {
+                            var bonematrix = TryGetBoneTransform(cardrawable, boneName);
+                            if (bonematrix != null)
+                            {
+                                var rnd = renderableCache.GetRenderable(d);
+                                if (rnd != null)
+                                {
+                                    ApplyBoneTransform(rnd, bonematrix.Value);
+                                }
+                            }
+                        }
+                    }
+                }
+
             }
 
         }
+
 
         public void RenderWeapon(Weapon weapon, ClipMapEntry animClip = null)
         {
@@ -3706,8 +3997,25 @@ namespace CodeWalker.Rendering
             }
 
 
+            //NOTE: GetYtd() is asynchronous - the first call returns a YtdFile that hasn't been
+            //loaded yet. Caching the txd list at that moment would permanently freeze an EMPTY
+            //texture hierarchy for this drawable, so the list is only cached once every texdict
+            //it holds has actually finished loading. This mattered for vehicle mod parts: their
+            //.yft has no embedded texture dict and relies on the vehicle's own ytd, so an empty
+            //cached list left them untextured (flat white) forever.
             var extraTexDict = (drawable.Owner as YptFile)?.PtfxList?.TextureDictionary;
             if (extraTexDict == null) extraTexDict = txdExtra;
+
+            bool txdsAllLoaded = true;
+
+            //project gtxd.meta relationships changed since this hierarchy was cached - rebuild it
+            int txdParentsVersion = gameFileCache.TxdParentsVersion;
+            if (rndbl.TxdParentsVersion != txdParentsVersion)
+            {
+                rndbl.SDtxds = null;
+                rndbl.HDtxds = null;
+                rndbl.TxdParentsVersion = txdParentsVersion;
+            }
 
             bool cacheSD = (rndbl.SDtxds == null);
             bool cacheHD = (renderhdtextures && (rndbl.HDtxds == null));
@@ -3778,6 +4086,27 @@ namespace CodeWalker.Rendering
                 }
                 if (cacheSD) rndbl.SDtxds = tryGetRenderableSDtxds.ToArray();
                 if (cacheHD) rndbl.HDtxds = tryGetRenderableHDtxds.ToArray();
+
+                //if any texdict in the hierarchy is still loading, don't treat the list as final.
+                foreach (var t in tryGetRenderableSDtxds)
+                {
+                    if ((t != null) && !t.Loaded) { txdsAllLoaded = false; break; }
+                }
+                if (txdsAllLoaded)
+                {
+                    foreach (var t in tryGetRenderableHDtxds)
+                    {
+                        if ((t != null) && !t.Loaded) { txdsAllLoaded = false; break; }
+                    }
+                }
+
+                //Drop the cached list while something is still loading, so the next frame rebuilds
+                //it instead of keeping an incomplete hierarchy.
+                if (!txdsAllLoaded)
+                {
+                    rndbl.SDtxds = null;
+                    rndbl.HDtxds = null;
+                }
             }
 
 

@@ -20,7 +20,7 @@ namespace CodeWalker.World
         {
             Dict.Clear();
 
-            var rpfman = gameFileCache.RpfMan;
+            var rpfman = gameFileCache.ContentRpfMan;
 
             LoadXml(rpfman.GetFileXml("common.rpf\\data\\timecycle\\timecycle_mods_1.xml"));
             LoadXml(rpfman.GetFileXml("common.rpf\\data\\timecycle\\timecycle_mods_2.xml"));
@@ -32,7 +32,7 @@ namespace CodeWalker.World
             LoadXml(rpfman.GetFileXml("update\\update.rpf\\common\\data\\timecycle\\timecycle_mods_3.xml"));
             LoadXml(rpfman.GetFileXml("update\\update.rpf\\common\\data\\timecycle\\timecycle_mods_4.xml"));
 
-            if (gameFileCache.EnableDlc)
+            if (gameFileCache.EnableDlc && (gameFileCache.DlcActiveRpfs != null)) //(not available in lite mode)
             {
                 foreach (var dlcrpf in gameFileCache.DlcActiveRpfs)
                 {

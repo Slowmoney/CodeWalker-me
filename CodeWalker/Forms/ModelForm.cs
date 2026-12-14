@@ -122,6 +122,8 @@ namespace CodeWalker.Forms
         ClipMapEntry AnimClip = null;
 
         MetaHash ModelHash;
+        MetaHash ModelTxd; //the texture dictionary to look in: the archetype's (when the saved index knows it) or just the model's name
+        bool textureIndexRequested = false;
         Archetype ModelArchetype = null;
         bool EnableRootMotion = false;
 
@@ -143,6 +145,8 @@ namespace CodeWalker.Forms
             gameFileCache = (lazyCache ? ExpForm?.PeekFileCache() : ExpForm?.GetFileCache()) ?? cache;
 
             Renderer = new Renderer(this, gameFileCache);
+            //the list of the game's clip dictionaries needs the full file cache: it is only loaded once someone goes to pick one
+            ClipDictComboBox.Enter += (s, e) => EnsureGameCache("game clip dictionaries");
             camera = Renderer.camera;
             timecycle = Renderer.timecycle;
             weather = Renderer.weather;
@@ -354,8 +358,13 @@ namespace CodeWalker.Forms
             while (formopen && !IsDisposed) //main asset loop
             {
 
-                if ((gameFileCache != null) && (gameFileCache.IsInited))
+                //the time of day, sky and weather only need a few files, which the lite texture lookup can read by itself
+                if ((gameFileCache != null) && (gameFileCache.IsInited || gameFileCache.LiteDataReady))
                 {
+                    if (BoundsMaterialTypes.Materials == null) //collision material names and colours (two small text files)
+                    {
+                        try { BoundsMaterialTypes.Init(gameFileCache); } catch (Exception) { }
+                    }
                     if (!timecycle.Inited)
                     {
                         //UpdateStatus("Loading timecycles...");
@@ -363,7 +372,7 @@ namespace CodeWalker.Forms
                         timecycle.SetTime(Renderer.timeofday);
                         //UpdateStatus("Timecycles loaded.");
                     }
-                    if (!animsInited)
+                    if (!animsInited && gameFileCache.IsInited)
                     {
                         InitAnimation();
                         animsInited = true;
@@ -692,7 +701,7 @@ namespace CodeWalker.Forms
                 {
                     if (ModelArchetype == null) ModelArchetype = TryGetArchetype(ModelHash);
 
-                    Renderer.RenderDrawable(Ydr.Drawable, ModelArchetype, null, ModelHash, GetExternalTexDict(), null, AnimClip);
+                    Renderer.RenderDrawable(Ydr.Drawable, ModelArchetype, null, ModelTxd, GetExternalTexDict(), null, AnimClip);
                 }
             }
             else if (Ydd != null)
@@ -737,7 +746,7 @@ namespace CodeWalker.Forms
 
                         if (ModelArchetype == null) ModelArchetype = TryGetArchetype(ModelHash);
 
-                        Renderer.RenderFragment(ModelArchetype, null, f, ModelHash, AnimClip);
+                        Renderer.RenderFragment(ModelArchetype, null, f, ModelTxd, AnimClip);
                     }
                 }
             }
@@ -793,12 +802,35 @@ namespace CodeWalker.Forms
             }
             return false;
         }
-        private void EnsureGameCacheIfNeeded(params DrawableBase[] drawables)
+        /// <summary>
+        /// Lets the viewer find the game's textures without loading the whole file cache: the texture dictionaries next to
+        /// the model are registered, and the saved texture index (if any) does the rest. When there is no index yet, the
+        /// full cache is loaded once in the background to build it.
+        /// </summary>
+        private void PrepareLiteTextures(RpfFileEntry entry, params DrawableBase[] drawables)
         {
-            if ((gameFileCache != null) && gameFileCache.IsInited) return;
+            if ((gameFileCache == null) || gameFileCache.IsInited) return;
+            bool needs = false;
             foreach (var d in drawables)
             {
-                if (NeedsGameTextures(d)) { EnsureGameCache("it uses textures from the game"); return; }
+                if (NeedsGameTextures(d)) { needs = true; break; }
+            }
+            if (!needs) return;
+
+            gameFileCache.InitLite(null, null);
+            gameFileCache.LiteAddSiblings(entry);
+
+            if ((ModelArchetype == null) && (ModelHash != 0))
+            {
+                uint txd = gameFileCache.TryGetLiteArchetypeTxd(ModelHash);
+                if (txd != 0) ModelTxd = txd;
+            }
+
+            if (!gameFileCache.LiteHasIndex && !textureIndexRequested && (exploreForm != null))
+            {
+                textureIndexRequested = true;
+                UpdateStatus("Building the texture index (one time only)...");
+                exploreForm.GetFileCache(); //starts the full load, which saves the index when it's done
             }
         }
 
@@ -810,6 +842,7 @@ namespace CodeWalker.Forms
             Ydr = ydr;
             rpfFileEntry = Ydr.RpfFileEntry;
             ModelHash = Ydr.RpfFileEntry?.ShortNameHash ?? 0;
+            ModelTxd = ModelHash;
             if (ModelHash != 0)
             {
                 ModelArchetype = TryGetArchetype(ModelHash);
@@ -839,7 +872,7 @@ namespace CodeWalker.Forms
 
             UpdateModelsUI(ydr.Drawable);
 
-            EnsureGameCacheIfNeeded(ydr.Drawable);
+            PrepareLiteTextures(ydr.RpfFileEntry, ydr.Drawable);
         }
         public void LoadModels(YddFile ydd)
         {
@@ -880,7 +913,7 @@ namespace CodeWalker.Forms
 
             DetailsPropertyGrid.SelectedObject = ydd;
 
-            if (ydd.Drawables != null) EnsureGameCacheIfNeeded(ydd.Drawables);
+            if (ydd.Drawables != null) PrepareLiteTextures(ydd.RpfFileEntry, ydd.Drawables);
         }
         public void LoadModel(YftFile yft)
         {
@@ -895,6 +928,7 @@ namespace CodeWalker.Forms
             {
                 ModelHash = JenkHash.GenHash(namelower.Substring(0, namelower.Length - 3));
             }
+            ModelTxd = ModelHash;
             if (ModelHash != 0)
             {
                 ModelArchetype = TryGetArchetype(ModelHash);
@@ -926,7 +960,7 @@ namespace CodeWalker.Forms
 
             UpdateModelsUI(yft.Fragment?.Drawable, yft.Fragment);
 
-            EnsureGameCacheIfNeeded(yft.Fragment?.Drawable);
+            PrepareLiteTextures(yft.RpfFileEntry, yft.Fragment?.Drawable, yft.Fragment?.DrawableCloth);
         }
         public void LoadModel(YbnFile ybn)
         {
@@ -2188,9 +2222,7 @@ namespace CodeWalker.Forms
             }
             if (!gameFileCache.IsInited)
             {
-                EnsureGameCache("saving textures");
-                MessageBox.Show("The game files are loading now, which takes a moment. Try again once the status bar says it's ready.");
-                return;
+                gameFileCache.InitLite(null, null); //the textures are found without the full cache
             }
 
             if (FolderBrowserDialog.ShowDialogNew() != DialogResult.OK) return;
@@ -2268,7 +2300,8 @@ namespace CodeWalker.Forms
                     arch = currentArchetype;
                 }
 
-                var txdHash = (arch != null) ? arch.TextureDict.Hash : archhash;
+                uint liteTxd = (arch == null) ? gameFileCache.TryGetLiteArchetypeTxd(archhash) : 0u;
+                uint txdHash = (arch != null) ? (uint)arch.TextureDict.Hash : ((liteTxd != 0) ? liteTxd : (uint)archhash);
                 if ((txdHash == 0) && (archhash == 0))
                 { }
 

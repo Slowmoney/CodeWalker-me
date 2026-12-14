@@ -31,7 +31,7 @@ namespace CodeWalker.World
 
         public void Init(GameFileCache gameFileCache, Action<string> updateStatus)
         {
-            var rpfman = gameFileCache.RpfMan;
+            var rpfman = gameFileCache.ContentRpfMan;
 
             string filename = "common.rpf\\data\\levels\\gta5\\time.xml";
 

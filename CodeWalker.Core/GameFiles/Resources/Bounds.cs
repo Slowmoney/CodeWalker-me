@@ -5317,7 +5317,7 @@ namespace CodeWalker.GameFiles
 
         public static void Init(GameFileCache gameFileCache)
         {
-            var rpfman = gameFileCache.RpfMan;
+            var rpfman = gameFileCache.ContentRpfMan;
 
             var dic = new Dictionary<string,Color>();
             string filename2 = "common.rpf\\data\\effects\\materialfx.dat";

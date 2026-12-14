@@ -11,7 +11,7 @@ using System.Xml;
 
 namespace CodeWalker.GameFiles
 {
-    public class GameFileCache
+    public partial class GameFileCache
     {
         public RpfManager RpfMan;
         private Action<string> UpdateStatus;
@@ -372,6 +372,7 @@ namespace CodeWalker.GameFiles
             InitAudio();
 
             IsInited = true;
+            SaveTxdIndexAsync();
         }
 
         private void InitGlobal()
@@ -1070,7 +1071,7 @@ namespace CodeWalker.GameFiles
         {
             YdrDict = new Dictionary<uint, RpfFileEntry>();
             YddDict = new Dictionary<uint, RpfFileEntry>();
-            YtdDict = new Dictionary<uint, RpfFileEntry>();
+            var ytdDict = new Dictionary<uint, RpfFileEntry>(); //published below, once complete (the model viewer can read it while it's being built)
             YftDict = new Dictionary<uint, RpfFileEntry>();
             YcdDict = new Dictionary<uint, RpfFileEntry>();
             YedDict = new Dictionary<uint, RpfFileEntry>();
@@ -1092,7 +1093,7 @@ namespace CodeWalker.GameFiles
                         }
                         else if (entry.NameLower.EndsWith(".ytd"))
                         {
-                            YtdDict[entry.ShortNameHash] = fentry;
+                            ytdDict[entry.ShortNameHash] = fentry;
                         }
                         else if (entry.NameLower.EndsWith(".yft"))
                         {
@@ -1109,6 +1110,7 @@ namespace CodeWalker.GameFiles
                     }
                 }
             }
+            YtdDict = ytdDict;
 
         }
 
@@ -1165,7 +1167,7 @@ namespace CodeWalker.GameFiles
         private void InitManifestDicts()
         {
             AllManifests = new List<YmfFile>();
-            hdtexturelookup = new Dictionary<MetaHash, MetaHash>();
+            var hdlookup = new Dictionary<MetaHash, MetaHash>(); //published below, once complete
             IEnumerable<RpfFile> rpfs = PreloadedMode ? AllRpfs : (IEnumerable<RpfFile>)ActiveMapRpfFiles.Values;
             foreach (RpfFile file in rpfs)
             {
@@ -1205,7 +1207,7 @@ namespace CodeWalker.GameFiles
                                         var b = ymffile.HDTxdAssetBindings[i];
                                         var targetasset = JenkHash.GenHash(b.targetAsset.ToString().ToLowerInvariant());
                                         var hdtxd = JenkHash.GenHash(b.HDTxd.ToString().ToLowerInvariant());
-                                        hdtexturelookup[targetasset] = hdtxd;
+                                        hdlookup[targetasset] = hdtxd;
                                     }
                                 }
 
@@ -1221,6 +1223,7 @@ namespace CodeWalker.GameFiles
                 }
 
             }
+            hdtexturelookup = hdlookup;
         }
 
         private void InitGtxds()
@@ -2446,7 +2449,7 @@ namespace CodeWalker.GameFiles
         }
         public YtdFile GetYtd(uint hash)
         {
-            if (!IsInited) return null;
+            if (!IsInited && !LiteReady) return null;
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ytd);
@@ -2716,8 +2719,14 @@ namespace CodeWalker.GameFiles
         public RpfFileEntry GetYtdEntry(uint hash)
         {
             RpfFileEntry entry;
-            YtdDict.TryGetValue(hash, out entry);
-            return entry;
+            var dict = YtdDict; //only assigned once it is complete
+            if (dict != null)
+            {
+                dict.TryGetValue(hash, out entry);
+                return entry;
+            }
+            if (LiteReady) return LiteFindYtdEntry(hash);
+            return null;
         }
         public RpfFileEntry GetYmapEntry(uint hash)
         {
@@ -2767,7 +2776,12 @@ namespace CodeWalker.GameFiles
             RpfFileEntry entry = file.RpfFileEntry;
             if (entry != null)
             {
-                return RpfMan.LoadFile(file, entry);
+                if (RpfMan != null) return RpfMan.LoadFile(file, entry);
+                //lite mode has no RpfManager: read straight from the archive
+                var data = entry.File?.ExtractFile(entry);
+                if (data == null) return false;
+                file.Load(data, entry);
+                return true;
             }
             return false;
         }
@@ -2941,7 +2955,13 @@ namespace CodeWalker.GameFiles
             {
                 return phash; //project gtxd.meta takes priority over vanilla
             }
-            textureParents?.TryGetValue(hash, out phash);
+            var tp = textureParents;
+            if (tp != null)
+            {
+                tp.TryGetValue(hash, out phash);
+                return phash;
+            }
+            if (LiteReady) return LiteGetParent(hash);
             return phash;
         }
 
@@ -3027,10 +3047,13 @@ namespace CodeWalker.GameFiles
         public uint TryGetHDTextureHash(uint txdhash)
         {
             MetaHash hdhash = 0;
-            if (hdtexturelookup?.TryGetValue(txdhash, out hdhash) ?? false)
+            var hdl = hdtexturelookup; //only assigned once it is complete
+            if (hdl != null)
             {
-                return hdhash;
+                if (hdl.TryGetValue(txdhash, out hdhash)) return hdhash;
+                return txdhash;
             }
+            if (LiteReady) return LiteGetHd(txdhash);
             return txdhash;
         }
 

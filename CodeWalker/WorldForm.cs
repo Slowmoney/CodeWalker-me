@@ -216,6 +216,8 @@ namespace CodeWalker
         public WorldForm()
         {
             InitializeComponent();
+            InitViewOptionsMenu();
+            UiWatchdog.Start(); //logs the UI thread's call stack to %LOCALAPPDATA%\CodeWalker\ui-stalls.log when the window hangs
             InitProgressBar();
             LoadProgress.Enabled = true; //start-up progress: scanning archives, caches, world
             LoadProgress.Changed = (done, total) => { if (!IsDisposed) SetProgress(done, total, done + "/" + total); };
@@ -406,6 +408,8 @@ namespace CodeWalker
         {
             float elapsed = (float)frametimer.Elapsed.TotalSeconds;
             frametimer.Restart();
+
+            UiWatchdog.FrameBeat();
 
             if (pauserendering) return;
 
@@ -7363,6 +7367,11 @@ namespace CodeWalker
         private void LaddersCheckBox_CheckedChanged(object sender, EventArgs e)
         {
             Renderer.renderladders = LaddersCheckBox.Checked;
+        }
+
+        private void DoorsCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            Renderer.renderdoors = DoorsCheckBox.Checked;
         }
 
         private void CollisionMeshRangeTrackBar_Scroll(object sender, EventArgs e)

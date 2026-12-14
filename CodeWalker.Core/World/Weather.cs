@@ -33,7 +33,7 @@ namespace CodeWalker.World
         public void Init(GameFileCache gameFileCache, Action<string> updateStatus, Timecycle timecycle)
         {
             Timecycle = timecycle;
-            var rpfman = gameFileCache.RpfMan;
+            var rpfman = gameFileCache.ContentRpfMan;
 
             //TODO: RpfMan should be able to get the right version? or maybe let gameFileCache do it!
             string filename = "common.rpf\\data\\levels\\gta5\\weather.xml";
@@ -335,11 +335,11 @@ namespace CodeWalker.World
                 {
                     fname = fname.Replace("common:", "update/update.rpf/common");
                 }
-                XmlDocument tcxml = gameFileCache.RpfMan.GetFileXml(fname);
+                XmlDocument tcxml = gameFileCache.ContentRpfMan.GetFileXml(fname);
                 if (useupd && !tcxml.HasChildNodes)
                 {
                     fname = TimeCycleFilename.ToLowerInvariant();
-                    tcxml = gameFileCache.RpfMan.GetFileXml(fname);
+                    tcxml = gameFileCache.ContentRpfMan.GetFileXml(fname);
                 }
 
                 foreach (XmlNode cycle in tcxml.DocumentElement.ChildNodes)

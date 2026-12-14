@@ -212,7 +212,7 @@ namespace CodeWalker
 
                 while (!IsDisposed) //run the file cache content thread until the form exits.
                 {
-                    if (FileCache.IsInited)
+                    if (FileCache.IsInited || FileCache.LiteReady) //lite mode needs its texture dictionaries loaded too
                     {
                         FileCache.BeginFrame();
 
@@ -2024,8 +2024,9 @@ namespace CodeWalker
             var fe = Path.GetExtension(nl);
             //Drawables and particles open straight away: the game archives are only scanned if the model turns out to need
             //something from them (textures it doesn't carry itself). Bounds and nav meshes still want the full cache up front.
-            bool lazyCache = (fe == ".ydr") || (fe == ".ydd") || (fe == ".yft") || (fe == ".ypt");
+            bool lazyCache = (fe == ".ydr") || (fe == ".ydd") || (fe == ".yft") || (fe == ".ypt") || (fe == ".ybn") || (fe == ".ynv");
             if (!lazyCache && !FileCacheReady(() => ViewModel(name, path, data, e))) return;
+            if (lazyCache) FileCache.InitLite(UpdateStatus, UpdateErrorLog); //texture lookup without the full cache (cheap)
             ModelForm f = new ModelForm(this, null, lazyCache);
             f.Show();
             switch (fe)

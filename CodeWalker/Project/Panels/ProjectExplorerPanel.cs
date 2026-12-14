@@ -26,6 +26,7 @@ namespace CodeWalker.Project.Panels
         private readonly Dictionary<TreeNode, Action> lazyFill = new Dictionary<TreeNode, Action>();
         private const string LazyPlaceholderName = "\u0001lazy";
         private const int LazyCategoryThreshold = 300; //file lists longer than this stay collapsed until opened
+        private readonly HashSet<TreeNode> deferredCategories = new HashSet<TreeNode>(); //the long file lists that have not been opened yet
 
         private void LazyChildren(TreeNode node, Action fill)
         {
@@ -56,12 +57,162 @@ namespace CodeWalker.Project.Panels
             if (count > LazyCategoryThreshold)
             {
                 LazyChildren(node, fill);
+                deferredCategories.Add(node);
             }
             else
             {
                 fill();
                 node.Expand();
             }
+        }
+
+        //Lists of thousands of files (all the ymaps of the game map) are split into pages: creating a tree node costs a fraction of a
+        //millisecond, so 10 000 of them in one go froze the window for many seconds. Only the page that holds the wanted file is built.
+        private const int FileGroupSize = 200;
+        private sealed class BigFileList
+        {
+            public System.Collections.IList Files;
+            public Action<TreeNode, int, int> Fill;
+        }
+        private readonly Dictionary<TreeNode, BigFileList> bigLists = new Dictionary<TreeNode, BigFileList>();
+
+        private void FillFileCategory(TreeNode cat, System.Collections.IList files, Action<TreeNode, int, int> fill, Func<int, string> nameAt)
+        {
+            if (files.Count <= LazyCategoryThreshold)
+            {
+                fill(cat, 0, files.Count);
+                cat.Expand();
+                return;
+            }
+            bigLists[cat] = new BigFileList { Files = files, Fill = fill };
+            LazyChildren(cat, () =>
+            {
+                for (int start = 0; start < files.Count; start += FileGroupSize)
+                {
+                    int s0 = start;
+                    int e0 = Math.Min(files.Count, start + FileGroupSize);
+                    var gn = cat.Nodes.Add(nameAt(s0) + " ... " + nameAt(e0 - 1) + "  [" + (s0 + 1) + "-" + e0 + "]");
+                    gn.Name = "FileGroup";
+                    LazyChildren(gn, () => fill(gn, s0, e0));
+                }
+            });
+        }
+
+        //finds the tree node of a file in a file category. build=false: only if its page has already been built (nothing is created)
+        private TreeNode FindFileNode(TreeNode cat, object file, bool build)
+        {
+            if (cat == null || file == null) return null;
+            BigFileList big;
+            if (bigLists.TryGetValue(cat, out big))
+            {
+                int idx = big.Files.IndexOf(file);
+                if (idx < 0) return null;
+                if (build) EnsureFilled(cat);
+                else if (lazyFill.ContainsKey(cat)) return null;
+                int gi = idx / FileGroupSize;
+                if (gi >= cat.Nodes.Count) return null;
+                var gn = cat.Nodes[gi];
+                if (build) EnsureFilled(gn);
+                else if (lazyFill.ContainsKey(gn)) return null;
+                for (int i = 0; i < gn.Nodes.Count; i++)
+                {
+                    if (gn.Nodes[i].Tag == file) return gn.Nodes[i];
+                }
+                return null;
+            }
+            for (int i = 0; i < cat.Nodes.Count; i++)
+            {
+                if (cat.Nodes[i].Tag == file) return cat.Nodes[i];
+            }
+            return null;
+        }
+
+        //Long child lists (thousands of entities or LOD lights of one ymap) are built a little at a time from a timer, in slices of a few
+        //milliseconds, so the window keeps responding while the rest appears. The first nodes are there at once. When something has to be
+        //selected before its node exists, the list is built up to that node immediately.
+        private sealed class Progressive
+        {
+            public TreeNode Node;
+            public string BaseText;
+            public int Count;
+            public int Next;
+            public Action<TreeNode, int> Add;
+        }
+        private readonly Dictionary<TreeNode, Progressive> progressive = new Dictionary<TreeNode, Progressive>();
+        private System.Windows.Forms.Timer progressiveTimer;
+        private const int ProgressiveFirstBatch = 150;
+        private const double ProgressiveSliceMs = 10.0; //UI time per timer tick
+        private const int ProgressiveTickMs = 25;
+
+        private void StartProgressive(TreeNode node, int count, Action<TreeNode, int> add)
+        {
+            if (count <= ProgressiveFirstBatch * 2)
+            {
+                for (int i = 0; i < count; i++) add(node, i);
+                return;
+            }
+            var p = new Progressive { Node = node, BaseText = node.Text, Count = count, Next = 0, Add = add };
+            progressive[node] = p;
+            AdvanceProgressive(p, ProgressiveFirstBatch, -1);
+            if (progressiveTimer == null)
+            {
+                progressiveTimer = new System.Windows.Forms.Timer();
+                progressiveTimer.Interval = ProgressiveTickMs;
+                progressiveTimer.Tick += (s, e) => ProgressiveTick();
+            }
+            progressiveTimer.Start();
+        }
+        //adds nodes until index 'upTo' (exclusive) or until sliceMs is used up (sliceMs < 0: no limit); returns true when the list is complete
+        private bool AdvanceProgressive(Progressive p, int upTo, double sliceMs)
+        {
+            upTo = Math.Min(upTo, p.Count);
+            if (p.Next < upTo)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                ProjectTreeView.BeginUpdate();
+                try
+                {
+                    while (p.Next < upTo)
+                    {
+                        p.Add(p.Node, p.Next);
+                        p.Next++;
+                        if ((sliceMs >= 0) && ((p.Next & 7) == 0) && (sw.Elapsed.TotalMilliseconds >= sliceMs)) break;
+                    }
+                }
+                finally
+                {
+                    ProjectTreeView.EndUpdate();
+                }
+            }
+            if (p.Next >= p.Count)
+            {
+                progressive.Remove(p.Node);
+                p.Node.Text = p.BaseText;
+                return true;
+            }
+            p.Node.Text = p.BaseText + "  - loading " + p.Next + "/" + p.Count;
+            return false;
+        }
+        private void ProgressiveTick()
+        {
+            if (progressive.Count == 0) { progressiveTimer.Stop(); return; }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var p in new List<Progressive>(progressive.Values))
+            {
+                if (p.Node.TreeView == null) { progressive.Remove(p.Node); continue; } //the node was removed from the tree
+                double left = ProgressiveSliceMs - sw.Elapsed.TotalMilliseconds;
+                if (left <= 0) break;
+                AdvanceProgressive(p, p.Count, left);
+            }
+            if (progressive.Count == 0) progressiveTimer.Stop();
+        }
+        //makes sure the nodes of a list exist up to index 'upTo' (exclusive)
+        private void FinishProgressive(TreeNode node, int upTo)
+        {
+            Progressive p;
+            if (node == null || !progressive.TryGetValue(node, out p)) return;
+            if (node.TreeView == null) { progressive.Remove(node); return; }
+            AdvanceProgressive(p, upTo, -1);
         }
 
         public ProjectExplorerPanel(ProjectForm projectForm)
@@ -87,6 +238,9 @@ namespace CodeWalker.Project.Panels
         private void LoadProjectTreeCore(ProjectFile projectFile)
         {
             lazyFill.Clear();
+            progressive.Clear();
+            bigLists.Clear();
+            deferredCategories.Clear();
             ProjectTreeView.Nodes.Clear();
 
             CurrentProjectFile = projectFile;
@@ -103,17 +257,18 @@ namespace CodeWalker.Project.Panels
                 var ymapsnode = projnode.Nodes.Add("Ymap Files");
                 ymapsnode.Name = "Ymap";
 
-                Action fill = () =>
+                Action<TreeNode, int, int> fill = (fparent, fstart, fend) =>
                 {
-                    foreach (var ymapfile in CurrentProjectFile.YmapFiles)
+                    for (int fi = fstart; fi < fend; fi++)
                     {
+                        var ymapfile = CurrentProjectFile.YmapFiles[fi];
                         var ycstr = ymapfile.HasChanged ? "*" : "";
                         string name = ymapfile.Name;
                         if (ymapfile.RpfFileEntry != null)
                         {
                             name = ymapfile.RpfFileEntry.Name;
                         }
-                        var ymapnode = ymapsnode.Nodes.Add(ycstr + name);
+                        var ymapnode = fparent.Nodes.Add(ycstr + name);
                         ymapnode.Tag = ymapfile;
 
                         LazyChildren(ymapnode, () => LoadYmapTreeNodes(ymapfile, ymapnode));
@@ -122,7 +277,7 @@ namespace CodeWalker.Project.Panels
                         JenkIndex.Ensure(Path.GetFileNameWithoutExtension(name));
                     }
                 };
-                FillOrDefer(ymapsnode, CurrentProjectFile.YmapFiles.Count, fill);
+                FillFileCategory(ymapsnode, CurrentProjectFile.YmapFiles, fill, i => CurrentProjectFile.YmapFiles[i].RpfFileEntry?.Name ?? CurrentProjectFile.YmapFiles[i].Name);
             }
 
             if (CurrentProjectFile.YtypFiles.Count > 0)
@@ -130,17 +285,18 @@ namespace CodeWalker.Project.Panels
                 var ytypsnode = projnode.Nodes.Add("Ytyp Files");
                 ytypsnode.Name = "Ytyp";
 
-                Action fill = () =>
+                Action<TreeNode, int, int> fill = (fparent, fstart, fend) =>
                 {
-                    foreach (var ytypfile in CurrentProjectFile.YtypFiles)
+                    for (int fi = fstart; fi < fend; fi++)
                     {
+                        var ytypfile = CurrentProjectFile.YtypFiles[fi];
                         var ycstr = ytypfile.HasChanged ? "*" : "";
                         string name = ytypfile.Name;
                         if (ytypfile.RpfFileEntry != null)
                         {
                             name = ytypfile.RpfFileEntry.Name;
                         }
-                        var ytypnode = ytypsnode.Nodes.Add(ycstr + name);
+                        var ytypnode = fparent.Nodes.Add(ycstr + name);
                         ytypnode.Tag = ytypfile;
 
                         LazyChildren(ytypnode, () => LoadYtypTreeNodes(ytypfile, ytypnode));
@@ -149,7 +305,7 @@ namespace CodeWalker.Project.Panels
                         JenkIndex.Ensure(Path.GetFileNameWithoutExtension(name));
                     }
                 };
-                FillOrDefer(ytypsnode, CurrentProjectFile.YtypFiles.Count, fill);
+                FillFileCategory(ytypsnode, CurrentProjectFile.YtypFiles, fill, i => CurrentProjectFile.YtypFiles[i].RpfFileEntry?.Name ?? CurrentProjectFile.YtypFiles[i].Name);
             }
 
             if (CurrentProjectFile.YbnFiles.Count > 0)
@@ -157,23 +313,24 @@ namespace CodeWalker.Project.Panels
                 var ybnsnode = projnode.Nodes.Add("Ybn Files");
                 ybnsnode.Name = "Ybn";
 
-                Action fill = () =>
+                Action<TreeNode, int, int> fill = (fparent, fstart, fend) =>
                 {
-                    foreach (var ybnfile in CurrentProjectFile.YbnFiles)
+                    for (int fi = fstart; fi < fend; fi++)
                     {
+                        var ybnfile = CurrentProjectFile.YbnFiles[fi];
                         var ycstr = ybnfile.HasChanged ? "*" : "";
                         string name = ybnfile.Name;
                         if (ybnfile.RpfFileEntry != null)
                         {
                             name = ybnfile.RpfFileEntry.Name;
                         }
-                        var yndnode = ybnsnode.Nodes.Add(ycstr + name);
+                        var yndnode = fparent.Nodes.Add(ycstr + name);
                         yndnode.Tag = ybnfile;
 
                         LazyChildren(yndnode, () => LoadYbnTreeNodes(ybnfile, yndnode));
                     }
                 };
-                FillOrDefer(ybnsnode, CurrentProjectFile.YbnFiles.Count, fill);
+                FillFileCategory(ybnsnode, CurrentProjectFile.YbnFiles, fill, i => CurrentProjectFile.YbnFiles[i].RpfFileEntry?.Name ?? CurrentProjectFile.YbnFiles[i].Name);
             }
 
             if (CurrentProjectFile.YndFiles.Count > 0)
@@ -181,23 +338,24 @@ namespace CodeWalker.Project.Panels
                 var yndsnode = projnode.Nodes.Add("Ynd Files");
                 yndsnode.Name = "Ynd";
 
-                Action fill = () =>
+                Action<TreeNode, int, int> fill = (fparent, fstart, fend) =>
                 {
-                    foreach (var yndfile in CurrentProjectFile.YndFiles)
+                    for (int fi = fstart; fi < fend; fi++)
                     {
+                        var yndfile = CurrentProjectFile.YndFiles[fi];
                         var ycstr = yndfile.HasChanged ? "*" : "";
                         string name = yndfile.Name;
                         if (yndfile.RpfFileEntry != null)
                         {
                             name = yndfile.RpfFileEntry.Name;
                         }
-                        var yndnode = yndsnode.Nodes.Add(ycstr + name);
+                        var yndnode = fparent.Nodes.Add(ycstr + name);
                         yndnode.Tag = yndfile;
 
                         LazyChildren(yndnode, () => LoadYndTreeNodes(yndfile, yndnode));
                     }
                 };
-                FillOrDefer(yndsnode, CurrentProjectFile.YndFiles.Count, fill);
+                FillFileCategory(yndsnode, CurrentProjectFile.YndFiles, fill, i => CurrentProjectFile.YndFiles[i].RpfFileEntry?.Name ?? CurrentProjectFile.YndFiles[i].Name);
             }
 
             if (CurrentProjectFile.YnvFiles.Count > 0)
@@ -205,23 +363,24 @@ namespace CodeWalker.Project.Panels
                 var ynvsnode = projnode.Nodes.Add("Ynv Files");
                 ynvsnode.Name = "Ynv";
 
-                Action fill = () =>
+                Action<TreeNode, int, int> fill = (fparent, fstart, fend) =>
                 {
-                    foreach (var ynvfile in CurrentProjectFile.YnvFiles)
+                    for (int fi = fstart; fi < fend; fi++)
                     {
+                        var ynvfile = CurrentProjectFile.YnvFiles[fi];
                         var ycstr = ynvfile.HasChanged ? "*" : "";
                         string name = ynvfile.Name;
                         if (ynvfile.RpfFileEntry != null)
                         {
                             name = ynvfile.RpfFileEntry.Name;
                         }
-                        var ynvnode = ynvsnode.Nodes.Add(ycstr + name);
+                        var ynvnode = fparent.Nodes.Add(ycstr + name);
                         ynvnode.Tag = ynvfile;
 
                         LazyChildren(ynvnode, () => LoadYnvTreeNodes(ynvfile, ynvnode));
                     }
                 };
-                FillOrDefer(ynvsnode, CurrentProjectFile.YnvFiles.Count, fill);
+                FillFileCategory(ynvsnode, CurrentProjectFile.YnvFiles, fill, i => CurrentProjectFile.YnvFiles[i].RpfFileEntry?.Name ?? CurrentProjectFile.YnvFiles[i].Name);
             }
 
             if (CurrentProjectFile.TrainsFiles.Count > 0)
@@ -411,18 +570,18 @@ namespace CodeWalker.Project.Panels
                 entsnode.Name = "Entities";
                 entsnode.Tag = ymap;
                 var ents = ymap.AllEntities;
-                for (int i = 0; i < ents.Length; i++)
+                StartProgressive(entsnode, ents.Length, (parent, i) =>
                 {
                     var ent = ents[i];
                     var edef = ent.CEntityDef;
                     TreeNode enode;
                     if (ProjectForm.displayentityindexes)
-                        enode = entsnode.Nodes.Add($"[{i}] {edef.archetypeName}");
+                        enode = parent.Nodes.Add($"[{i}] {edef.archetypeName}");
                     else
-                        enode = entsnode.Nodes.Add(edef.archetypeName.ToString());
+                        enode = parent.Nodes.Add(edef.archetypeName.ToString());
 
                     enode.Tag = ent;
-                }
+                });
             }
             if ((ymap.CarGenerators != null) && (ymap.CarGenerators.Length > 0))
             {
@@ -443,12 +602,12 @@ namespace CodeWalker.Project.Panels
                 lodlightsnode.Name = "LodLights";
                 lodlightsnode.Tag = ymap;
                 var lodlights = ymap.LODLights.LodLights;
-                for (int i = 0; i < lodlights.Length; i++)
+                StartProgressive(lodlightsnode, lodlights.Length, (parent, i) =>
                 {
                     var lodlight = lodlights[i];
-                    var llnode = lodlightsnode.Nodes.Add(lodlight.ToString());
+                    var llnode = parent.Nodes.Add(lodlight.ToString());
                     llnode.Tag = lodlight;
-                }
+                });
             }
             if ((ymap.BoxOccluders != null) && (ymap.BoxOccluders.Length > 0))
             {
@@ -968,19 +1127,15 @@ namespace CodeWalker.Project.Panels
                 var ymnode = GetChildTreeNode(pnode, "Ymap");
                 if (ymnode == null) return;
                 string changestr = changed ? "*" : "";
-                for (int i = 0; i < ymnode.Nodes.Count; i++)
+                var ynode = FindFileNode(ymnode, ymap, false);
+                if (ynode != null)
                 {
-                    var ynode = ymnode.Nodes[i];
-                    if (ynode.Tag == ymap)
-                    {
                         string name = ymap.Name;
                         if (ymap.RpfFileEntry != null)
                         {
                             name = ymap.RpfFileEntry.Name;
                         }
                         ynode.Text = changestr + name;
-                        break;
-                    }
                 }
             }
         }
@@ -992,19 +1147,15 @@ namespace CodeWalker.Project.Panels
                 var ytnode = GetChildTreeNode(pnode, "Ytyp");
                 if (ytnode == null) return;
                 string changestr = changed ? "*" : "";
-                for (int i = 0; i < ytnode.Nodes.Count; i++)
+                var ynode = FindFileNode(ytnode, ytyp, false);
+                if (ynode != null)
                 {
-                    var ynode = ytnode.Nodes[i];
-                    if (ynode.Tag == ytyp)
-                    {
                         string name = ytyp.Name;
                         if (ytyp.RpfFileEntry != null)
                         {
                             name = ytyp.RpfFileEntry.Name;
                         }
                         ynode.Text = changestr + name;
-                        break;
-                    }
                 }
             }
         }
@@ -1016,19 +1167,15 @@ namespace CodeWalker.Project.Panels
                 var ynnode = GetChildTreeNode(pnode, "Ybn");
                 if (ynnode == null) return;
                 string changestr = changed ? "*" : "";
-                for (int i = 0; i < ynnode.Nodes.Count; i++)
+                var ynode = FindFileNode(ynnode, ybn, false);
+                if (ynode != null)
                 {
-                    var ynode = ynnode.Nodes[i];
-                    if (ynode.Tag == ybn)
-                    {
                         string name = ybn.Name;
                         if (ybn.RpfFileEntry != null)
                         {
                             name = ybn.RpfFileEntry.Name;
                         }
                         ynode.Text = changestr + name;
-                        break;
-                    }
                 }
             }
         }
@@ -1040,19 +1187,15 @@ namespace CodeWalker.Project.Panels
                 var ynnode = GetChildTreeNode(pnode, "Ynd");
                 if (ynnode == null) return;
                 string changestr = changed ? "*" : "";
-                for (int i = 0; i < ynnode.Nodes.Count; i++)
+                var ynode = FindFileNode(ynnode, ynd, false);
+                if (ynode != null)
                 {
-                    var ynode = ynnode.Nodes[i];
-                    if (ynode.Tag == ynd)
-                    {
                         string name = ynd.Name;
                         if (ynd.RpfFileEntry != null)
                         {
                             name = ynd.RpfFileEntry.Name;
                         }
                         ynode.Text = changestr + name;
-                        break;
-                    }
                 }
             }
         }
@@ -1064,19 +1207,15 @@ namespace CodeWalker.Project.Panels
                 var ynnode = GetChildTreeNode(pnode, "Ynv");
                 if (ynnode == null) return;
                 string changestr = changed ? "*" : "";
-                for (int i = 0; i < ynnode.Nodes.Count; i++)
+                var ynode = FindFileNode(ynnode, ynv, false);
+                if (ynode != null)
                 {
-                    var ynode = ynnode.Nodes[i];
-                    if (ynode.Tag == ynv)
-                    {
                         string name = ynv.Name;
                         if (ynv.RpfFileEntry != null)
                         {
                             name = ynv.RpfFileEntry.Name;
                         }
                         ynode.Text = changestr + name;
-                        break;
-                    }
                 }
             }
         }
@@ -1181,6 +1320,10 @@ namespace CodeWalker.Project.Panels
             EnsureFilled(node);
             var nodes = node.Nodes.Find(name, false);
             if ((nodes == null) || (nodes.Length != 1)) return null;
+            //A long file list (thousands of ymaps) that the user has not opened is not built just to find or select one item:
+            //adding that many tree nodes takes many seconds on the UI thread, and it was done on every first edit of a game entity.
+            //The item simply isn't shown in the tree until the list is opened; opening it builds it from the current data.
+            if (deferredCategories.Contains(nodes[0]) && lazyFill.ContainsKey(nodes[0])) return null;
             EnsureFilled(nodes[0]);
             return nodes[0];
         }
@@ -1190,12 +1333,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ymapsnode = GetChildTreeNode(projnode, "Ymap");
             if (ymapsnode == null) return null;
-            for (int i = 0; i < ymapsnode.Nodes.Count; i++)
-            {
-                var ymapnode = ymapsnode.Nodes[i];
-                if (ymapnode.Tag == ymap) { EnsureFilled(ymapnode); return ymapnode; }
-            }
-            return null;
+            var found = FindFileNode(ymapsnode, ymap, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindEntityTreeNode(YmapEntityDef ent)
         {
@@ -1204,6 +1344,9 @@ namespace CodeWalker.Project.Panels
             if (ymapnode == null) return null;
             var entsnode = GetChildTreeNode(ymapnode, "Entities");
             if (entsnode == null) return null;
+            int entidx = (ent.Ymap?.AllEntities != null) ? Array.IndexOf(ent.Ymap.AllEntities, ent) : -1;
+            FinishProgressive(entsnode, entidx >= 0 ? entidx + 1 : int.MaxValue);
+            if ((entidx >= 0) && (entidx < entsnode.Nodes.Count) && (entsnode.Nodes[entidx].Tag == ent)) return entsnode.Nodes[entidx];
             for (int i = 0; i < entsnode.Nodes.Count; i++)
             {
                 TreeNode entnode = entsnode.Nodes[i];
@@ -1232,6 +1375,9 @@ namespace CodeWalker.Project.Panels
             if (ymapnode == null) return null;
             var lodlightsnode = GetChildTreeNode(ymapnode, "LodLights");
             if (lodlightsnode == null) return null;
+            int llidx = (lodlight.Ymap?.LODLights?.LodLights != null) ? Array.IndexOf(lodlight.Ymap.LODLights.LodLights, lodlight) : -1;
+            FinishProgressive(lodlightsnode, llidx >= 0 ? llidx + 1 : int.MaxValue);
+            if ((llidx >= 0) && (llidx < lodlightsnode.Nodes.Count) && (lodlightsnode.Nodes[llidx].Tag == lodlight)) return lodlightsnode.Nodes[llidx];
             for (int i = 0; i < lodlightsnode.Nodes.Count; i++)
             {
                 TreeNode lodlightnode = lodlightsnode.Nodes[i];
@@ -1301,12 +1447,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ytypsnode = GetChildTreeNode(projnode, "Ytyp");
             if (ytypsnode == null) return null;
-            for (int i = 0; i < ytypsnode.Nodes.Count; i++)
-            {
-                var ytypnode = ytypsnode.Nodes[i];
-                if (ytypnode.Tag == ytyp) { EnsureFilled(ytypnode); return ytypnode; }
-            }
-            return null;
+            var found = FindFileNode(ytypsnode, ytyp, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindArchetypeTreeNode(Archetype archetype)
         {
@@ -1431,12 +1574,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ybnsnode = GetChildTreeNode(projnode, "Ybn");
             if (ybnsnode == null) return null;
-            for (int i = 0; i < ybnsnode.Nodes.Count; i++)
-            {
-                var ybnnode = ybnsnode.Nodes[i];
-                if (ybnnode.Tag == ybn) { EnsureFilled(ybnnode); return ybnnode; }
-            }
-            return null;
+            var found = FindFileNode(ybnsnode, ybn, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindCollisionBoundsTreeNode(Bounds b)
         {
@@ -1474,12 +1614,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var yndsnode = GetChildTreeNode(projnode, "Ynd");
             if (yndsnode == null) return null;
-            for (int i = 0; i < yndsnode.Nodes.Count; i++)
-            {
-                var yndnode = yndsnode.Nodes[i];
-                if (yndnode.Tag == ynd) { EnsureFilled(yndnode); return yndnode; }
-            }
-            return null;
+            var found = FindFileNode(yndsnode, ynd, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindPathNodeTreeNode(YndNode n)
         {
@@ -1500,12 +1637,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ynvsnode = GetChildTreeNode(projnode, "Ynv");
             if (ynvsnode == null) return null;
-            for (int i = 0; i < ynvsnode.Nodes.Count; i++)
-            {
-                var yndnode = ynvsnode.Nodes[i];
-                if (yndnode.Tag == ynv) { EnsureFilled(yndnode); return yndnode; }
-            }
-            return null;
+            var found = FindFileNode(ynvsnode, ynv, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindNavPolyTreeNode(YnvPoly p)
         {
@@ -1552,12 +1686,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var trainsnode = GetChildTreeNode(projnode, "Trains");
             if (trainsnode == null) return null;
-            for (int i = 0; i < trainsnode.Nodes.Count; i++)
-            {
-                var trainnode = trainsnode.Nodes[i];
-                if (trainnode.Tag == track) { EnsureFilled(trainnode); return trainnode; }
-            }
-            return null;
+            var found = FindFileNode(trainsnode, track, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindTrainNodeTreeNode(TrainTrackNode n)
         {
@@ -1578,12 +1709,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var scenariosnode = GetChildTreeNode(projnode, "Scenarios");
             if (scenariosnode == null) return null;
-            for (int i = 0; i < scenariosnode.Nodes.Count; i++)
-            {
-                var ymtnode = scenariosnode.Nodes[i];
-                if (ymtnode.Tag == ymt) { EnsureFilled(ymtnode); return ymtnode; }
-            }
-            return null;
+            var found = FindFileNode(scenariosnode, ymt, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindScenarioNodeTreeNode(ScenarioNode p)
         {
@@ -1604,12 +1732,9 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var relsnode = GetChildTreeNode(projnode, "AudioRels");
             if (relsnode == null) return null;
-            for (int i = 0; i < relsnode.Nodes.Count; i++)
-            {
-                var relnode = relsnode.Nodes[i];
-                if (relnode.Tag == rel) { EnsureFilled(relnode); return relnode; }
-            }
-            return null;
+            var found = FindFileNode(relsnode, rel, true);
+            if (found != null) EnsureFilled(found);
+            return found;
         }
         public TreeNode FindAudioAmbientZoneTreeNode(AudioPlacement zone)
         {
@@ -2519,6 +2644,7 @@ namespace CodeWalker.Project.Panels
             var tn = FindEntityTreeNode(ent);
             if ((tn != null) && (tn.Parent != null))
             {
+                FinishProgressive(tn.Parent, int.MaxValue);
                 tn.Parent.Text = "Entities (" + ent.Ymap.AllEntities.Length.ToString() + ")";
                 tn.Parent.Nodes.Remove(tn);
             }

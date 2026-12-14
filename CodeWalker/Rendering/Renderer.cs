@@ -115,6 +115,11 @@ namespace CodeWalker.Rendering
         public bool renderladders = false; //render CExtensionDefLadder archetype extensions
         public float renderladdersmaxdist = 250.0f;
         public List<VertexTypePC> LadderLineVerts = new List<VertexTypePC>();
+        public bool renderdoors = false; //mark archetypes that have "Enable Door Physics" set (MODEL_USES_DOOR_PHYSICS): a box around the door and a line along its hinge
+        public float renderdoorsmaxdist = 400.0f;
+        public List<VertexTypePC> DoorLineVerts = new List<VertexTypePC>();
+        public int doorsdrawn = 0; //doors drawn in the current frame
+        private const uint ArchetypeFlagDoorPhysics = 67108864u;
         public int laddersdrawn = 0; //ladders drawn in the current frame
         public int ladderarchetypes = 0; //rendered archetypes that have extensions, in the current frame
 
@@ -296,6 +301,8 @@ namespace CodeWalker.Rendering
             SelectionLineVerts.Clear();
             SelectionTriVerts.Clear();
             LadderLineVerts.Clear();
+            DoorLineVerts.Clear();
+            doorsdrawn = 0;
             laddersdrawn = 0;
             ladderarchetypes = 0;
             WhiteBoxes.Clear();
@@ -404,6 +411,10 @@ namespace CodeWalker.Rendering
             if (renderladders)
             {
                 res += string.Format(", Ladders: {0} (archetypes with extensions: {1})", laddersdrawn, ladderarchetypes);
+            }
+            if (renderdoors)
+            {
+                res += string.Format(", Doors: {0}", doorsdrawn);
             }
             return res;
         }
@@ -1310,6 +1321,11 @@ namespace CodeWalker.Rendering
             {
                 shaders.SetDepthStencilMode(context, DepthStencilMode.DisableAll);
                 pshader.RenderLines(context, LadderLineVerts, camera, shaders.GlobalLights);
+            }
+            if (DoorLineVerts.Count > 0)
+            {
+                shaders.SetDepthStencilMode(context, DepthStencilMode.DisableAll);
+                pshader.RenderLines(context, DoorLineVerts, camera, shaders.GlobalLights);
             }
 
             shaders.SetDepthStencilMode(context, clip ? DepthStencilMode.Enabled : DepthStencilMode.DisableAll);
@@ -3181,10 +3197,85 @@ namespace CodeWalker.Rendering
             RenderLadderMarker(bot, side, nrm, cbot);
         }
 
+        private void RenderDoor(Archetype arche, Vector3 camrel, Quaternion orientation, Vector3 scale)
+        {
+            //a door is a physics object that swings (or slides) around the entity's own position, so that point is the hinge.
+            //colours: yellow = normal door (specialAttribute 7), cyan = sliding door (8), orange = other types,
+            //red = a door that looks broken: no FLAG_IS_TYPE_OBJECT (1<<17) or no physicsDictionary.
+            //drawn: the bounding box, a vertical line through the hinge (magenta) and, for sliding doors, the slide axis (local X).
+            var def = arche._BaseArchetypeDef;
+            bool isobj = (def.flags & 131072u) != 0;
+            bool hasphys = def.physicsDictionary.Hash != 0;
+            uint spec = def.specialAttribute;
+            bool slide = (spec == 8);
+
+            uint cbox;
+            if (!isobj || !hasphys) cbox = (uint)new Color4(1.0f, 0.15f, 0.1f, 1.0f).ToRgba();
+            else if (slide) cbox = (uint)new Color4(0.1f, 0.9f, 1.0f, 1.0f).ToRgba();
+            else if (spec == 7) cbox = (uint)new Color4(1.0f, 0.9f, 0.0f, 1.0f).ToRgba();
+            else cbox = (uint)new Color4(1.0f, 0.55f, 0.0f, 1.0f).ToRgba();
+            uint chinge = (uint)new Color4(1.0f, 0.1f, 1.0f, 1.0f).ToRgba();
+            doorsdrawn++;
+
+            Vector3 bmin = arche.BBMin;
+            Vector3 bmax = arche.BBMax;
+            bool hasbox = (bmax - bmin).LengthSquared() > 0.01f; //the archetype extents may be empty until the drawable is loaded
+            float zlo = 0.0f, zhi = 2.5f;
+            if (hasbox)
+            {
+                zlo = bmin.Z; zhi = bmax.Z;
+                Vector3[] c = new Vector3[8];
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? bmin.X : bmax.X, (i & 2) == 0 ? bmin.Y : bmax.Y, (i & 4) == 0 ? bmin.Z : bmax.Z);
+                    c[i] = camrel + orientation.Multiply(corner * scale);
+                }
+                int[] edges = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7 };
+                for (int i = 0; i < edges.Length; i += 2)
+                {
+                    AddDoorLine(c[edges[i]], c[edges[i + 1]], cbox);
+                }
+            }
+
+            //hinge marker; always drawn, even when the extents are missing
+            Vector3 h0 = camrel + orientation.Multiply(new Vector3(0, 0, zlo) * scale);
+            Vector3 h1 = camrel + orientation.Multiply(new Vector3(0, 0, zhi) * scale);
+            AddDoorLine(h0, h1, chinge);
+            float r = 0.15f;
+            Vector3 ax = orientation.Multiply(Vector3.UnitX * r);
+            Vector3 ay = orientation.Multiply(Vector3.UnitY * r);
+            AddDoorLine(h0 - ax, h0 + ax, chinge);
+            AddDoorLine(h0 - ay, h0 + ay, chinge);
+            AddDoorLine(h1 - ax, h1 + ax, chinge);
+            AddDoorLine(h1 - ay, h1 + ay, chinge);
+
+            if (slide)
+            {
+                //slide axis: a double arrow along the model's X through the middle of the door
+                float len = hasbox ? Math.Max(Math.Abs(bmin.X), Math.Abs(bmax.X)) : 1.0f;
+                float zm = (zlo + zhi) * 0.5f;
+                Vector3 mid = camrel + orientation.Multiply(new Vector3(0, 0, zm) * scale);
+                Vector3 dx = orientation.Multiply(Vector3.UnitX * len * scale.X);
+                Vector3 dy = orientation.Multiply(Vector3.UnitY * 0.2f);
+                AddDoorLine(mid - dx, mid + dx, cbox);
+                AddDoorLine(mid + dx, mid + dx * 0.85f + dy, cbox);
+                AddDoorLine(mid + dx, mid + dx * 0.85f - dy, cbox);
+                AddDoorLine(mid - dx, mid - dx * 0.85f + dy, cbox);
+                AddDoorLine(mid - dx, mid - dx * 0.85f - dy, cbox);
+            }
+        }
+        private void AddDoorLine(Vector3 p1, Vector3 p2, uint col)
+        {
+            //the path shader subtracts the camera position itself, so lines need world positions (p1/p2 are camera-relative here)
+            DoorLineVerts.Add(new VertexTypePC() { Position = p1 + camera.Position, Colour = col });
+            DoorLineVerts.Add(new VertexTypePC() { Position = p2 + camera.Position, Colour = col });
+        }
+
         private void AddLadderLine(Vector3 p1, Vector3 p2, uint col)
         {
-            LadderLineVerts.Add(new VertexTypePC() { Position = p1, Colour = col });
-            LadderLineVerts.Add(new VertexTypePC() { Position = p2, Colour = col });
+            //the path shader subtracts the camera position itself, so lines need world positions (p1/p2 are camera-relative here)
+            LadderLineVerts.Add(new VertexTypePC() { Position = p1 + camera.Position, Colour = col });
+            LadderLineVerts.Add(new VertexTypePC() { Position = p2 + camera.Position, Colour = col });
         }
 
         private void RenderLadderMarker(Vector3 p, Vector3 side, Vector3 nrm, uint col)
@@ -3233,6 +3324,10 @@ namespace CodeWalker.Rendering
             {
                 ladderarchetypes++;
                 RenderArchetypeLadders(arche, camrel, orientation, scale);
+            }
+            if (renderdoors && ((arche._BaseArchetypeDef.flags & ArchetypeFlagDoorPhysics) != 0) && (dist < renderdoorsmaxdist))
+            {
+                RenderDoor(arche, camrel, orientation, scale);
             }
 
             if (boundsmode == BoundsShaderMode.Sphere)
@@ -4017,8 +4112,11 @@ namespace CodeWalker.Rendering
                 rndbl.TxdParentsVersion = txdParentsVersion;
             }
 
-            bool cacheSD = (rndbl.SDtxds == null);
-            bool cacheHD = (renderhdtextures && (rndbl.HDtxds == null));
+            //without the full file cache only a limited texture lookup exists (see GameFileCache.InitLite): dictionaries can still
+            //turn up later, so the hierarchy is built again every frame instead of being remembered
+            bool liteTxds = !gameFileCache.IsInited;
+            bool cacheSD = (rndbl.SDtxds == null) || rndbl.TxdsRefresh; //(once the full cache is there, the lite lists are rebuilt one last time)
+            bool cacheHD = (renderhdtextures && ((rndbl.HDtxds == null) || rndbl.TxdsRefresh));
             if (cacheSD || cacheHD)
             {
                 //cache the txd hierarchies for this renderable
@@ -4098,6 +4196,16 @@ namespace CodeWalker.Rendering
                     {
                         if ((t != null) && !t.Loaded) { txdsAllLoaded = false; break; }
                     }
+                }
+
+                if (liteTxds)
+                {
+                    if (gameFileCache.LiteReady) rndbl.TxdsRefresh = true;
+                    else txdsAllLoaded = false; //nothing could be looked up yet, so don't remember an empty list
+                }
+                else
+                {
+                    rndbl.TxdsRefresh = false;
                 }
 
                 //Drop the cached list while something is still loading, so the next frame rebuilds

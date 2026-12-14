@@ -1,0 +1,153 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace CodeWalker
+{
+    /// <summary>
+    /// Diagnostic aid: finds out what the UI thread is doing when the window "hangs".
+    /// A background thread watches a heartbeat that the UI thread gives from a timer and from every rendered frame.
+    /// When the UI thread has not answered for a while, the watchdog briefly suspends it, copies its call stack
+    /// and writes it to %LOCALAPPDATA%\CodeWalker\ui-stalls.log (a few samples per stall, so the progress is visible).
+    /// It costs one timer tick every 250 ms and a sleeping thread; nothing is written unless the UI really stalls.
+    /// </summary>
+    public static class UiWatchdog
+    {
+        private const int StallMs = 1500;     //how long the UI thread must be silent before the first sample
+        private const int SampleEveryMs = 1000;
+        private const int MaxSamplesPerStall = 6;
+        private const double SlowFrameMs = 100.0; //frames slower than this on average (under 10 fps) count as "slow"
+        private const int SlowSampleEveryMs = 300;
+        private const int MaxSlowSamples = 40;
+
+        private static Thread uiThread;
+        private static long beat;
+        private static volatile bool started;
+        private static System.Windows.Forms.Timer ticker;
+
+        public static string LogPath
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodeWalker", "ui-stalls.log"); }
+        }
+
+        public static void Start()
+        {
+            if (started) return;
+            started = true;
+            uiThread = Thread.CurrentThread;
+            Beat();
+
+            ticker = new System.Windows.Forms.Timer();
+            ticker.Interval = 250;
+            ticker.Tick += (s, e) => Beat();
+            ticker.Start();
+
+            var wd = new Thread(Loop);
+            wd.IsBackground = true;
+            wd.Name = "UiWatchdog";
+            wd.Priority = ThreadPriority.AboveNormal;
+            wd.Start();
+        }
+
+        public static void Beat()
+        {
+            Interlocked.Exchange(ref beat, Stopwatch.GetTimestamp());
+        }
+
+        //called once per rendered frame: also tracks the average time between frames, to catch "slow but not frozen" periods
+        private static long lastFrame;
+        private static long avgFrameTicks; //exponential moving average of the frame interval
+        public static void FrameBeat()
+        {
+            long now = Stopwatch.GetTimestamp();
+            long last = Interlocked.Exchange(ref lastFrame, now);
+            Interlocked.Exchange(ref beat, now);
+            if (last == 0) return;
+            long dt = now - last;
+            long avg = Interlocked.Read(ref avgFrameTicks);
+            avg = (avg == 0) ? dt : avg + (dt - avg) / 6;
+            Interlocked.Exchange(ref avgFrameTicks, avg);
+        }
+
+#pragma warning disable 618 //Thread.Suspend/Resume and StackTrace(Thread) are obsolete but are the only way to look at another thread's stack on .NET Framework
+        private static string Capture()
+        {
+            try
+            {
+                uiThread.Suspend();
+                try
+                {
+                    return new StackTrace(uiThread, true).ToString();
+                }
+                finally
+                {
+                    uiThread.Resume();
+                }
+            }
+            catch (Exception ex)
+            {
+                return "(could not capture: " + ex.Message + ")";
+            }
+        }
+#pragma warning restore 618
+
+        private static void Loop()
+        {
+            int samples = 0;
+            int slowSamples = 0;
+            long lastSample = 0;
+            while (true)
+            {
+                Thread.Sleep(100);
+                long now = Stopwatch.GetTimestamp();
+                double silentMs = (now - Interlocked.Read(ref beat)) * 1000.0 / Stopwatch.Frequency;
+                double avgFrameMs = Interlocked.Read(ref avgFrameTicks) * 1000.0 / Stopwatch.Frequency;
+                bool framesRecent = ((now - Interlocked.Read(ref lastFrame)) * 1000.0 / Stopwatch.Frequency) < 2000;
+
+                if ((silentMs < StallMs) && framesRecent && (avgFrameMs > SlowFrameMs))
+                {
+                    //not frozen, but rendering slowly: sample where the UI thread spends its time
+                    if (slowSamples < MaxSlowSamples && ((now - lastSample) * 1000.0 / Stopwatch.Frequency >= SlowSampleEveryMs))
+                    {
+                        string st = Capture();
+                        lastSample = Stopwatch.GetTimestamp();
+                        slowSamples++;
+                        Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  SLOW FRAMES, avg " + ((int)avgFrameMs) + " ms/frame  (sample " + slowSamples + ")", st);
+                    }
+                    continue;
+                }
+                if ((avgFrameMs > 0) && (avgFrameMs < SlowFrameMs * 0.7)) slowSamples = 0; //the slow period is over
+
+                if (silentMs < StallMs)
+                {
+                    samples = 0;
+                    continue;
+                }
+                if (samples >= MaxSamplesPerStall) continue;
+                if ((samples > 0) && ((now - lastSample) * 1000.0 / Stopwatch.Frequency < SampleEveryMs)) continue;
+
+                string trace = Capture(); //the UI thread is resumed before anything is written
+                lastSample = Stopwatch.GetTimestamp();
+                samples++;
+
+                Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  UI thread silent for " + ((int)silentMs) + " ms  (sample " + samples + ")", trace);
+            }
+        }
+
+        private static void Write(string header, string trace)
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine(header);
+                sb.AppendLine(trace);
+                Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+                File.AppendAllText(LogPath, sb.ToString());
+            }
+            catch { }
+        }
+    }
+}

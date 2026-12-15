@@ -29,6 +29,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetBoxOccluder(YmapBoxOccluder box)
         {
+            PanelLinkBar.Update(this, ProjectForm, box);
             CurrentBoxOccluder = box;
             Tag = box;
             LoadBoxOccluder();

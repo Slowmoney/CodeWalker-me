@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetPortal(MCMloPortalDef portal)
         {
+            PanelLinkBar.Update(this, ProjectForm, portal);
             CurrentPortal = portal;
             Tag = portal;
             UpdateFormTitle();

@@ -37,6 +37,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetBatch(YmapGrassInstanceBatch batch)
         {
+            PanelLinkBar.Update(this, ProjectForm, batch);
             CurrentBatch = batch;
             Tag = batch;
             UpdateFormTitle();

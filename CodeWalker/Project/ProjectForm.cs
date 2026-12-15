@@ -4749,6 +4749,149 @@ namespace CodeWalker.Project
             LoadProjectTree();
             RefreshUI();
         }
+        /// <summary>Takes you to the file the collision lives in: the ybn in the project explorer, or the model viewer for a ydr / yft it is embedded in</summary>
+        public void GoToCollisionOwner(Bounds b)
+        {
+            var file = b?.GetRootFile();
+            if (file == null) return;
+            if (file is YbnFile)
+            {
+                GoToYbn((YbnFile)file);
+                return;
+            }
+            if (!(file is YdrFile) && !(file is YftFile) && !(file is YddFile)) return;
+            try
+            {
+                var form = new CodeWalker.Forms.ModelForm(null, GameFileCache);
+                form.Show();
+                if (file is YdrFile) form.LoadModel((YdrFile)file);
+                else if (file is YftFile) form.LoadModel((YftFile)file);
+                else form.LoadModels((YddFile)file);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Couldn't open the model: " + ex.Message);
+            }
+        }
+        /// <summary>Selects the file (ymap, ytyp, ybn, ynd, ynv) in the project explorer, if it is in the project</summary>
+        public void GoToFile(GameFile f)
+        {
+            if (f == null) return;
+            ShowProjectExplorer();
+            ProjectExplorer?.TrySelectFileTreeNode(f);
+        }
+        public void GoToArchetype(Archetype a)
+        {
+            if (a == null) return;
+            ShowProjectExplorer();
+            ProjectExplorer?.TrySelectArchetypeTreeNode(a);
+        }
+        /// <summary>Shows where a file is: the RPF explorer for a file from the game archives, the Windows explorer for a file on disk</summary>
+        public void ShowInRpfExplorer(GameFile f)
+        {
+            if (f == null) return;
+            var path = f.RpfFileEntry?.Path;
+            if (!string.IsNullOrEmpty(path))
+            {
+                var form = Application.OpenForms.OfType<ExploreForm>().FirstOrDefault();
+                if (form == null)
+                {
+                    form = new ExploreForm();
+                    form.Show();
+                }
+                else
+                {
+                    if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+                    form.Activate();
+                }
+                form.ShowFile(path);
+            }
+            else if (!string.IsNullOrEmpty(f.FilePath) && File.Exists(f.FilePath))
+            {
+                System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + f.FilePath + "\"");
+            }
+        }
+        /// <summary>Opens the model of an archetype (drawable, fragment or drawable dictionary) in the model viewer. The model is looked up
+        /// the way the world view does it: the project's own files first (loaded or streamed), then the game files.</summary>
+        public void OpenArchetypeModel(Archetype a)
+        {
+            if (a == null) return;
+            var cache = GameFileCache;
+            if ((cache == null) || !cache.IsInited)
+            {
+                MessageBox.Show("The game file cache isn't loaded yet.");
+                return;
+            }
+            var def = a._BaseArchetypeDef;
+            uint asset = def.assetName.Hash;
+            if (asset == 0) asset = a.Hash;
+            GameFile file = null;
+            switch (def.assetType)
+            {
+                case rage__fwArchetypeDef__eAssetType.ASSET_TYPE_FRAGMENT:
+                    file = cache.GetYft(asset) ?? (GameFile)cache.GetYdr(asset);
+                    break;
+                case rage__fwArchetypeDef__eAssetType.ASSET_TYPE_DRAWABLEDICTIONARY:
+                    file = cache.GetYdd(def.drawableDictionary.Hash);
+                    break;
+                default:
+                    file = cache.GetYdr(asset) ?? (GameFile)cache.GetYft(asset);
+                    break;
+            }
+            if (file == null && asset != a.Hash) file = cache.GetYdr(a.Hash) ?? (GameFile)cache.GetYft(a.Hash);
+            if (file == null)
+            {
+                MessageBox.Show("Couldn't find the model of " + a.Name + " in the project or the game files.");
+                return;
+            }
+            WhenLoaded(file, () =>
+            {
+                var form = new CodeWalker.Forms.ModelForm(null, cache);
+                form.Show();
+                if (file is YdrFile) form.LoadModel((YdrFile)file);
+                else if (file is YftFile) form.LoadModel((YftFile)file);
+                else if (file is YddFile) form.LoadModels((YddFile)file);
+            }, () => MessageBox.Show("Couldn't load the model of " + a.Name + "."));
+        }
+        /// <summary>Calls <paramref name="onLoaded"/> once the file has been read by the cache's loader (streamed project files and game files load in the background)</summary>
+        private void WhenLoaded(GameFile f, Action onLoaded, Action onTimeout)
+        {
+            if (f.Loaded) { onLoaded(); return; }
+            var started = DateTime.UtcNow;
+            var timer = new System.Windows.Forms.Timer { Interval = 100 };
+            timer.Tick += (s, e) =>
+            {
+                if (f.Loaded)
+                {
+                    timer.Stop(); timer.Dispose();
+                    onLoaded();
+                }
+                else if ((DateTime.UtcNow - started).TotalSeconds > 30)
+                {
+                    timer.Stop(); timer.Dispose();
+                    onTimeout();
+                }
+            };
+            timer.Start();
+        }
+        /// <summary>Selects the ybn in the project explorer. A ybn that isn't in the project yet is added to it first.</summary>
+        public void GoToYbn(YbnFile ybn)
+        {
+            if (ybn == null) return;
+            var poly = CurrentCollisionPoly; //adding a ybn to the project re-selects the current collision item, restore them after
+            var bounds = CurrentCollisionBounds;
+            var vert = CurrentCollisionVertex;
+            if (!YbnExistsInProject(ybn))
+            {
+                ybn.HasChanged = true;
+                AddYbnToProject(ybn);
+            }
+            ShowProjectExplorer();
+            CurrentCollisionPoly = poly;
+            CurrentCollisionBounds = bounds;
+            CurrentCollisionVertex = vert;
+            ProjectExplorer?.TrySelectYbnTreeNode(ybn);
+        }
         public bool YbnExistsInProject(YbnFile ybn)
         {
             if (ybn == null) return false;

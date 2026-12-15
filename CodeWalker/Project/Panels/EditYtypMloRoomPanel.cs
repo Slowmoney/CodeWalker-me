@@ -20,6 +20,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetRoom(MCMloRoomDef room)
         {
+            PanelLinkBar.Update(this, ProjectForm, room);
             CurrentRoom = room;
             Tag = room;
             UpdateFormTitle();

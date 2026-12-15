@@ -1248,9 +1248,39 @@ namespace CodeWalker
                         EnableEditMode(true, false);
                     }
                     FirstRefreshed = true;
+
+                    if (pendingShowPath != null) //someone asked to show a file before the archive list was ready
+                    {
+                        var pending = pendingShowPath;
+                        pendingShowPath = null;
+                        ShowFile(pending);
+                    }
                 }
             }
             catch { }
+        }
+
+        private string pendingShowPath;
+        /// <summary>Goes to the folder of the file with this archive path (RpfFileEntry.Path) and selects the file in the list</summary>
+        public void ShowFile(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (!Ready)
+            {
+                pendingShowPath = path; //shown as soon as the tree has been scanned
+                return;
+            }
+            var p = path.Replace('/', '\\');
+            var dir = Path.GetDirectoryName(p) ?? "";
+            var name = Path.GetFileName(p);
+            Navigate(dir);
+            if (CurrentFiles == null) return;
+            int idx = CurrentFiles.FindIndex(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (idx < 0) return;
+            MainListView.SelectedIndices.Clear();
+            MainListView.SelectedIndices.Add(idx);
+            MainListView.EnsureVisible(idx);
+            MainListView.Focus();
         }
         private void AddNewFolderTreeNode(MainTreeFolder f)
         {

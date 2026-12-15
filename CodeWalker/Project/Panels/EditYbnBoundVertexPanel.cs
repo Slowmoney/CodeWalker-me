@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetCollisionVertex(BoundVertex v)
         {
+            PanelLinkBar.Update(this, ProjectForm, v);
             CollisionVertex = v;
             Tag = v;
             UpdateFormTitle();

@@ -29,6 +29,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetOccludeModel(YmapOccludeModel model)
         {
+            PanelLinkBar.Update(this, ProjectForm, model);
             CurrentOccludeModel = model;
             CurrentTriangle = null;
             Tag = model;
@@ -39,6 +40,7 @@ namespace CodeWalker.Project.Panels
         }
         public void SetOccludeModelTriangle(YmapOccludeModelTriangle tri)
         {
+            PanelLinkBar.Update(this, ProjectForm, tri);
             CurrentTriangle = tri;
             CurrentOccludeModel = tri?.Model;
             Tag = tri?.Model;

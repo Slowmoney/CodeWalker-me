@@ -12,17 +12,28 @@ namespace CodeWalker.Project.Panels
         public MCEntityDef CurrentMCEntity { get; set; }
 
         private bool populatingui = false;
+        private ExtensionsEditorControl extEditor;
 
         public EditYmapEntityPanel(ProjectForm owner)
         {
             ProjectForm = owner;
             InitializeComponent();
-            InitExtensionsUI();
+            extEditor = new ExtensionsEditorControl { Dock = DockStyle.Fill, SyncRoot = ProjectForm.ProjectSyncRoot };
+            extEditor.GetExtensions = () => CurrentMCEntity?.Extensions ?? CurrentEntity?.Extensions;
+            extEditor.SetExtensions = (exts) =>
+            {
+                if (CurrentEntity != null) CurrentEntity.Extensions = exts;
+                if (CurrentMCEntity != null) CurrentMCEntity.Extensions = exts; //entities of an MLO are saved from the archetype's own copy
+            };
+            extEditor.Changed = () => ProjectItemChanged();
+            EntityExtensionsTabPage.Controls.Clear();
+            EntityExtensionsTabPage.Controls.Add(extEditor);
             LoadDropDowns();
         }
 
         public void SetEntity(YmapEntityDef entity)
         {
+            PanelLinkBar.Update(this, ProjectForm, entity);
             var sameEntity = (entity == CurrentEntity);
             CurrentEntity = entity;
             MloInstanceData instance = entity?.MloParent?.MloInstance;
@@ -88,7 +99,7 @@ namespace CodeWalker.Project.Panels
                 {
                     EntityFlagsCheckedListBox.SetItemCheckState(i, CheckState.Unchecked);
                 }
-                UpdateExtensionsUI();
+                extEditor.Bind(CurrentEntity);
             }
             else
             {
@@ -158,7 +169,7 @@ namespace CodeWalker.Project.Panels
                 populatingui = false;
 
 
-                UpdateExtensionsUI();
+                extEditor.Bind(CurrentEntity);
                 UpdateTabVisibility();
 
 

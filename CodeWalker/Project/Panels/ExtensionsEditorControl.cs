@@ -13,18 +13,43 @@ using System.Windows.Forms;
 namespace CodeWalker.Project.Panels
 {
     /// <summary>
-    /// The "Extensions" tab of the entity panel: a list of the entity's extensions (CExtensionDef*), add / delete,
+    /// An "Extensions" editor: a list of the extensions (CExtensionDef*) of an entity / archetype / ytyp, add / delete,
     /// and a field editor for the selected one. The fields are built from the properties of the extension's data
     /// structure, so every extension type that has simple fields (hashes, numbers, vectors, enums, flags) can be edited.
     /// </summary>
-    public partial class EditYmapEntityPanel
+    public class ExtensionsEditorControl : UserControl
     {
-        //entity extension types the game uses (the archetype ones live in the ytyp)
+        //set by the host panel
+        public Func<MetaWrapper[]> GetExtensions;
+        public Action<MetaWrapper[]> SetExtensions;
+        public Action Changed;
+        public object SyncRoot = new object();
+
+        //every extension type CodeWalker can read and write (vanilla ymaps only put the first three on entities,
+        //the rest are normally archetype extensions in a ytyp)
         private static readonly Type[] ExtensionTypes =
         {
             typeof(MCExtensionDefDoor),
             typeof(MCExtensionDefSpawnPointOverride),
             typeof(MCExtensionDefLightEffect),
+            typeof(MCExtensionDefParticleEffect),
+            typeof(MCExtensionDefAudioCollisionSettings),
+            typeof(MCExtensionDefAudioEmitter),
+            typeof(MCExtensionDefExplosionEffect),
+            typeof(MCExtensionDefLadder),
+            typeof(MCExtensionDefBuoyancy),
+            typeof(MCExtensionDefExpression),
+            typeof(MCExtensionDefLightShaft),
+            typeof(MCExtensionDefSpawnPoint),
+            typeof(MCExtensionDefWindDisturbance),
+            typeof(MCExtensionDefProcObject),
+            typeof(MCExtensionDefDecal),
+            typeof(MCExtensionDefSwayableEffect),
+            typeof(MCExtensionDefClimbHandHold),
+            typeof(MCExtensionDefWalkDontWalk),
+            typeof(MCExtensionDefLight),
+            typeof(MCExtensionDefScript),
+            typeof(MCExtensionDefScrollbars),
         };
 
         //byte fields that are really booleans in the metadata
@@ -46,10 +71,9 @@ namespace CodeWalker.Project.Panels
         private FieldInfo extDataField;
         private bool extPopulating;
 
-        private void InitExtensionsUI()
+        public ExtensionsEditorControl()
         {
-            var page = EntityExtensionsTabPage;
-            page.Controls.Clear();
+            var page = this;
 
             extList = new ListBox { Location = new Point(8, 8), Size = new Size(250, 330), HorizontalScrollbar = true, IntegralHeight = false };
             extList.SelectedIndexChanged += (s, e) => ExtensionSelected();
@@ -78,14 +102,13 @@ namespace CodeWalker.Project.Panels
 
         private MetaWrapper[] GetCurrentExtensions()
         {
-            return CurrentMCEntity?.Extensions ?? CurrentEntity?.Extensions;
+            return GetExtensions?.Invoke();
         }
 
         private void SetCurrentExtensions(MetaWrapper[] exts)
         {
             if (exts != null && exts.Length == 0) exts = null;
-            if (CurrentEntity != null) CurrentEntity.Extensions = exts;
-            if (CurrentMCEntity != null) CurrentMCEntity.Extensions = exts; //entities of an MLO are saved from the archetype's own copy
+            SetExtensions?.Invoke(exts);
         }
 
         private static string ExtensionText(MetaWrapper ext)
@@ -96,21 +119,24 @@ namespace CodeWalker.Project.Panels
             return string.IsNullOrEmpty(ts) ? ext.GetType().Name.Replace("MCExtensionDef", "") : ts;
         }
 
-        private YmapEntityDef extShownEntity;
+        private object extShownEntity;
         private MetaWrapper[] extShownArray;
 
-        private void UpdateExtensionsUI(bool force = false)
+        private bool extCanEdit;
+
+        /// <summary>Shows the extensions of <paramref name="key"/> (the entity / archetype being edited; null for none)</summary>
+        public void Bind(object key, bool force = false)
         {
             if (extList == null) return;
-            var shown = GetCurrentExtensions();
+            var shown = (key != null) ? GetCurrentExtensions() : null;
             //this is called whenever the entity is refreshed (eg while it is moved): don't rebuild the editor then
-            if (!force && (CurrentEntity == extShownEntity) && (shown == extShownArray)) return;
-            extShownEntity = CurrentEntity;
+            if (!force && (key == extShownEntity) && (shown == extShownArray)) return;
+            extShownEntity = key;
             extShownArray = shown;
             extPopulating = true;
             extList.BeginUpdate();
             extList.Items.Clear();
-            var exts = GetCurrentExtensions();
+            var exts = shown;
             if (exts != null)
             {
                 foreach (var ext in exts) extList.Items.Add(ExtensionText(ext));
@@ -118,7 +144,8 @@ namespace CodeWalker.Project.Panels
             extList.EndUpdate();
             extPopulating = false;
 
-            bool has = (CurrentEntity != null);
+            bool has = (key != null);
+            extCanEdit = has;
             extAddButton.Enabled = has;
             extTypeCombo.Enabled = has;
             if (extList.Items.Count > 0) extList.SelectedIndex = 0;
@@ -137,21 +164,21 @@ namespace CodeWalker.Project.Panels
 
         private void AddExtension()
         {
-            if (CurrentEntity == null) return;
+            if (!extCanEdit) return;
             int ti = extTypeCombo.SelectedIndex;
             if ((ti < 0) || (ti >= ExtensionTypes.Length)) return;
             var ext = (MetaWrapper)Activator.CreateInstance(ExtensionTypes[ti]);
 
-            lock (ProjectForm.ProjectSyncRoot)
+            lock (SyncRoot)
             {
                 var old = GetCurrentExtensions();
                 var list = (old != null) ? new List<MetaWrapper>(old) : new List<MetaWrapper>();
                 list.Add(ext);
                 SetCurrentExtensions(list.ToArray());
             }
-            ProjectItemChanged();
+            Changed?.Invoke();
 
-            UpdateExtensionsUI(true);
+            Bind(extShownEntity, true);
             extList.SelectedIndex = extList.Items.Count - 1;
         }
 
@@ -161,15 +188,15 @@ namespace CodeWalker.Project.Panels
             var old = GetCurrentExtensions();
             if ((old == null) || (idx < 0) || (idx >= old.Length)) return;
 
-            lock (ProjectForm.ProjectSyncRoot)
+            lock (SyncRoot)
             {
                 var list = new List<MetaWrapper>(old);
                 list.RemoveAt(idx);
                 SetCurrentExtensions(list.ToArray());
             }
-            ProjectItemChanged();
+            Changed?.Invoke();
 
-            UpdateExtensionsUI(true);
+            Bind(extShownEntity, true);
             if (extList.Items.Count > 0) extList.SelectedIndex = Math.Min(idx, extList.Items.Count - 1);
         }
 
@@ -227,6 +254,32 @@ namespace CodeWalker.Project.Panels
                     ctl.Width = 250;
                 }
                 extFieldsPanel.Controls.Add(ctl);
+                y += 26;
+            }
+
+            //string fields live on the wrapper itself (fxName, decalName, scriptName...)
+            foreach (var sp in extCurrent.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if ((sp.PropertyType != typeof(string)) || !sp.CanRead || !sp.CanWrite) continue;
+                var prop = sp;
+                var lbl = new Label { Text = prop.Name, Location = new Point(6, y + 3), AutoSize = true };
+                var tb = new TextBox { Text = (string)prop.GetValue(extCurrent) ?? "", Location = new Point(110, y), Width = 150 };
+                tb.TextChanged += (s, e) =>
+                {
+                    if (extPopulating || (extCurrent == null)) return;
+                    lock (SyncRoot) { prop.SetValue(extCurrent, tb.Text); }
+                    Changed?.Invoke();
+                    int i = extList.SelectedIndex;
+                    if ((i >= 0) && (i < extList.Items.Count))
+                    {
+                        extPopulating = true;
+                        extList.Items[i] = ExtensionText(extCurrent);
+                        extList.SelectedIndex = i;
+                        extPopulating = false;
+                    }
+                };
+                extFieldsPanel.Controls.Add(lbl);
+                extFieldsPanel.Controls.Add(tb);
                 y += 26;
             }
 
@@ -336,14 +389,14 @@ namespace CodeWalker.Project.Panels
                 value = parsed;
             }
 
-            lock (ProjectForm.ProjectSyncRoot)
+            lock (SyncRoot)
             {
                 var cur = prop.GetValue(extBoxed);
                 if (Equals(cur, value)) return;
                 prop.SetValue(extBoxed, value); //the boxed structure is modified in place
                 extDataField.SetValue(extCurrent, extBoxed); //and copied back into the extension
             }
-            ProjectItemChanged();
+            Changed?.Invoke();
 
             int idx = extList.SelectedIndex;
             if ((idx >= 0) && (idx < extList.Items.Count))

@@ -41,6 +41,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetCollisionBounds(Bounds b)
         {
+            PanelLinkBar.Update(this, ProjectForm, b);
             CollisionBounds = b;
             CollisionGeom = b as BoundGeometry;
             Tag = b;

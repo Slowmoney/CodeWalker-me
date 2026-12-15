@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetEntitySet(MCMloEntitySet entset)
         {
+            PanelLinkBar.Update(this, ProjectForm, entset);
             CurrentEntitySet = entset;
             Tag = entset;
             UpdateFormTitle();

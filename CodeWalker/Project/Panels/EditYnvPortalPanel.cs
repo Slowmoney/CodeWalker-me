@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetYnvPortal(YnvPortal ynvPortal)
         {
+            PanelLinkBar.Update(this, ProjectForm, ynvPortal);
             YnvPortal = ynvPortal;
             Tag = ynvPortal;
             UpdateFormTitle();

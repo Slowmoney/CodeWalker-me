@@ -2057,6 +2057,43 @@ namespace CodeWalker.Project.Panels
                 }
             }
         }
+        public TreeNode FindFileTreeNode(GameFile f)
+        {
+            if (f is YmapFile) return FindYmapTreeNode((YmapFile)f);
+            if (f is YtypFile) return FindYtypTreeNode((YtypFile)f);
+            if (f is YbnFile) return FindYbnTreeNode((YbnFile)f);
+            if (f is YndFile) return FindYndTreeNode((YndFile)f);
+            if (f is YnvFile) return FindYnvTreeNode((YnvFile)f);
+            return null;
+        }
+        public void TrySelectFileTreeNode(GameFile f)
+        {
+            var tnode = FindFileTreeNode(f);
+            if (tnode == null) return;
+            if (ProjectTreeView.SelectedNode == tnode)
+            {
+                OnItemSelected?.Invoke(f);
+            }
+            else
+            {
+                ProjectTreeView.SelectedNode = tnode;
+            }
+            tnode.EnsureVisible();
+        }
+        public void TrySelectYbnTreeNode(YbnFile ybn)
+        {
+            var tnode = FindYbnTreeNode(ybn);
+            if (tnode == null) return;
+            if (ProjectTreeView.SelectedNode == tnode)
+            {
+                OnItemSelected?.Invoke(ybn);
+            }
+            else
+            {
+                ProjectTreeView.SelectedNode = tnode;
+            }
+            tnode.EnsureVisible();
+        }
         public void TrySelectCollisionBoundsTreeNode(Bounds bounds)
         {
             TreeNode tnode = FindCollisionBoundsTreeNode(bounds);

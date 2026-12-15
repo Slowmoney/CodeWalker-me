@@ -30,6 +30,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetYmap(YmapFile ymap)
         {
+            PanelLinkBar.Update(this, ProjectForm, ymap);
             Ymap = ymap;
             Tag = ymap;
             UpdateFormTitle();

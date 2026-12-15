@@ -31,6 +31,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetLodLight(YmapLODLight lodlight)
         {
+            PanelLinkBar.Update(this, ProjectForm, lodlight);
             CurrentLodLight = lodlight;
             Tag = lodlight;
             LoadLodLight();

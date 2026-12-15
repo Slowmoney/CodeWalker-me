@@ -29,6 +29,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetPathNode(YndNode node)
         {
+            PanelLinkBar.Update(this, ProjectForm, node);
             CurrentPathNode = node;
             CurrentPathLink = null;
             CurrentYndFile = node?.Ynd;

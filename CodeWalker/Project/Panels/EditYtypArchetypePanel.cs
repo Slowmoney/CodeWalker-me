@@ -17,7 +17,18 @@ namespace CodeWalker.Project.Panels
             InitializeComponent();
 
             ProjectForm = owner;
+
+            //extensions of the archetype (CExtensionDef*), saved with the ytyp
+            extEditor = new ExtensionsEditorControl { Dock = DockStyle.Fill, SyncRoot = ProjectForm.ProjectSyncRoot };
+            extEditor.GetExtensions = () => CurrentArchetype?.Extensions;
+            extEditor.SetExtensions = (exts) => { if (CurrentArchetype != null) CurrentArchetype.Extensions = exts; };
+            extEditor.Changed = () => ProjectForm.SetYtypHasChanged(true);
+            var extPage = new TabPage("Extensions") { UseVisualStyleBackColor = true };
+            extPage.Controls.Add(extEditor);
+            TabControl.TabPages.Add(extPage);
         }
+
+        private ExtensionsEditorControl extEditor;
 
         public Archetype CurrentArchetype { get; set; }
 
@@ -28,6 +39,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetArchetype(Archetype archetype)
         {
+            PanelLinkBar.Update(this, ProjectForm, archetype);
             CurrentArchetype = archetype;
             Tag = archetype;
             UpdateFormTitle();
@@ -41,6 +53,7 @@ namespace CodeWalker.Project.Panels
 
         private void UpdateControls()
         {
+            extEditor.Bind(CurrentArchetype);
             if (CurrentArchetype != null)
             {
                 ArchetypeDeleteButton.Enabled = ProjectForm.YtypExistsInProject(CurrentArchetype.Ytyp);

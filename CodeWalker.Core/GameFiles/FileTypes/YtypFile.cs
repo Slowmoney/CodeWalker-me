@@ -28,6 +28,8 @@ namespace CodeWalker.GameFiles
 
         public MetaWrapper[] Extensions { get; set; }
 
+        public MetaHash[] Dependencies { get; set; } //other ytyp files this one needs loaded (names without extension)
+
         public CCompositeEntityType[] CompositeEntityTypes { get; set; }
 
 
@@ -68,9 +70,13 @@ namespace CodeWalker.GameFiles
                 for (int i = 0; i < AllArchetypes.Length; i++)
                 {
                     var arch = AllArchetypes[i]; //save the extensions first..
-                    if (arch._BaseArchetypeDef.extensions.Count1 > 0)
+                    if ((arch.Extensions != null) && (arch.Extensions.Length > 0))
                     {
                         arch._BaseArchetypeDef.extensions = mb.AddWrapperArrayPtr(arch.Extensions);
+                    }
+                    else
+                    {
+                        arch._BaseArchetypeDef.extensions = new Array_StructurePointer(); //none (or all of them were deleted)
                     }
                 }
 
@@ -81,9 +87,11 @@ namespace CodeWalker.GameFiles
                     switch (arch)
                     {
                         case TimeArchetype t:
+                            t._TimeArchetypeDef._BaseArchetypeDef = t._BaseArchetypeDef; //the edited base def (flags, extensions...) lives in the archetype
                             ptrs[i] = mb.AddItemPtr(MetaName.CTimeArchetypeDef, t._TimeArchetypeDef);
                             break;
                         case MloArchetype m:
+                            m._MloArchetypeDef._BaseArchetypeDef = m._BaseArchetypeDef;
                             try
                             {
                                 m._MloArchetypeDef._MloArchetypeDef.entities = mb.AddWrapperArrayPtr(m.entities);
@@ -123,7 +131,7 @@ namespace CodeWalker.GameFiles
             }
 
             mapTypes.name = NameHash;
-            mapTypes.dependencies = new Array_uint(); // is this never used? possibly a todo?
+            mapTypes.dependencies = mb.AddHashArrayPtr(Dependencies);
 
             mb.AddStructureInfo(MetaName.CMapTypes);
 
@@ -271,6 +279,8 @@ namespace CodeWalker.GameFiles
 
 
             Extensions = MetaTypes.GetExtensions(Meta, _CMapTypes.extensions);
+
+            Dependencies = (_CMapTypes.dependencies.Count1 > 0) ? MetaTypes.GetHashArray(Meta, _CMapTypes.dependencies) : null;
 
             if (Extensions != null)
             { }

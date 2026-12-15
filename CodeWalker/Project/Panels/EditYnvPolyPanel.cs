@@ -26,6 +26,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetYnvPoly(YnvPoly ynvPoly)
         {
+            PanelLinkBar.Update(this, ProjectForm, ynvPoly);
             YnvPoly = ynvPoly;
             Tag = ynvPoly;
             UpdateFormTitle();

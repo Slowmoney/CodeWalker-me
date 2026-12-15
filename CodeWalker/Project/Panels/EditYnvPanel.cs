@@ -28,6 +28,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetYnv(YnvFile ynv)
         {
+            PanelLinkBar.Update(this, ProjectForm, ynv);
             Ynv = ynv;
             Tag = ynv;
             UpdateFormTitle();

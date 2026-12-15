@@ -205,6 +205,22 @@ namespace CodeWalker.GameFiles
             }
             return r;
         }
+        /// <summary>The file this bound lives in: the ybn, or the ydr / yft / ydd it is embedded in (null when unknown)</summary>
+        public GameFile GetRootFile()
+        {
+            var ybn = GetRootYbn();
+            if (ybn != null) return ybn;
+            var o = GetRootOwner();
+            var d = o as DrawableBase;
+            if (d != null)
+            {
+                var gf = d.Owner as GameFile;
+                if (gf != null) return gf;
+                var fd = d as FragDrawable;
+                if (fd?.OwnerFragment?.Yft != null) return fd.OwnerFragment.Yft;
+            }
+            return null;
+        }
         public object GetRootOwner()
         {
             var r = Owner;

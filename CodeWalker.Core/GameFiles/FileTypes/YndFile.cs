@@ -714,7 +714,7 @@ namespace CodeWalker.GameFiles
 
     public enum YndNodeSpecialType
     {
-        //SPECIAL_USE_* of the game's pathfindtypes.h (5 bits, 0..22)
+        //SPECIAL_USE_* (5 bits, 0..22)
         None = 0,
         ParkingParallel = 1,
         ParkingPerpendicular = 2,

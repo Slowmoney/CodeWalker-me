@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetCarGen(YmapCarGen cargen)
         {
+            PanelLinkBar.Update(this, ProjectForm, cargen);
             CurrentCarGen = cargen;
             Tag = cargen;
             LoadCarGen();

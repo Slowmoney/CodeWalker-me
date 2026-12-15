@@ -44,6 +44,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetCollisionPoly(BoundPolygon b)
         {
+            PanelLinkBar.Update(this, ProjectForm, b);
             CollisionPoly = b;
             CollisionTriangle = b as BoundPolygonTriangle;
             CollisionSphere = b as BoundPolygonSphere;

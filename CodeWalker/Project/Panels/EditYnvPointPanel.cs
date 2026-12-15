@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetYnvPoint(YnvPoint ynvPoint)
         {
+            PanelLinkBar.Update(this, ProjectForm, ynvPoint);
             YnvPoint = ynvPoint;
             Tag = ynvPoint;
             UpdateFormTitle();

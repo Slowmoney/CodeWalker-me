@@ -3,8 +3,8 @@ using System;
 namespace CodeWalker.GameFiles
 {
     /// <summary>
-    /// The "special attribute" of an archetype (CBaseArchetypeDef.specialAttribute): one of 32 mutually exclusive values,
-    /// MODEL_ATTRIBUTE_* in the game's BaseModelInfo.h. It is a number, not a set of bits.
+    /// The "special attribute" of an archetype (CBaseArchetypeDef.specialAttribute): one of 32 mutually exclusive values (MODEL_ATTRIBUTE_*).
+    /// It is a number, not a set of bits.
     /// </summary>
     public static class ArchetypeAttributes
     {

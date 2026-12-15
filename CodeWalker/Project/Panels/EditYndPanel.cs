@@ -27,6 +27,7 @@ namespace CodeWalker.Project.Panels
 
         public void SetYnd(YndFile ynd)
         {
+            PanelLinkBar.Update(this, ProjectForm, ynd);
             Ynd = ynd;
             Tag = ynd;
             UpdateFormTitle();

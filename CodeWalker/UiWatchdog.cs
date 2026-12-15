@@ -133,6 +133,7 @@ namespace CodeWalker
                     {
                         string st = Capture();
                         lastSample = Stopwatch.GetTimestamp();
+                        if (IsIdleOrModal(st)) continue; //not a slow frame: the window is idle or a dialog is open (frames just aren't being drawn)
                         slowSamples++;
                         Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  SLOW FRAMES, avg " + ((int)avgFrameMs) + " ms/frame  (sample " + slowSamples + ")", st);
                     }
@@ -150,11 +151,25 @@ namespace CodeWalker
 
                 string trace = Capture(); //the UI thread is resumed before anything is written
                 lastSample = Stopwatch.GetTimestamp();
+                if (IsIdleOrModal(trace)) { samples++; continue; }
                 samples++;
 
                 Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  UI thread silent for " + ((int)silentMs) + " ms  (sample " + samples + ")", trace);
             }
         }
+
+        //The stack of a window that waits for input, or that sits in a modal dialog (file dialog, message box), says nothing about slowness.
+        //Without this check ~75% of the log was such samples: the frame rate average goes stale whenever drawing pauses.
+        private static bool IsIdleOrModal(string trace)
+        {
+            if (string.IsNullOrEmpty(trace)) return true;
+            int eol = trace.IndexOf('\n');
+            string top = (eol > 0) ? trace.Substring(0, eol) : trace;
+            if (top.Contains("WaitMessage") || top.Contains("GetMessageW") || top.Contains("MsgWaitForMultipleObjects")) return true;
+            return trace.Contains("FileDialogNative.IFileDialog.Show") || trace.Contains("SafeNativeMethods.MessageBox(") || trace.Contains("Form.ShowDialog(");
+        }
+
+        private const long MaxLogBytes = 1024 * 1024; //the previous log is kept as ui-stalls.old.log
 
         private static void Write(string header, string trace)
         {
@@ -164,6 +179,13 @@ namespace CodeWalker
                 sb.AppendLine(header);
                 sb.AppendLine(trace);
                 Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+                var fi = new FileInfo(LogPath);
+                if (fi.Exists && (fi.Length > MaxLogBytes))
+                {
+                    var old = Path.Combine(fi.DirectoryName, "ui-stalls.old.log");
+                    if (File.Exists(old)) File.Delete(old);
+                    fi.MoveTo(old);
+                }
                 File.AppendAllText(LogPath, sb.ToString());
             }
             catch { }

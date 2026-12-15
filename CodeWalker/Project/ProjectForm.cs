@@ -153,19 +153,7 @@ namespace CodeWalker.Project
 
         private void UpdateStatus(string text)
         {
-            try
-            {
-                if (InvokeRequired)
-                {
-                    BeginInvoke(new Action(() => { UpdateStatus(text); }));
-                }
-                else
-                {
-                    //TODO: status text
-                    //StatusLabel.Text = text;
-                }
-            }
-            catch { }
+            //TODO: status text (this form has no status label; posting a message to the UI thread per call, as before, only cost time)
         }
         private void UpdateError(string text)
         {
@@ -2076,23 +2064,23 @@ namespace CodeWalker.Project
                             break;
                         case ".ydr":
                             item.Rank = 1;
-                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYdrFile(file); /* not parsed here: streamed in when needed */ };
-                            item.Commit = () => { var o = (YdrFile)item.Result; if ((o != null) && CurrentProjectFile.AddYdrFile(o)) AddLazyAsset(o); };
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYdrFile(file); item.Size = ProjectRpf.GetLoadedSize(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YdrFile)item.Result; if ((o != null) && CurrentProjectFile.AddYdrFile(o)) AddLazyAsset(o, null, item.Size); };
                             break;
                         case ".ydd":
                             item.Rank = 1;
-                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYddFile(file); /* not parsed here: streamed in when needed */ };
-                            item.Commit = () => { var o = (YddFile)item.Result; if ((o != null) && CurrentProjectFile.AddYddFile(o)) AddLazyAsset(o); };
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYddFile(file); item.Size = ProjectRpf.GetLoadedSize(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YddFile)item.Result; if ((o != null) && CurrentProjectFile.AddYddFile(o)) AddLazyAsset(o, null, item.Size); };
                             break;
                         case ".yft":
                             item.Rank = 1;
-                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYftFile(file); /* not parsed here: streamed in when needed */ };
-                            item.Commit = () => { var o = (YftFile)item.Result; if ((o != null) && CurrentProjectFile.AddYftFile(o)) AddLazyAsset(o); };
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYftFile(file); item.Size = ProjectRpf.GetLoadedSize(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YftFile)item.Result; if ((o != null) && CurrentProjectFile.AddYftFile(o)) AddLazyAsset(o, null, item.Size); };
                             break;
                         case ".ytd":
                             item.Rank = 1;
-                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYtdFile(file); /* not parsed here: streamed in when needed */ };
-                            item.Commit = () => { var o = (YtdFile)item.Result; if ((o != null) && CurrentProjectFile.AddYtdFile(o)) AddLazyAsset(o); };
+                            item.Run = () => { AddFilenameToJenkIndex(file); item.Result = newScratch().AddYtdFile(file); item.Size = ProjectRpf.GetLoadedSize(file); /* not parsed here: streamed in when needed */ };
+                            item.Commit = () => { var o = (YtdFile)item.Result; if ((o != null) && CurrentProjectFile.AddYtdFile(o)) AddLazyAsset(o, null, item.Size); };
                             break;
                         case ".ymap":
                             item.Rank = 2; //after the ytyps, so project archetypes resolve
@@ -2150,11 +2138,11 @@ namespace CodeWalker.Project
         }
 
         //drawables and textures are listed in the project but not parsed; the file cache streams them in when they are drawn
-        private void AddLazyAsset(GameFile o, string filename = null)
+        private void AddLazyAsset(GameFile o, string filename = null, long size = -1)
         {
             if (GameFileCache == null) return;
             var path = filename ?? o.FilePath;
-            long size = ProjectRpf.GetLoadedSize(path); //from the resource header: no need to read the file
+            if (size < 0) size = ProjectRpf.GetLoadedSize(path); //from the resource header: no need to read the file (the project load already did that on its worker threads)
             if (size <= 0) size = 4 << 20;
             GameFileCache.AddProjectLazyFile(o, () => ProjectRpf.ReadAllBytes(path), size);
         }
@@ -2169,6 +2157,7 @@ namespace CodeWalker.Project
             public Action Run;      //worker thread: create + parse the file
             public Action Commit;   //UI thread: add the parsed file to the project
             public object Result;
+            public long Size = -1;  //loaded size of a lazily streamed asset, read on the worker thread
             public Exception Error;
         }
 
@@ -2189,7 +2178,7 @@ namespace CodeWalker.Project
             {
                 if (IsDisposed) { openFilesBusy = false; return; }
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                while ((idx < items.Count) && (sw.ElapsedMilliseconds < 40))
+                while ((idx < items.Count) && (sw.ElapsedMilliseconds < 12)) //short slices keep the frame rate up; 40 ms slices made every frame during a load slow
                 {
                     var item = items[idx++];
                     if (item.Error != null) { errors.Add(item.Path + ": " + item.Error.Message); continue; }

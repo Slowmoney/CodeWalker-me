@@ -4562,20 +4562,33 @@ namespace CodeWalker
 
 
 
+        //Status text arrives from worker threads many times a second. Every Invoke is a message for the UI thread and every
+        //text change re-lays out the status strip, so only the newest text is kept and posted once per UI-thread turn.
+        private string pendingStatus;
+        private int statusPosted;
         private void UpdateStatus(string text)
         {
             try
             {
                 if (InvokeRequired)
                 {
-                    BeginInvoke(new Action(() => { UpdateStatus(text); }));
+                    Volatile.Write(ref pendingStatus, text);
+                    if (Interlocked.Exchange(ref statusPosted, 1) == 0)
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            Interlocked.Exchange(ref statusPosted, 0);
+                            var t = Volatile.Read(ref pendingStatus);
+                            if ((t != null) && (StatusLabel.Text != t)) StatusLabel.Text = t;
+                        }));
+                    }
                 }
-                else
+                else if (StatusLabel.Text != text)
                 {
                     StatusLabel.Text = text;
                 }
             }
-            catch { }
+            catch { Interlocked.Exchange(ref statusPosted, 0); }
         }
         private ProgressBar progressBar; //a real Windows progress bar (green), hosted in the status strip
         private ToolStripControlHost progressHost;
@@ -4616,11 +4629,14 @@ namespace CodeWalker
                 return;
             }
             if (pending > streamPeak) streamPeak = pending;
-            progressBar.Maximum = Math.Max(1, streamPeak);
-            progressBar.Value = Math.Min(progressBar.Maximum, Math.Max(0, streamPeak - pending));
-            progressLabel.Text = "Loading: " + pending + " left";
-            progressHost.Visible = true;
-            progressLabel.Visible = true;
+            int smax = Math.Max(1, streamPeak);
+            if (progressBar.Maximum != smax) progressBar.Maximum = smax;
+            int sval = Math.Min(smax, Math.Max(0, streamPeak - pending));
+            if (progressBar.Value != sval) progressBar.Value = sval;
+            var ptext = "Loading: " + pending + " left";
+            if (progressLabel.Text != ptext) progressLabel.Text = ptext;
+            if (!progressHost.Visible) progressHost.Visible = true;
+            if (!progressLabel.Visible) progressLabel.Visible = true;
         }
         private ToolStripStatusLabel progressLabel;
         private void InitProgressBar()
@@ -4652,11 +4668,12 @@ namespace CodeWalker
                 }
                 if (value < 0) value = 0;
                 if (value > max) value = max;
-                progressBar.Maximum = max;
-                progressBar.Value = value;
-                progressLabel.Text = text ?? ((int)(100L * value / max) + "%");
-                progressHost.Visible = true;
-                progressLabel.Visible = true;
+                if (progressBar.Maximum != max) progressBar.Maximum = max;
+                if (progressBar.Value != value) progressBar.Value = value;
+                var ltext = text ?? ((int)(100L * value / max) + "%");
+                if (progressLabel.Text != ltext) progressLabel.Text = ltext;
+                if (!progressHost.Visible) progressHost.Visible = true;
+                if (!progressLabel.Visible) progressLabel.Visible = true;
             }
             catch { }
         }
@@ -6299,7 +6316,9 @@ namespace CodeWalker
         private void StatsUpdateTimer_Tick(object sender, EventArgs e)
         {
 
-            StatsLabel.Text = Renderer.GetStatusText() + " | " + GetCacheStatsText();
+            //a text change re-lays out the whole status strip, so touch the controls only when something actually changed
+            var stats = Renderer.GetStatusText() + " | " + GetCacheStatsText();
+            if (StatsLabel.Text != stats) StatsLabel.Text = stats;
             UpdateStreamProgress();
 
             if (Renderer.timerunning)
@@ -6309,7 +6328,8 @@ namespace CodeWalker
                 UpdateTimeOfDayLabel();
             }
 
-            CameraPositionTextBox.Text = FloatUtil.GetVector3StringFormat(camera.Position, "0.##");
+            var campos = FloatUtil.GetVector3StringFormat(camera.Position, "0.##");
+            if (CameraPositionTextBox.Text != campos) CameraPositionTextBox.Text = campos;
         }
 
         private void WorldForm_Load(object sender, EventArgs e)

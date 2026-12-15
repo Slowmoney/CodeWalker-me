@@ -468,21 +468,28 @@ namespace CodeWalker.Project
 
 
         //file name lookups for Add*File: a plain List.Contains is O(n), which made opening thousands of files quadratic
-        private readonly Dictionary<List<string>, HashSet<string>> nameSets = new Dictionary<List<string>, HashSet<string>>();
+        private class NameIndex { public HashSet<string> Set; public int Count; } //Count: list length the set was last in step with
+        private readonly Dictionary<List<string>, NameIndex> nameSets = new Dictionary<List<string>, NameIndex>();
         private bool HasName(List<string> list, string name)
         {
-            HashSet<string> set;
-            if (!nameSets.TryGetValue(list, out set) || (set.Count != list.Count))
+            NameIndex ix;
+            if (!nameSets.TryGetValue(list, out ix) || (ix.Count != list.Count))
             {
-                set = new HashSet<string>(list);
-                nameSets[list] = set;
+                //first use, or the list was changed behind our back (loaded from the project file, removals): rebuild once.
+                //(comparing HashSet.Count with List.Count rebuilt it on every call as soon as the list held a duplicate)
+                ix = new NameIndex { Set = new HashSet<string>(list), Count = list.Count };
+                nameSets[list] = ix;
             }
-            return set.Contains(name) && list.Contains(name); //the list stays the source of truth
+            return ix.Set.Contains(name) && list.Contains(name); //the list stays the source of truth
         }
         private void NoteName(List<string> list, string name)
         {
-            HashSet<string> set;
-            if (nameSets.TryGetValue(list, out set)) set.Add(name);
+            NameIndex ix;
+            if (nameSets.TryGetValue(list, out ix) && (ix.Count == list.Count - 1))
+            {
+                ix.Set.Add(name);
+                ix.Count = list.Count;
+            }
         }
 
         public YmapFile AddYmapFile(string filename)

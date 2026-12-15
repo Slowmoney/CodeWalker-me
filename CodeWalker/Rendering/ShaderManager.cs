@@ -587,16 +587,21 @@ namespace CodeWalker.Rendering
 
                 DefScene.SetSceneColour(context);
 
+                DefScene.DebugMode = VertexLightDebugMode;
                 DefScene.RenderLights(context, camera, Shadowmap, GlobalLights);
 
-                if (RenderLODLights.Count > 0) //LOD lights pass
+                if (VertexLightDebugMode != 0)
+                {
+                    //the vertex lighting views show the ambient only: no lamps on top
+                }
+                else if (RenderLODLights.Count > 0) //LOD lights pass
                 {
                     context.OutputMerger.BlendState = bsAdd; //additive blend for lights...
                     context.OutputMerger.DepthStencilState = dsDisableWriteRev;//only render parts behind or at surface
                     DefScene.RenderLights(context, camera, RenderLODLights);
                 }
 
-                if (RenderLights.Count > 0)
+                if ((RenderLights.Count > 0) && (VertexLightDebugMode == 0))
                 {
                     context.OutputMerger.BlendState = bsAdd; //additive blend for lights...
                     context.OutputMerger.DepthStencilState = dsDisableWriteRev;//only render parts behind or at surface
@@ -928,6 +933,22 @@ namespace CodeWalker.Rendering
             return bucket;
         }
 
+
+        /// <summary>The deferred lighting pass's debug view of the vertex lighting (9-12), or 0</summary>
+        private uint VertexLightDebugMode
+        {
+            get
+            {
+                switch (RenderMode)
+                {
+                    case WorldRenderMode.VertexLightNatural: return 9;
+                    case WorldRenderMode.VertexLightArtificial: return 10;
+                    case WorldRenderMode.VertexLightAmbient: return 11;
+                    case WorldRenderMode.VertexLightBlack: return 12;
+                }
+                return 0;
+            }
+        }
 
         private void SetShaderRenderModeParams()
         {

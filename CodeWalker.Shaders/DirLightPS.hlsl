@@ -27,6 +27,17 @@ PS_OUTPUT main(VS_Output input)
     PS_OUTPUT output;
     output.Depth = input.Pos.z;
     
+    if (RenderMode >= 9)
+    {
+        float3 dbg;
+        if (VertexLightDebug(RenderMode, normal.xyz * 2 - 1, diffuse, irradiance, dbg))
+        {
+            output.Colour = float4(dbg, 1);
+            output.Depth = depth;
+            return output;
+        }
+    }
+
     switch (RenderMode)
     {
         case 5: output.Colour = float4(diffuse.rgb, 1); return output;

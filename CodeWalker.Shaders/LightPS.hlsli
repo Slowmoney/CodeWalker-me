@@ -65,6 +65,38 @@ StructuredBuffer<LODLight> LODLights : register(t6);
 
 
 
+//Debug views of the vertex lighting (RenderMode 9-12), shown instead of the lit scene: no sun, no lamps.
+//irradiance.r = natural ambient factor (vertex colour R), irradiance.g = artificial ambient factor (vertex colour G)
+bool VertexLightDebug(uint mode, float3 norm, float4 diffuse, float4 irradiance, out float3 colour)
+{
+    colour = 0;
+    if (mode == 9) //natural (R), grey
+    {
+        colour = irradiance.rrr;
+        return true;
+    }
+    if (mode == 10) //artificial (G), grey
+    {
+        colour = irradiance.ggg;
+        return true;
+    }
+    if (mode == 11) //what is left in the shade: texture * (natural ambient * R + artificial ambient * G)
+    {
+        float3 fc = saturate(diffuse.rgb);
+        colour = AmbientLight(fc, norm.z, GlobalLights.LightNaturalAmbUp, GlobalLights.LightNaturalAmbDown, irradiance.r);
+        colour += AmbientLight(fc, norm.z, GlobalLights.LightArtificialAmbUp, GlobalLights.LightArtificialAmbDown, saturate(irradiance.g));
+        return true;
+    }
+    if (mode == 12) //black vertices (both R and G nearly 0) in bright magenta, the rest as dim grey
+    {
+        float grey = dot(saturate(diffuse.rgb), float3(0.3, 0.59, 0.11)) * 0.5;
+        bool black = (irradiance.r < 5.0 / 255.0) && (irradiance.g < 5.0 / 255.0);
+        colour = black ? float3(1, 0, 1) : grey.xxx;
+        return true;
+    }
+    return false;
+}
+
 float3 GetReflectedDir(float3 camRel, float3 norm)
 {
     float3 incident = normalize(camRel);

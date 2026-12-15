@@ -48,6 +48,7 @@ namespace CodeWalker
             {
                 new[] { "Show ladders", "LaddersCheckBox" },
                 new[] { "Show doors", "DoorsCheckBox" },
+                new[] { "Show light culling planes (magenta: plane, green: lit side, yellow: to the light)", "LightCullPlanesCheckBox" },
                 new[] { "Show collision meshes", "CollisionMeshesCheckBox" },
                 new[] { "Show skeletons", "SkeletonsCheckBox" },
                 new[] { "Show selection bounds", "SelectionBoundsCheckBox" },

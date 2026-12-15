@@ -115,6 +115,11 @@ namespace CodeWalker.Rendering
         public bool renderladders = false; //render CExtensionDefLadder archetype extensions
         public float renderladdersmaxdist = 250.0f;
         public List<VertexTypePC> LadderLineVerts = new List<VertexTypePC>();
+        public bool renderlightcullplanes = false; //draw the culling plane of drawable lights that use one (LightAttributes flag 0x40000)
+        public float renderlightcullplanesmaxdist = 200.0f;
+        public List<VertexTypePC> LightCullPlaneLineVerts = new List<VertexTypePC>();
+        public volatile LightLeakLine[] LightLeakLines; //the selected light's rays that go through surfaces (world positions), set by the world form
+        public int lightcullplanesdrawn = 0;
         public bool renderdoors = false; //mark archetypes that have "Enable Door Physics" set (MODEL_USES_DOOR_PHYSICS): a box around the door and a line along its hinge
         public float renderdoorsmaxdist = 400.0f;
         public List<VertexTypePC> DoorLineVerts = new List<VertexTypePC>();
@@ -302,6 +307,8 @@ namespace CodeWalker.Rendering
             SelectionTriVerts.Clear();
             LadderLineVerts.Clear();
             DoorLineVerts.Clear();
+            LightCullPlaneLineVerts.Clear();
+            lightcullplanesdrawn = 0;
             doorsdrawn = 0;
             laddersdrawn = 0;
             ladderarchetypes = 0;
@@ -415,6 +422,10 @@ namespace CodeWalker.Rendering
             if (renderdoors)
             {
                 res += string.Format(", Doors: {0}", doorsdrawn);
+            }
+            if (renderlightcullplanes)
+            {
+                res += string.Format(", Light culling planes: {0}", lightcullplanesdrawn);
             }
             return res;
         }
@@ -1326,6 +1337,20 @@ namespace CodeWalker.Rendering
             {
                 shaders.SetDepthStencilMode(context, DepthStencilMode.DisableAll);
                 pshader.RenderLines(context, DoorLineVerts, camera, shaders.GlobalLights);
+            }
+            var leaklines = LightLeakLines;
+            if (leaklines != null)
+            {
+                foreach (var ll in leaklines)
+                {
+                    LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = ll.A, Colour = ll.Colour });
+                    LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = ll.B, Colour = ll.Colour });
+                }
+            }
+            if (LightCullPlaneLineVerts.Count > 0)
+            {
+                shaders.SetDepthStencilMode(context, DepthStencilMode.DisableAll);
+                pshader.RenderLines(context, LightCullPlaneLineVerts, camera, shaders.GlobalLights);
             }
 
             shaders.SetDepthStencilMode(context, clip ? DepthStencilMode.Enabled : DepthStencilMode.DisableAll);
@@ -3270,6 +3295,93 @@ namespace CodeWalker.Rendering
                 AddDoorLine(mid - dx, mid - dx * 0.85f - dy, cbox);
             }
         }
+        public const uint LightFlagUseCullPlane = 0x40000u;
+
+        public static LightAttributes[] GetDrawableLightAttributes(DrawableBase d)
+        {
+            var lights = (d as Drawable)?.LightAttributes?.data_items;
+            var fd = d as FragDrawable;
+            if ((lights == null) && (fd != null) && (fd.OwnerFragment?.Drawable == fd))
+            {
+                lights = fd.OwnerFragment.LightAttributes?.data_items;
+            }
+            return lights;
+        }
+
+        /// <summary>The culling plane of a light, in the model's space. The light shader skips a pixel when dot(lightPos - pixelPos, normal) - offset > 0,
+        /// so the plane is at lightPos - normal * offset (for a unit normal) and the lit side is where the normal points.
+        /// Returns the plane's centre, its unit normal, two unit axes in the plane and the half size of the quad drawn for it.</summary>
+        public static bool GetLightCullPlane(LightAttributes l, Vector3 lightPos, out Vector3 center, out Vector3 n, out Vector3 u, out Vector3 v, out float half)
+        {
+            center = lightPos; u = Vector3.UnitX; v = Vector3.UnitY; half = 1.0f;
+            var raw = l.CullingPlaneNormal;
+            float len2 = raw.LengthSquared();
+            n = Vector3.UnitZ;
+            if (len2 < 1e-8f) return false;
+            n = raw / (float)Math.Sqrt(len2);
+            center = lightPos - raw * (l.CullingPlaneOffset / len2);
+            var up = (Math.Abs(n.Z) < 0.95f) ? Vector3.UnitZ : Vector3.UnitX;
+            u = Vector3.Normalize(Vector3.Cross(n, up));
+            v = Vector3.Cross(n, u);
+            half = Math.Max(0.5f, Math.Min(l.Falloff * 0.5f, 5.0f));
+            return true;
+        }
+
+        private void RenderLightCullPlanes(Renderable rndbl, Vector3 camrel, Quaternion orientation)
+        {
+            //for every light of the drawable that has the "use cull plane" flag: the plane as a square (magenta) with its diagonals, an arrow to the lit side
+            //(green) and a line from the light to the plane (yellow). Everything is drawn in front of the scene so the plane is visible from inside the model.
+            var lights = rndbl.Lights;
+            if (lights == null) return;
+            uint cplane = (uint)new Color4(1.0f, 0.2f, 1.0f, 1.0f).ToRgba();
+            uint clit = (uint)new Color4(0.2f, 1.0f, 0.3f, 1.0f).ToRgba();
+            uint cline = (uint)new Color4(1.0f, 0.9f, 0.1f, 1.0f).ToRgba();
+            for (int i = 0; i < lights.Length; i++)
+            {
+                var rl = lights[i];
+                var l = rl.OwnerLight;
+                if ((l == null) || ((l.Flags & LightFlagUseCullPlane) == 0)) continue;
+                var lp = rl.Position;
+                if (rl.Bone != null) lp = rl.Bone.AnimTransform.Multiply(lp);
+                if (!GetLightCullPlane(l, lp, out Vector3 c, out Vector3 n, out Vector3 u, out Vector3 v, out float half)) continue;
+
+                Vector3 W(Vector3 p) => camrel + orientation.Multiply(p);
+                var c0 = W(c - u * half - v * half);
+                var c1 = W(c + u * half - v * half);
+                var c2 = W(c + u * half + v * half);
+                var c3 = W(c - u * half + v * half);
+                AddLightCullLine(c0, c1, cplane);
+                AddLightCullLine(c1, c2, cplane);
+                AddLightCullLine(c2, c3, cplane);
+                AddLightCullLine(c3, c0, cplane);
+                AddLightCullLine(c0, c2, cplane);
+                AddLightCullLine(c1, c3, cplane);
+
+                var tip = c + n * (half * 0.8f);
+                AddLightCullLine(W(c), W(tip), clit);
+                AddLightCullLine(W(tip), W(tip - n * (half * 0.2f) + u * (half * 0.12f)), clit);
+                AddLightCullLine(W(tip), W(tip - n * (half * 0.2f) - u * (half * 0.12f)), clit);
+                AddLightCullLine(W(tip), W(tip - n * (half * 0.2f) + v * (half * 0.12f)), clit);
+                AddLightCullLine(W(tip), W(tip - n * (half * 0.2f) - v * (half * 0.12f)), clit);
+
+                AddLightCullLine(W(lp), W(c), cline);
+                lightcullplanesdrawn++;
+            }
+        }
+        public struct LightLeakLine
+        {
+            public Vector3 A;
+            public Vector3 B;
+            public uint Colour;
+        }
+
+        private void AddLightCullLine(Vector3 p1, Vector3 p2, uint col)
+        {
+            //the path shader subtracts the camera position itself, so lines need world positions (p1/p2 are camera-relative here)
+            LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = p1 + camera.Position, Colour = col });
+            LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = p2 + camera.Position, Colour = col });
+        }
+
         private void AddDoorLine(Vector3 p1, Vector3 p2, uint col)
         {
             //the path shader subtracts the camera position itself, so lines need world positions (p1/p2 are camera-relative here)
@@ -3532,6 +3644,11 @@ namespace CodeWalker.Rendering
             if (renderskeletons && rndbl.HasSkeleton)
             {
                 RenderSkeleton(rndbl, entity);
+            }
+
+            if (renderlightcullplanes && (rndbl.Lights != null) && (distance < renderlightcullplanesmaxdist))
+            {
+                RenderLightCullPlanes(rndbl, camrel, orientation);
             }
 
             if (renderlights && shaders.deferred && (rndbl.Lights != null))
@@ -4431,6 +4548,10 @@ namespace CodeWalker.Rendering
         VertexTangents = 3,
         VertexColour = 4,
         TextureCoord = 5,
+        VertexLightNatural = 6,     //deferred shading only: vertex colour R (natural ambient) in grey
+        VertexLightArtificial = 7,  //vertex colour G (artificial ambient) in grey
+        VertexLightAmbient = 8,     //texture lit by the ambient light only (no sun, no lamps)
+        VertexLightBlack = 9,       //vertices with R and G near 0 in magenta
     }
 
 

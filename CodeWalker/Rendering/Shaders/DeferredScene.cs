@@ -375,6 +375,8 @@ namespace CodeWalker.Rendering
             context.Rasterizer.SetViewport(Viewport);
         }
 
+        public uint DebugMode = 0; //the sun pass shows a vertex lighting view instead of the lit scene (see VertexLightDebug in LightPS.hlsli)
+
         public void RenderLights(DeviceContext context, Camera camera, Shadowmap globalShadows, ShaderGlobalLights globalLights)
         {
 
@@ -400,7 +402,7 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.ViewProjInv = Matrix.Transpose(camera.ViewProjInvMatrix);
             LightPSVars.Vars.CameraPos = Vector4.Zero;
             LightPSVars.Vars.EnableShadows = (globalShadows != null) ? 1u : 0u;
-            LightPSVars.Vars.RenderMode = 0;
+            LightPSVars.Vars.RenderMode = DebugMode; //0, or 9-12: the vertex lighting views
             LightPSVars.Vars.RenderModeIndex = 1;
             LightPSVars.Vars.RenderSamplerCoord = 0;
             LightPSVars.Vars.LightType = 0;

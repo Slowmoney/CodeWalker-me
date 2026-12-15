@@ -273,6 +273,7 @@ namespace CodeWalker
 
             SelectionModeComboBox.SelectedIndex = 0; //Entity mode
             ShowSelectedExtensionTab(false);
+            InitLightTools();
 
             toolspanellastwidth = ToolsPanel.Width * 2; //default expanded size
 
@@ -1230,7 +1231,7 @@ namespace CodeWalker
             Vector3 camrel = CurMouseHit.CamRel;
             Vector3 scale = Vector3.One;
             Quaternion ori = Quaternion.Identity;
-            bool ext = (CurMouseHit.ArchetypeExtension != null) || (CurMouseHit.EntityExtension != null) || (CurMouseHit.CollisionBounds != null);
+            bool ext = (CurMouseHit.ArchetypeExtension != null) || (CurMouseHit.EntityExtension != null) || (CurMouseHit.DrawableLight != null) || (CurMouseHit.CollisionBounds != null);
             if (CurMouseHit.EntityDef != null)
             {
                 scale = ext ? Vector3.One : CurMouseHit.EntityDef.Scale;
@@ -1561,7 +1562,7 @@ namespace CodeWalker
                 bbmin = selectionItem.MloRoomDef._Data.bbMin;
                 bbmax = selectionItem.MloRoomDef._Data.bbMax;   
             }
-            if ((selectionItem.ArchetypeExtension != null) || (selectionItem.EntityExtension != null) || (selectionItem.CollisionBounds != null))
+            if ((selectionItem.ArchetypeExtension != null) || (selectionItem.EntityExtension != null) || (selectionItem.DrawableLight != null) || (selectionItem.CollisionBounds != null))
             {
                 bbmin = selectionItem.AABB.Minimum;
                 bbmax = selectionItem.AABB.Maximum;
@@ -2384,7 +2385,8 @@ namespace CodeWalker
             Renderer.RenderedDrawablesListEnable =
                 ((SelectionMode == MapSelectionMode.Entity) && MouseSelectEnabled) ||
                 (SelectionMode == MapSelectionMode.EntityExtension) ||
-                (SelectionMode == MapSelectionMode.ArchetypeExtension);
+                (SelectionMode == MapSelectionMode.ArchetypeExtension) ||
+                (SelectionMode == MapSelectionMode.DrawableLight);
 
             Renderer.RenderedBoundCompsListEnable = (SelectionMode == MapSelectionMode.Collision);
 
@@ -2488,13 +2490,55 @@ namespace CodeWalker
 
 
 
-            if ((SelectionMode == MapSelectionMode.EntityExtension) || (SelectionMode == MapSelectionMode.ArchetypeExtension))
+            if ((SelectionMode == MapSelectionMode.EntityExtension) || (SelectionMode == MapSelectionMode.ArchetypeExtension) || (SelectionMode == MapSelectionMode.DrawableLight))
             {
                 //transform the mouse ray into the entity space.
                 orinv = Quaternion.Invert(orientation);
                 mraytrn = new Ray();
                 mraytrn.Position = orinv.Multiply(camera.MouseRay.Position-camrel);
                 mraytrn.Direction = orinv.Multiply(camera.MouseRay.Direction);
+
+                if (SelectionMode == MapSelectionMode.DrawableLight)
+                {
+                    //the culling plane of every light that uses one is a thin box around the plane's square
+                    var dlights = Renderer.GetDrawableLightAttributes(drawable);
+                    if (dlights != null)
+                    {
+                        foreach (var dl in dlights)
+                        {
+                            if ((dl == null) || ((dl.Flags & Renderer.LightFlagUseCullPlane) == 0)) continue;
+                            if (!Renderer.GetLightCullPlane(dl, dl.Position, out Vector3 pc, out Vector3 pn, out Vector3 pu, out Vector3 pv, out float ph)) continue;
+                            var pmin = new Vector3(float.MaxValue);
+                            var pmax = new Vector3(float.MinValue);
+                            for (int ci = 0; ci < 4; ci++)
+                            {
+                                var corner = pc + pu * (((ci & 1) == 0) ? -ph : ph) + pv * (((ci & 2) == 0) ? -ph : ph);
+                                pmin = Vector3.Min(pmin, corner);
+                                pmax = Vector3.Max(pmax, corner);
+                            }
+                            MapBox mb = new MapBox();
+                            mb.BBMin = (pmin - 0.1f) * scale;
+                            mb.BBMax = (pmax + 0.1f) * scale;
+                            mb.CamRelPos = camrel;
+                            mb.Orientation = orientation;
+                            mb.Scale = Vector3.One;
+                            Renderer.BoundingBoxes.Add(mb);
+
+                            bbox.Minimum = mb.BBMin;
+                            bbox.Maximum = mb.BBMax;
+                            if (mraytrn.Intersects(ref bbox, out hitdist) && (hitdist < CurMouseHit.HitDist) && (hitdist > 0))
+                            {
+                                CurMouseHit.EntityDef = entity;
+                                CurMouseHit.Archetype = arche;
+                                CurMouseHit.DrawableLight = dl;
+                                CurMouseHit.HitDist = hitdist;
+                                CurMouseHit.CamRel = camrel;
+                                CurMouseHit.AABB = bbox;
+                            }
+                        }
+                    }
+                    return; //only test lights when in select light mode...
+                }
 
                 if (SelectionMode == MapSelectionMode.EntityExtension)
                 {
@@ -3902,6 +3946,12 @@ namespace CodeWalker
                 SelExtensionPropertyGrid.SelectedObject = item.ArchetypeExtension;
                 ShowSelectedExtensionTab(true);
             }
+            else if (item.DrawableLight != null)
+            {
+                SelExtensionPropertyGrid.SelectedObject = item.DrawableLight;
+                ShowSelectedExtensionTab(true, "Light");
+                UpdateLightTools(item);
+            }
             else if (item.CollisionVertex != null)
             {
                 SelExtensionPropertyGrid.SelectedObject = item.CollisionVertex;
@@ -3960,6 +4010,7 @@ namespace CodeWalker
         private void ShowSelectedExtensionTab(bool show, string text = "Ext")
         {
             SelectionExtensionTabPage.Text = text;
+            if (!show || (text != "Light")) UpdateLightTools(default(MapSelection), false);
             if (show)
             {
                 if (!SelectionTabControl.TabPages.Contains(SelectionExtensionTabPage))
@@ -5892,6 +5943,10 @@ namespace CodeWalker
                     mode = MapSelectionMode.ArchetypeExtension;
                     ToolbarSelectArchetypeExtensionButton.Checked = true;
                     break;
+                case "Drawable Light":
+                    mode = MapSelectionMode.DrawableLight;
+                    ToolbarSelectDrawableLightButton.Checked = true;
+                    break;
                 case "Time Cycle Modifier":
                     mode = MapSelectionMode.TimeCycleModifier;
                     ToolbarSelectTimeCycleModifierButton.Checked = true;
@@ -7330,6 +7385,18 @@ namespace CodeWalker
                     Renderer.shaders.RenderMode = WorldRenderMode.VertexColour;
                     Renderer.shaders.RenderVertexColourIndex = 3;
                     break;
+                case "Ambient: natural (R)":
+                    Renderer.shaders.RenderMode = WorldRenderMode.VertexLightNatural;
+                    break;
+                case "Ambient: artificial (G)":
+                    Renderer.shaders.RenderMode = WorldRenderMode.VertexLightArtificial;
+                    break;
+                case "Ambient: result":
+                    Renderer.shaders.RenderMode = WorldRenderMode.VertexLightAmbient;
+                    break;
+                case "Black vertices":
+                    Renderer.shaders.RenderMode = WorldRenderMode.VertexLightBlack;
+                    break;
                 case "Texture coord 1":
                     Renderer.shaders.RenderMode = WorldRenderMode.TextureCoord;
                     Renderer.shaders.RenderTextureCoordIndex = 1;
@@ -7385,6 +7452,11 @@ namespace CodeWalker
         private void DoorsCheckBox_CheckedChanged(object sender, EventArgs e)
         {
             Renderer.renderdoors = DoorsCheckBox.Checked;
+        }
+
+        private void LightCullPlanesCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            Renderer.renderlightcullplanes = LightCullPlanesCheckBox.Checked;
         }
 
         private void CollisionMeshRangeTrackBar_Scroll(object sender, EventArgs e)
@@ -7791,6 +7863,12 @@ namespace CodeWalker
         private void ToolbarSelectArchetypeExtensionButton_Click(object sender, EventArgs e)
         {
             SetSelectionMode("Archetype Extension");
+            SetMouseSelect(true);
+        }
+
+        private void ToolbarSelectDrawableLightButton_Click(object sender, EventArgs e)
+        {
+            SetSelectionMode("Drawable Light");
             SetMouseSelect(true);
         }
 

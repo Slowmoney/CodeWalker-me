@@ -45,7 +45,11 @@ PS_OUTPUT main(VS_Output input)
         float3 camRel = cpos.xyz * (1 / cpos.w);
         float3 norm = normal.xyz * 2 - 1;
         
-        float3 colour = DeferredDirectionalLight(camRel, norm, diffuse, specular, irradiance);
+        float3 colour;
+        if ((RenderMode < 9) || !VertexLightDebug(RenderMode, norm, diffuse, irradiance, colour))
+        {
+            colour = DeferredDirectionalLight(camRel, norm, diffuse, specular, irradiance);
+        }
         
         c += colour;
         d += depth;

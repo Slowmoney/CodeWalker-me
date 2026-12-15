@@ -38,6 +38,7 @@ namespace CodeWalker
         Occlusion = 19,
         CalmingQuad = 20,
         WaveQuad = 21,
+        DrawableLight = 22,
     }
 
 
@@ -52,6 +53,7 @@ namespace CodeWalker
         public DrawableGeometry Geometry { get; set; }
         public MetaWrapper EntityExtension { get; set; }
         public MetaWrapper ArchetypeExtension { get; set; }
+        public LightAttributes DrawableLight { get; set; } //a light inside a ydr/yft, picked by its culling plane
         public YmapTimeCycleModifier TimeCycleModifier { get; set; }
         public YmapCarGen CarGenerator { get; set; }
         public YmapGrassInstanceBatch GrassBatch { get; set; }
@@ -101,6 +103,7 @@ namespace CodeWalker
                     (Geometry != null) ||
                     (EntityExtension != null) ||
                     (ArchetypeExtension != null) ||
+                    (DrawableLight != null) ||
                     (TimeCycleModifier != null) ||
                     (CarGenerator != null) ||
                     (GrassBatch != null) ||
@@ -138,6 +141,7 @@ namespace CodeWalker
                 || (Drawable != mhit.Drawable)
                 || (TimeCycleModifier != mhit.TimeCycleModifier)
                 || (ArchetypeExtension != mhit.ArchetypeExtension)
+                || (DrawableLight != mhit.DrawableLight)
                 || (EntityExtension != mhit.EntityExtension)
                 || (CarGenerator != mhit.CarGenerator)
                 || (MloEntityDef != mhit.MloEntityDef)
@@ -167,6 +171,7 @@ namespace CodeWalker
                 || (Drawable != null)
                 || (TimeCycleModifier != null)
                 || (ArchetypeExtension != null)
+                || (DrawableLight != null)
                 || (EntityExtension != null)
                 || (CarGenerator != null)
                 || (MloEntityDef != null)
@@ -200,6 +205,7 @@ namespace CodeWalker
             Geometry = null;
             EntityExtension = null;
             ArchetypeExtension = null;
+            DrawableLight = null;
             TimeCycleModifier = null;
             CarGenerator = null;
             GrassBatch = null;
@@ -337,6 +343,10 @@ namespace CodeWalker
             if (ArchetypeExtension != null)
             {
                 name += ": " + ArchetypeExtension.Name;
+            }
+            if (DrawableLight != null)
+            {
+                name += ": light culling plane";
             }
             return name;
         }

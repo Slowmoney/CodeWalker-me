@@ -126,6 +126,9 @@ namespace CodeWalker.Project
             var viewProblemsMenu = new ToolStripMenuItem("Problems") { Name = "ViewProblemsMenu" };
             viewProblemsMenu.Click += (s, e) => ShowProblemsPanel(true);
             ViewMenu.DropDownItems.Add(viewProblemsMenu);
+            var viewLightsMenu = new ToolStripMenuItem("Lights") { Name = "ViewLightsMenu" };
+            viewLightsMenu.Click += (s, e) => ShowLightsPanel();
+            ViewMenu.DropDownItems.Add(viewLightsMenu);
 
             SetTheme(Settings.Default.ProjectWindowTheme, false);
             ShowDefaultPanels();
@@ -4795,6 +4798,16 @@ namespace CodeWalker.Project
             if (f == null) return;
             ShowProjectExplorer();
             ProjectExplorer?.TrySelectFileTreeNode(f);
+        }
+        /// <summary>The lights of the project's models near the camera</summary>
+        public void ShowLightsPanel()
+        {
+            LightsPanel panel = null;
+            ShowPanel(true,
+                () => { return new LightsPanel(this); }, //createFunc
+                (p) => { panel = p; }, //updateFunc
+                (p) => { return true; }); //findFunc
+            panel?.Refresh_();
         }
         /// <summary>The problems list (LOD hierarchy, missing assets...); run = starts the check right away</summary>
         public void ShowProblemsPanel(bool run)

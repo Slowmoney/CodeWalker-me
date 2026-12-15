@@ -140,6 +140,7 @@ namespace CodeWalker
             this.CollisionMeshesCheckBox = new System.Windows.Forms.CheckBox();
             this.LaddersCheckBox = new System.Windows.Forms.CheckBox();
             this.DoorsCheckBox = new System.Windows.Forms.CheckBox();
+            this.LightCullPlanesCheckBox = new System.Windows.Forms.CheckBox();
             this.FullScreenCheckBox = new System.Windows.Forms.CheckBox();
             this.TimedEntitiesCheckBox = new System.Windows.Forms.CheckBox();
             this.FieldOfViewTrackBar = new System.Windows.Forms.TrackBar();
@@ -259,6 +260,7 @@ namespace CodeWalker
             this.ToolbarSelectEntityButton = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolbarSelectEntityExtensionButton = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolbarSelectArchetypeExtensionButton = new System.Windows.Forms.ToolStripMenuItem();
+            this.ToolbarSelectDrawableLightButton = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolbarSelectTimeCycleModifierButton = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolbarSelectCarGeneratorButton = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolbarSelectGrassButton = new System.Windows.Forms.ToolStripMenuItem();
@@ -1913,6 +1915,10 @@ namespace CodeWalker
             "Vertex tangents",
             "Vertex colour 1",
             "Vertex colour 2",
+            "Ambient: natural (R)",
+            "Ambient: artificial (G)",
+            "Ambient: result",
+            "Black vertices",
             "Texture coord 1",
             "Texture coord 2",
             "Texture coord 3"});
@@ -2021,6 +2027,7 @@ namespace CodeWalker
             this.OptionsHelpersTabPage.Controls.Add(this.label33);
             this.OptionsHelpersTabPage.Controls.Add(this.SnapGridSizeUpDown);
             this.OptionsHelpersTabPage.Controls.Add(this.label26);
+            this.OptionsHelpersTabPage.Controls.Add(this.LightCullPlanesCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.SkeletonsCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.AudioOuterBoundsCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.PopZonesCheckBox);
@@ -2111,6 +2118,17 @@ namespace CodeWalker
             this.label26.TabIndex = 29;
             this.label26.Text = "Snap grid size:";
             // 
+            // LightCullPlanesCheckBox
+            //
+            this.LightCullPlanesCheckBox.AutoSize = true;
+            this.LightCullPlanesCheckBox.Location = new System.Drawing.Point(10, 480);
+            this.LightCullPlanesCheckBox.Name = "LightCullPlanesCheckBox";
+            this.LightCullPlanesCheckBox.Size = new System.Drawing.Size(140, 17);
+            this.LightCullPlanesCheckBox.TabIndex = 39;
+            this.LightCullPlanesCheckBox.Text = "Show light culling planes";
+            this.LightCullPlanesCheckBox.UseVisualStyleBackColor = true;
+            this.LightCullPlanesCheckBox.CheckedChanged += new System.EventHandler(this.LightCullPlanesCheckBox_CheckedChanged);
+            //
             // SkeletonsCheckBox
             // 
             this.SkeletonsCheckBox.AutoSize = true;
@@ -3122,6 +3140,7 @@ namespace CodeWalker
             this.ToolbarSelectEntityButton,
             this.ToolbarSelectEntityExtensionButton,
             this.ToolbarSelectArchetypeExtensionButton,
+            this.ToolbarSelectDrawableLightButton,
             this.ToolbarSelectTimeCycleModifierButton,
             this.ToolbarSelectCarGeneratorButton,
             this.ToolbarSelectGrassButton,
@@ -3167,6 +3186,13 @@ namespace CodeWalker
             this.ToolbarSelectArchetypeExtensionButton.Size = new System.Drawing.Size(185, 22);
             this.ToolbarSelectArchetypeExtensionButton.Text = "Archetype Extension";
             this.ToolbarSelectArchetypeExtensionButton.Click += new System.EventHandler(this.ToolbarSelectArchetypeExtensionButton_Click);
+            // 
+            // ToolbarSelectDrawableLightButton
+            // 
+            this.ToolbarSelectDrawableLightButton.Name = "ToolbarSelectDrawableLightButton";
+            this.ToolbarSelectDrawableLightButton.Size = new System.Drawing.Size(185, 22);
+            this.ToolbarSelectDrawableLightButton.Text = "Drawable Light (culling plane)";
+            this.ToolbarSelectDrawableLightButton.Click += new System.EventHandler(this.ToolbarSelectDrawableLightButton_Click);
             // 
             // ToolbarSelectTimeCycleModifierButton
             // 
@@ -3835,6 +3861,7 @@ namespace CodeWalker
         private System.Windows.Forms.CheckBox CollisionMeshesCheckBox;
         private System.Windows.Forms.CheckBox LaddersCheckBox;
         private System.Windows.Forms.CheckBox DoorsCheckBox;
+        private System.Windows.Forms.CheckBox LightCullPlanesCheckBox;
         private System.Windows.Forms.Label label12;
         private System.Windows.Forms.TrackBar CollisionMeshRangeTrackBar;
         private System.Windows.Forms.CheckBox CollisionMeshLayer2CheckBox;
@@ -3959,6 +3986,7 @@ namespace CodeWalker
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectEntityButton;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectEntityExtensionButton;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectArchetypeExtensionButton;
+        private System.Windows.Forms.ToolStripMenuItem ToolbarSelectDrawableLightButton;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectTimeCycleModifierButton;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectCarGeneratorButton;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectGrassButton;

@@ -961,6 +961,68 @@ namespace CodeWalker.GameFiles
                      new MetaStructureEntryInfo_s(MetaName.canGetOffAtTop, 88, MetaStructureEntryDataType.Boolean, 0, 0, 0),
                      new MetaStructureEntryInfo_s(MetaName.canGetOffAtBottom, 89, MetaStructureEntryDataType.Boolean, 0, 0, 0)
                     );
+                case MetaName.CExtensionDefDecal:
+                    return new MetaStructureInfo(MetaName.CExtensionDefDecal, 2653429850, 1024, 96,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetRotation, 32, MetaStructureEntryDataType.Float_XYZW, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.decalName, 48, MetaStructureEntryDataType.CharPointer, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.decalType, 64, MetaStructureEntryDataType.SignedInt, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.boneTag, 68, MetaStructureEntryDataType.SignedInt, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.scale, 72, MetaStructureEntryDataType.Float, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.probability, 76, MetaStructureEntryDataType.SignedInt, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.flags, 80, MetaStructureEntryDataType.SignedInt, 0, 0, 0)
+                    );
+                case MetaName.CExtensionDefSwayableEffect:
+                    return new MetaStructureInfo(MetaName.CExtensionDefSwayableEffect, 2731566914, 1024, 64,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.boneTag, 32, MetaStructureEntryDataType.SignedInt, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.lowWindSpeed, 36, MetaStructureEntryDataType.Float, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.lowWindAmplitude, 40, MetaStructureEntryDataType.Float, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.highWindSpeed, 44, MetaStructureEntryDataType.Float, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.highWindAmplitude, 48, MetaStructureEntryDataType.Float, 0, 0, 0)
+                    );
+                case MetaName.CExtensionDefClimbHandHold:
+                    return new MetaStructureInfo(MetaName.CExtensionDefClimbHandHold, 3020842301, 1024, 80,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.left, 32, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.right, 48, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.normal, 64, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0)
+                    );
+                case MetaName.CExtensionDefWalkDontWalk:
+                    return new MetaStructureInfo(MetaName.CExtensionDefWalkDontWalk, 2383039928, 1024, 32,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0)
+                    );
+                case MetaName.CExtensionDefLight:
+                    return new MetaStructureInfo(MetaName.CExtensionDefLight, 2383039928, 1024, 32,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0)
+                    );
+                case MetaName.CExtensionDefScript:
+                    return new MetaStructureInfo(MetaName.CExtensionDefScript, 664641997, 1024, 64,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.scriptName, 32, MetaStructureEntryDataType.CharPointer, 0, 0, 0),
+                     new MetaStructureEntryInfo_s((MetaName)MetaTypeName.ARRAYINFO, 0, MetaStructureEntryDataType.Structure, 0, 0, MetaName.CExtensionDefScriptChild),
+                     new MetaStructureEntryInfo_s(MetaName.children, 48, MetaStructureEntryDataType.Array, 0, 3, 0)
+                    );
+                case MetaName.CExtensionDefScriptChild:
+                    return new MetaStructureInfo(MetaName.CExtensionDefScriptChild, 1191348259, 1024, 32,
+                     new MetaStructureEntryInfo_s(MetaName.position, 0, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.rotationZ, 16, MetaStructureEntryDataType.Float, 0, 0, 0)
+                    );
+                case MetaName.CExtensionDefScrollbars:
+                    return new MetaStructureInfo(MetaName.CExtensionDefScrollbars, 1505839861, 1024, 64,
+                     new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.offsetPosition, 16, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.height, 32, MetaStructureEntryDataType.Float, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.scrollbarsType, 36, MetaStructureEntryDataType.SignedInt, 0, 0, 0),
+                     new MetaStructureEntryInfo_s((MetaName)MetaTypeName.ARRAYINFO, 0, MetaStructureEntryDataType.Float_XYZ, 0, 0, 0),
+                     new MetaStructureEntryInfo_s(MetaName.points, 40, MetaStructureEntryDataType.Array, 0, 4, 0)
+                    );
                 case MetaName.CExtensionDefBuoyancy:
                     return new MetaStructureInfo(MetaName.CExtensionDefBuoyancy, 2383039928, 1024, 32,
                      new MetaStructureEntryInfo_s(MetaName.name, 8, MetaStructureEntryDataType.Hash, 0, 0, 0),
@@ -1944,6 +2006,27 @@ namespace CodeWalker.GameFiles
                             break;
                         case MetaName.CExtensionDefWindDisturbance:
                             ext = new MCExtensionDefWindDisturbance();// MetaExtension<CExtensionDefWindDisturbance>(h, GetData<CExtensionDefWindDisturbance>(block, extptr));
+                            break;
+                        case MetaName.CExtensionDefDecal:
+                            ext = new MCExtensionDefDecal();
+                            break;
+                        case MetaName.CExtensionDefSwayableEffect:
+                            ext = new MCExtensionDefSwayableEffect();
+                            break;
+                        case MetaName.CExtensionDefClimbHandHold:
+                            ext = new MCExtensionDefClimbHandHold();
+                            break;
+                        case MetaName.CExtensionDefWalkDontWalk:
+                            ext = new MCExtensionDefWalkDontWalk();
+                            break;
+                        case MetaName.CExtensionDefLight:
+                            ext = new MCExtensionDefLight();
+                            break;
+                        case MetaName.CExtensionDefScript:
+                            ext = new MCExtensionDefScript();
+                            break;
+                        case MetaName.CExtensionDefScrollbars:
+                            ext = new MCExtensionDefScrollbars();
                             break;
                         case MetaName.CExtensionDefProcObject:
                             ext = new MCExtensionDefProcObject();// MetaExtension<CExtensionDefProcObject>(h, GetData<CExtensionDefProcObject>(block, extptr));
@@ -3403,6 +3486,398 @@ namespace CodeWalker.GameFiles
         public override string ToString()
         {
             return _Data.ToString();
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefDecal //96 bytes, Key:2653429850
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+        public Vector4 offsetRotation { get; set; } //32   32: Float_XYZW: 0: offsetRotation
+        public CharPointer decalName { get; set; } //48   48: CharPointer: 0: decalName
+        public int decalType { get; set; } //64   64: SignedInt: 0: decalType
+        public int boneTag { get; set; } //68   68: SignedInt: 0: boneTag
+        public float scale { get; set; } //72   72: Float: 0: scale
+        public int probability { get; set; } //76   76: SignedInt: 0: probability
+        public int flags { get; set; } //80   80: SignedInt: 0: flags
+        public uint Unused4 { get; set; }//84
+        public uint Unused5 { get; set; }//88
+        public uint Unused6 { get; set; }//92
+
+        public override string ToString()
+        {
+            return "CExtensionDefDecal - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefDecal : MetaWrapper
+    {
+        public CExtensionDefDecal _Data;
+        public CExtensionDefDecal Data { get { return _Data; } }
+
+        public string decalName { get; set; }
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefDecal>(meta, ptr);
+            decalName = MetaTypes.GetString(meta, _Data.decalName);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            if (decalName != null)
+            {
+                _Data.decalName = mb.AddStringPtr(decalName);
+            }
+
+            mb.AddStructureInfo(MetaName.CExtensionDefDecal);
+            return mb.AddItemPtr(MetaName.CExtensionDefDecal, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString() + " - " + decalName;
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefSwayableEffect //64 bytes, Key:2731566914
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+        public int boneTag { get; set; } //32   32: SignedInt: 0: boneTag
+        public float lowWindSpeed { get; set; } //36   36: Float: 0: lowWindSpeed
+        public float lowWindAmplitude { get; set; } //40   40: Float: 0: lowWindAmplitude
+        public float highWindSpeed { get; set; } //44   44: Float: 0: highWindSpeed
+        public float highWindAmplitude { get; set; } //48   48: Float: 0: highWindAmplitude
+        public uint Unused4 { get; set; }//52
+        public uint Unused5 { get; set; }//56
+        public uint Unused6 { get; set; }//60
+
+        public override string ToString()
+        {
+            return "CExtensionDefSwayableEffect - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefSwayableEffect : MetaWrapper
+    {
+        public CExtensionDefSwayableEffect _Data;
+        public CExtensionDefSwayableEffect Data { get { return _Data; } }
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefSwayableEffect>(meta, ptr);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            mb.AddStructureInfo(MetaName.CExtensionDefSwayableEffect);
+            return mb.AddItemPtr(MetaName.CExtensionDefSwayableEffect, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString();
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefClimbHandHold //80 bytes, Key:3020842301
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+        public Vector3 left { get; set; } //32   32: Float_XYZ: 0: left
+        public float Unused4 { get; set; }//44
+        public Vector3 right { get; set; } //48   48: Float_XYZ: 0: right
+        public float Unused5 { get; set; }//60
+        public Vector3 normal { get; set; } //64   64: Float_XYZ: 0: normal
+        public float Unused6 { get; set; }//76
+
+        public override string ToString()
+        {
+            return "CExtensionDefClimbHandHold - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefClimbHandHold : MetaWrapper
+    {
+        public CExtensionDefClimbHandHold _Data;
+        public CExtensionDefClimbHandHold Data { get { return _Data; } }
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefClimbHandHold>(meta, ptr);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            mb.AddStructureInfo(MetaName.CExtensionDefClimbHandHold);
+            return mb.AddItemPtr(MetaName.CExtensionDefClimbHandHold, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString();
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefWalkDontWalk //32 bytes, Key:2383039928
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+
+        public override string ToString()
+        {
+            return "CExtensionDefWalkDontWalk - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefWalkDontWalk : MetaWrapper
+    {
+        public CExtensionDefWalkDontWalk _Data;
+        public CExtensionDefWalkDontWalk Data { get { return _Data; } }
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefWalkDontWalk>(meta, ptr);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            mb.AddStructureInfo(MetaName.CExtensionDefWalkDontWalk);
+            return mb.AddItemPtr(MetaName.CExtensionDefWalkDontWalk, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString();
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefLight //32 bytes, Key:2383039928
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+
+        public override string ToString()
+        {
+            return "CExtensionDefLight - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefLight : MetaWrapper
+    {
+        public CExtensionDefLight _Data;
+        public CExtensionDefLight Data { get { return _Data; } }
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefLight>(meta, ptr);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            mb.AddStructureInfo(MetaName.CExtensionDefLight);
+            return mb.AddItemPtr(MetaName.CExtensionDefLight, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString();
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefScript //64 bytes, Key:664641997
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+        public CharPointer scriptName { get; set; } //32   32: CharPointer: 0: scriptName
+        public Array_Structure children { get; set; } //48   48: Array: 0: children  {0: Structure: CExtensionDefScriptChild: 256}
+
+        public override string ToString()
+        {
+            return "CExtensionDefScript - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public struct CExtensionDefScriptChild //32 bytes, Key:1191348259
+    {
+        public Vector3 position { get; set; } //0   0: Float_XYZ: 0: position
+        public float Unused0 { get; set; }//12
+        public float rotationZ { get; set; } //16   16: Float: 0: rotationZ
+        public float Unused1 { get; set; }//20
+        public float Unused2 { get; set; }//24
+        public float Unused3 { get; set; }//28
+
+        public override string ToString()
+        {
+            return position.ToString() + ", " + rotationZ.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefScript : MetaWrapper
+    {
+        public CExtensionDefScript _Data;
+        public CExtensionDefScript Data { get { return _Data; } }
+
+        public string scriptName { get; set; }
+        public CExtensionDefScriptChild[] children { get; set; }
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefScript>(meta, ptr);
+            scriptName = MetaTypes.GetString(meta, _Data.scriptName);
+            children = MetaTypes.ConvertDataArray<CExtensionDefScriptChild>(meta, MetaName.CExtensionDefScriptChild, _Data.children);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            if (scriptName != null)
+            {
+                _Data.scriptName = mb.AddStringPtr(scriptName);
+            }
+            if (children != null)
+            {
+                _Data.children = mb.AddItemArrayPtr(MetaName.CExtensionDefScriptChild, children);
+            }
+            else
+            {
+                _Data.children = new Array_Structure();
+            }
+
+            mb.AddStructureInfo(MetaName.CExtensionDefScriptChild);
+            mb.AddStructureInfo(MetaName.CExtensionDefScript);
+            return mb.AddItemPtr(MetaName.CExtensionDefScript, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString() + " - " + scriptName + " (" + (children?.Length ?? 0).ToString() + " children)";
+        }
+    }
+
+    [TC(typeof(EXP))] public struct CExtensionDefScrollbars //64 bytes, Key:1505839861
+    {
+        public uint Unused0 { get; set; }//0
+        public uint Unused1 { get; set; }//4
+        public MetaHash name { get; set; } //8   8: Hash: 0: name
+        public uint Unused2 { get; set; }//12
+        public Vector3 offsetPosition { get; set; } //16   16: Float_XYZ: 0: offsetPosition
+        public float Unused3 { get; set; }//28
+        public float height { get; set; } //32   32: Float: 0: height
+        public int scrollbarsType { get; set; } //36   36: SignedInt: 0: scrollbarsType
+        public Array_Vector3 points { get; set; } //40   40: Array: 0: points  {0: Float_XYZ: 0: 256}
+        public uint Unused4 { get; set; }//56
+        public uint Unused5 { get; set; }//60
+
+        public override string ToString()
+        {
+            return "CExtensionDefScrollbars - " + name.ToString();
+        }
+    }
+    [TC(typeof(EXP))] public class MCExtensionDefScrollbars : MetaWrapper
+    {
+        public CExtensionDefScrollbars _Data;
+        public CExtensionDefScrollbars Data { get { return _Data; } }
+
+        public Vector4[] points { get; set; } //xyz, w = padding
+
+        public override void Load(Meta meta, MetaPOINTER ptr)
+        {
+            _Data = MetaTypes.GetData<CExtensionDefScrollbars>(meta, ptr);
+            points = MetaTypes.GetPaddedVector3Array(meta, _Data.points);
+        }
+
+        public override MetaPOINTER Save(MetaBuilder mb)
+        {
+            if (points != null)
+            {
+                _Data.points = mb.AddPaddedVector3ArrayPtr(points);
+            }
+            else
+            {
+                _Data.points = new Array_Vector3();
+            }
+
+            mb.AddStructureInfo(MetaName.CExtensionDefScrollbars);
+            return mb.AddItemPtr(MetaName.CExtensionDefScrollbars, _Data);
+        }
+
+        public override string Name
+        {
+            get
+            {
+                return _Data.name.ToString();
+            }
+        }
+
+        public override string ToString()
+        {
+            return _Data.ToString() + " (" + (points?.Length ?? 0).ToString() + " points)";
         }
     }
 

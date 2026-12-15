@@ -3417,6 +3417,7 @@ namespace CodeWalker.GameFiles
         samplescale = 65527032,
         Scale = 1018839014,
         scale = 1342385372,
+        scrollbarsType = 3505888740,
         Scale_ = 116180525,
         scale_ = 3279249823,
         scalein = 1489667163,

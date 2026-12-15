@@ -243,6 +243,20 @@ namespace CodeWalker
                 "Re-read all files of the current project from disk (like the Reload button in the Project window) so changes made outside CodeWalker are picked up, and re-apply gtxd.meta. Unsaved edits made inside CodeWalker are discarded.",
                 McpSchema.Obj(), a => McpProjectReload());
 
+            mcp.AddTool("diagnose",
+                "Check the files of the open project for map problems and return them as a list (check, severity, file, name, position, text). " +
+                "Checks: 'lod' (LOD hierarchy: parentIndex out of range, wrong parent level, missing 'LOD in parent ymap' flag, numChildren, children split over ymaps, lodDist gaps/overlaps) " +
+                "and 'assets' (archetypes no ytyp defines, missing models, texture dictionaries and textures). Optionally restrict to a place with x, y, z and radius.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "checks", new Dictionary<string, object> { { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } }, { "description", "Which checks to run: lod, assets (default: all)" } } },
+                    { "x", S("number", "Centre of the area (GTA coordinates), with y, z and radius") },
+                    { "y", S("number", "") },
+                    { "z", S("number", "") },
+                    { "radius", S("number", "Only problems within this distance of the centre (problems without a position are kept)") },
+                    { "min_severity", S("string", "info, warning or error (default info)") },
+                    { "limit", S("integer", "Maximum number of problems returned (default 500); the summary always has the totals") },
+                }), a => McpDiagnose(a));
+
             McpFileTools.Register(mcp, () => gameFileCache);
         }
 
@@ -682,6 +696,56 @@ namespace CodeWalker
             if (!done.Task.Wait(600000)) throw new TimeoutException("Loading didn't finish in 10 minutes (it may still be running, see get_state)");
             return McpToolResult.FromJson(McpUi(() =>
                 new Dictionary<string, object> { { "requestedFiles", files.Count }, { "problems", done.Task.Result }, { "gtxdRelationships", gameFileCache?.ProjectTxdRelationshipCount ?? 0 }, { "status", StatusLabel.Text } }));
+        }
+
+        private McpToolResult McpDiagnose(McpArgs a)
+        {
+            var checks = a.GetStringList("checks");
+            List<YmapFile> ymaps = null;
+            List<YtypFile> ytyps = null;
+            McpUi(() =>
+            {
+                if ((ProjectForm == null) || !ProjectForm.IsProjectLoaded) throw new InvalidOperationException("No project is open (use project_open first)");
+                ymaps = ProjectForm.CurrentProjectFile.YmapFiles.ToList();
+                ytyps = ProjectForm.CurrentProjectFile.YtypFiles.ToList();
+                return true;
+            });
+            //the checks only read the files: run them here, off the UI thread
+            var found = CodeWalker.Project.ProjectDiagnostics.Run(ymaps, ytyps, gameFileCache, checks.Count > 0 ? checks : null, null, null);
+
+            var cx = a.GetDouble("x");
+            var cy = a.GetDouble("y");
+            var cz = a.GetDouble("z");
+            var radius = a.GetDouble("radius");
+            if (radius.HasValue && cx.HasValue && cy.HasValue)
+            {
+                var c = new Vector3((float)cx.Value, (float)cy.Value, (float)(cz ?? 0));
+                bool useZ = cz.HasValue;
+                float r = (float)radius.Value;
+                found = found.Where(p =>
+                {
+                    if (!p.Position.HasValue) return true;
+                    var d = p.Position.Value - c;
+                    if (!useZ) d.Z = 0;
+                    return d.Length() <= r;
+                }).ToList();
+            }
+            var minsev = (a.GetString("min_severity", "info") ?? "info").ToLowerInvariant();
+            int min = (minsev == "error") ? 2 : (minsev == "warning") ? 1 : 0;
+            found = found.Where(p => (int)p.Severity >= min).ToList();
+            int limit = Math.Max(1, a.GetInt("limit", 500));
+
+            var summary = new Dictionary<string, object>();
+            foreach (var g in found.GroupBy(p => p.Check + " (" + p.Severity.ToString().ToLowerInvariant() + ")").OrderBy(g => g.Key)) summary[g.Key] = g.Count();
+            var rows = new List<object>();
+            foreach (var p in found.OrderByDescending(p => (int)p.Severity).ThenBy(p => p.Check).Take(limit))
+            {
+                rows.Add(new Dictionary<string, object> {
+                    { "check", p.Check }, { "severity", p.Severity.ToString().ToLowerInvariant() }, { "file", p.File }, { "name", p.Name },
+                    { "position", p.Position.HasValue ? McpV(p.Position.Value) : null }, { "text", p.Text },
+                });
+            }
+            return McpToolResult.FromJson(new Dictionary<string, object> { { "total", found.Count }, { "returned", rows.Count }, { "summary", summary }, { "problems", rows } });
         }
 
         private McpToolResult McpProjectReload()

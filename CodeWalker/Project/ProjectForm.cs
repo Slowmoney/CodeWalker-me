@@ -123,6 +123,10 @@ namespace CodeWalker.Project
 
             InitializeComponent();
 
+            var viewProblemsMenu = new ToolStripMenuItem("Problems") { Name = "ViewProblemsMenu" };
+            viewProblemsMenu.Click += (s, e) => ShowProblemsPanel(true);
+            ViewMenu.DropDownItems.Add(viewProblemsMenu);
+
             SetTheme(Settings.Default.ProjectWindowTheme, false);
             ShowDefaultPanels();
 
@@ -450,6 +454,14 @@ namespace CodeWalker.Project
                 (panel) => { panel.SetYtyp(CurrentYtypFile); }, //updateFunc
                 (panel) => { return panel.Ytyp == CurrentYtypFile; }); //findFunc
         }
+        /// <summary>The textures of a ytd, a model file or an archetype</summary>
+        public void ShowTexturesPanel(object subject, bool promote)
+        {
+            ShowPanel(promote,
+                () => { return new TexturesPanel(this); }, //createFunc
+                (panel) => { panel.SetSubject(subject); }, //updateFunc
+                (panel) => { return panel.Subject == subject; }); //findFunc
+        }
         public void ShowEditArchetypePanel(bool promote)
         {
             ShowPanel(promote,
@@ -713,6 +725,10 @@ namespace CodeWalker.Project
             else if (CurrentYtypFile != null)
             {
                 ShowEditYtypPanel(promote);
+            }
+            else if ((CurrentYtdFile != null) || (CurrentYdrFile != null) || (CurrentYddFile != null) || (CurrentYftFile != null))
+            {
+                ShowTexturesPanel(CurrentYtdFile ?? CurrentYdrFile ?? (object)CurrentYddFile ?? CurrentYftFile, promote);
             }
             if (CurrentPathNode != null)
             {
@@ -4779,6 +4795,39 @@ namespace CodeWalker.Project
             if (f == null) return;
             ShowProjectExplorer();
             ProjectExplorer?.TrySelectFileTreeNode(f);
+        }
+        /// <summary>The problems list (LOD hierarchy, missing assets...); run = starts the check right away</summary>
+        public void ShowProblemsPanel(bool run)
+        {
+            ProblemsPanel panel = null;
+            ShowPanel(true,
+                () => { return new ProblemsPanel(this); }, //createFunc
+                (p) => { panel = p; }, //updateFunc
+                (p) => { return true; }); //findFunc
+            if (run) panel?.Run();
+        }
+        /// <summary>Goes to what a problem is about: selects it in the project and flies the world camera there</summary>
+        public void GoToProblem(ProjectProblem p)
+        {
+            if (p == null) return;
+            var ent = p.Target as YmapEntityDef;
+            if (ent != null)
+            {
+                ShowProjectExplorer();
+                ProjectExplorer?.TrySelectEntityTreeNode(ent);
+            }
+            else if (p.Target is Archetype)
+            {
+                GoToArchetype((Archetype)p.Target);
+            }
+            else if (p.Target is GameFile)
+            {
+                GoToFile((GameFile)p.Target);
+            }
+            if ((WorldForm != null) && p.Position.HasValue)
+            {
+                WorldForm.GoToPosition(p.Position.Value);
+            }
         }
         public void GoToArchetype(Archetype a)
         {

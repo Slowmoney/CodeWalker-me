@@ -551,8 +551,126 @@ namespace CodeWalker.Project.Panels
                 FillOrDefer(ytdsnode, CurrentProjectFile.YtdFiles.Count, fill);
             }
 
+            if ((CurrentProjectFile.YmapFiles.Count > 0) || (CurrentProjectFile.YtypFiles.Count > 0))
+            {
+                //what the project refers to but can't find (checked when the node is opened, it walks every entity)
+                var notfoundnode = projnode.Nodes.Add("Not found");
+                notfoundnode.Name = "NotFound";
+                LazyChildren(notfoundnode, () => FillNotFoundNodes(notfoundnode));
+            }
+
             projnode.Expand();
 
+        }
+
+        private void FillNotFoundNodes(TreeNode node)
+        {
+            node.Nodes.Clear();
+            var cache = ProjectForm?.GameFileCache;
+            if ((cache == null) || !cache.IsInited)
+            {
+                node.Nodes.Add("The game file cache isn't loaded yet - collapse and open this again once it is");
+                lazyFill[node] = () => FillNotFoundNodes(node); //try again next time it's opened
+                return;
+            }
+
+            var cursor = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            List<MissingAsset> missing;
+            var scanArchetypes = new List<Archetype>();
+            try
+            {
+                var lookup = new GameFileCacheAssetLookup(cache, CurrentProjectFile.YtypFiles);
+                missing = MissingAssetScanner.Scan(CurrentProjectFile.YmapFiles, CurrentProjectFile.YtypFiles, lookup, scanArchetypes);
+            }
+            finally
+            {
+                Cursor.Current = cursor;
+            }
+
+            node.Text = "Not found (" + missing.Count + ")";
+            Action<MissingKind, string> addGroup = (kind, title) =>
+            {
+                var items = missing.Where(m => m.Kind == kind).ToList();
+                if (items.Count == 0) return;
+                var gnode = node.Nodes.Add(title + " (" + items.Count + ")");
+                foreach (var m in items)
+                {
+                    var inode = gnode.Nodes.Add(m.FileName + " - " + m.Detail);
+                    inode.Tag = m.Target; //selecting it shows the first thing that needs it
+                    inode.ToolTipText = m.FileName + "  (hash " + m.Hash.ToString("X8") + ")";
+                }
+                gnode.Expand();
+            };
+            addGroup(MissingKind.Archetype, "Archetypes (no ytyp defines them)");
+            addGroup(MissingKind.Model, "Models (ydr / yft / ydd)");
+            addGroup(MissingKind.TextureDictionary, "Texture dictionaries (ytd)");
+            addGroup(MissingKind.YtypDependency, "Ytyp dependencies");
+            StartTextureScan(node, scanArchetypes, cache, missing.Count);
+        }
+
+        //the textures inside the project's models: the models have to be opened one by one, so it runs in the background
+        private int textureScanId;
+        private void StartTextureScan(TreeNode node, List<Archetype> archetypes, GameFileCache cache, int otherCount)
+        {
+            int id = ++textureScanId;
+            var gnode = node.Nodes.Add("Textures the models need (scanning...)");
+            gnode.Name = "NotFoundTextures";
+            Func<bool> cancelled = () => (id != textureScanId) || IsDisposed || node.TreeView == null;
+            DateTime lastUi = DateTime.MinValue;
+            Action<int, int> progress = (done, total) =>
+            {
+                if ((DateTime.UtcNow - lastUi).TotalMilliseconds < 250) return;
+                lastUi = DateTime.UtcNow;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (id == textureScanId) gnode.Text = "Textures the models need (scanning " + done + " / " + total + " models...)";
+                    }));
+                }
+                catch (Exception) { }
+            };
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                List<MissingAsset> found;
+                try
+                {
+                    found = MissingAssetScanner.ScanModelTextures(archetypes, cache, progress, cancelled);
+                }
+                catch (Exception ex)
+                {
+                    found = null;
+                    try { BeginInvoke(new Action(() => { if (id == textureScanId) gnode.Text = "Textures the models need (scan failed: " + ex.Message + ")"; })); } catch (Exception) { }
+                }
+                if ((found == null) || cancelled()) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if ((id != textureScanId) || (gnode.TreeView == null)) return;
+                        ProjectTreeView.BeginUpdate();
+                        try
+                        {
+                            gnode.Text = "Textures the models need (" + found.Count + ")";
+                            foreach (var m in found)
+                            {
+                                var inode = gnode.Nodes.Add(m.FileName + " - " + m.Detail);
+                                inode.Tag = m.Target;
+                                inode.ToolTipText = m.FileName + "  (hash " + m.Hash.ToString("X8") + ")";
+                            }
+                            node.Text = "Not found (" + (otherCount + found.Count) + ")";
+                            if (found.Count > 0) gnode.Expand();
+                            else gnode.Text = "Textures the models need (none missing)";
+                        }
+                        finally
+                        {
+                            ProjectTreeView.EndUpdate();
+                        }
+                    }));
+                }
+                catch (Exception) { }
+            });
         }
 
         private void LoadYmapTreeNodes(YmapFile ymap, TreeNode node)

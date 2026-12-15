@@ -174,6 +174,7 @@ namespace CodeWalker.Project.Panels
                         links.Add(new ProjectLink { Text = "Show archetype's ytyp in RPF", Action = () => pf.ShowInRpfExplorer(ytyp) });
                 }
                 links.Add(new ProjectLink { Text = "Open model", Action = () => pf.OpenArchetypeModel(arch) });
+                links.Add(new ProjectLink { Text = "Textures", Action = () => pf.ShowTexturesPanel(arch, true) });
             }
 
             //the archive the file comes from

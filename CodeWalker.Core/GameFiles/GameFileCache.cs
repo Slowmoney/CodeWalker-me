@@ -2144,6 +2144,15 @@ namespace CodeWalker.GameFiles
                 projectFiles[key] = f;
             }
         }
+        /// <summary>True when the project itself has a file of this type and (short) name hash, loaded or streamed on demand</summary>
+        public bool HasProjectFile(uint hash, GameFileType type)
+        {
+            var key = new GameFileCacheKey(hash, type);
+            lock (requestSyncRoot)
+            {
+                return projectFiles.ContainsKey(key) || projectLazy.ContainsKey(key);
+            }
+        }
         public void RemoveProjectFile(GameFile f)
         {
             if (f == null) return;

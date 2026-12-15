@@ -34,13 +34,14 @@ namespace CodeWalker.Project
     /// Checks of the project's map files. Everything here only reads the (loaded) project files; it can run on any thread as long as
     /// the files aren't being edited at the same time.
     /// </summary>
-    public static class ProjectDiagnostics
+    public static partial class ProjectDiagnostics
     {
-        public static readonly string[] AllChecks = { "lod", "assets" };
+        public static readonly string[] AllChecks = { "lod", "assets", "duplicates", "textures", "collision", "lights", "bounds" };
 
         /// <summary>Runs the named checks (all of them when null). progress(text) reports what it is doing.</summary>
-        public static List<ProjectProblem> Run(IEnumerable<YmapFile> ymaps, IEnumerable<YtypFile> ytyps, GameFileCache cache, IEnumerable<string> checks, Action<string> progress, Func<bool> cancelled)
+        public static List<ProjectProblem> Run(IEnumerable<YmapFile> ymaps, IEnumerable<YtypFile> ytyps, GameFileCache cache, IEnumerable<string> checks, Action<string> progress, Func<bool> cancelled, ProjectFileSet files = null)
         {
+            files = files ?? new ProjectFileSet();
             var wanted = new HashSet<string>(checks ?? AllChecks, StringComparer.OrdinalIgnoreCase);
             var ymapList = ymaps?.ToList() ?? new List<YmapFile>();
             var ytypList = ytyps?.ToList() ?? new List<YtypFile>();
@@ -55,6 +56,32 @@ namespace CodeWalker.Project
             {
                 progress?.Invoke("Looking for missing archetypes, models and texture dictionaries...");
                 res.AddRange(CheckAssets(ymapList, ytypList, cache, progress, cancelled));
+            }
+            bool stop() { return (cancelled != null) && cancelled(); }
+            if (wanted.Contains("duplicates") && !stop())
+            {
+                progress?.Invoke("Looking for duplicate entities and z-fighting...");
+                res.AddRange(CheckDuplicates(ymapList, cache, progress, cancelled));
+            }
+            if (wanted.Contains("textures") && !stop())
+            {
+                progress?.Invoke("Checking textures and texture dictionaries...");
+                res.AddRange(CheckTextures(ytypList, files, cache, progress, cancelled));
+            }
+            if (wanted.Contains("collision") && !stop())
+            {
+                progress?.Invoke("Checking collision...");
+                res.AddRange(CheckCollision(ymapList, ytypList, files, cache, progress, cancelled));
+            }
+            if (wanted.Contains("lights") && !stop())
+            {
+                progress?.Invoke("Checking lights and vertex lighting...");
+                res.AddRange(CheckLights(ymapList, cache, progress, cancelled));
+            }
+            if (wanted.Contains("bounds") && !stop())
+            {
+                progress?.Invoke("Checking extents and bounding boxes...");
+                res.AddRange(CheckBounds(ymapList, ytypList, cache, progress, cancelled));
             }
             return res;
         }

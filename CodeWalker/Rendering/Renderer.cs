@@ -119,6 +119,9 @@ namespace CodeWalker.Rendering
         public float renderlightcullplanesmaxdist = 200.0f;
         public List<VertexTypePC> LightCullPlaneLineVerts = new List<VertexTypePC>();
         public volatile LightLeakLine[] LightLeakLines; //the selected light's rays that go through surfaces (world positions), set by the world form
+        public volatile LightLeakLine[] LightShapeLines; //the selected light's falloff sphere / spot cone / culling plane hatching (world positions)
+        public bool nosun = false; //debug: the sun / moon light is off (ambient and lamps only)
+        public LightAttributes onlyLight = null; //debug: only this lamp lights the scene (no sun, no ambient, no other lamps)
         public int lightcullplanesdrawn = 0;
         public bool renderdoors = false; //mark archetypes that have "Enable Door Physics" set (MODEL_USES_DOOR_PHYSICS): a box around the door and a line along its hinge
         public float renderdoorsmaxdist = 400.0f;
@@ -631,13 +634,14 @@ namespace CodeWalker.Rendering
             globalLights.CurrentSunDir = sundir;
             globalLights.CurrentMoonDir = moondir;
             globalLights.MoonAxis = moonax;
+            bool only = (onlyLight != null);
             globalLights.Params.LightDir = lightdir;
-            globalLights.Params.LightDirColour = lightdircolour;
-            globalLights.Params.LightDirAmbColour = lightdirambcolour;
-            globalLights.Params.LightNaturalAmbUp = rendernaturalambientlight ? lightnaturalupcolour : Color4.Black;
-            globalLights.Params.LightNaturalAmbDown = rendernaturalambientlight ? lightnaturaldowncolour : Color4.Black;
-            globalLights.Params.LightArtificialAmbUp = renderartificialambientlight ? lightartificialupcolour : Color4.Black;
-            globalLights.Params.LightArtificialAmbDown = renderartificialambientlight ? lightartificialdowncolour : Color4.Black;
+            globalLights.Params.LightDirColour = (nosun || only) ? Color4.Black : lightdircolour;
+            globalLights.Params.LightDirAmbColour = only ? Color4.Black : lightdirambcolour;
+            globalLights.Params.LightNaturalAmbUp = (rendernaturalambientlight && !only) ? lightnaturalupcolour : Color4.Black;
+            globalLights.Params.LightNaturalAmbDown = (rendernaturalambientlight && !only) ? lightnaturaldowncolour : Color4.Black;
+            globalLights.Params.LightArtificialAmbUp = (renderartificialambientlight && !only) ? lightartificialupcolour : Color4.Black;
+            globalLights.Params.LightArtificialAmbDown = (renderartificialambientlight && !only) ? lightartificialdowncolour : Color4.Black;
 
 
             if (shaders != null)
@@ -1342,6 +1346,15 @@ namespace CodeWalker.Rendering
             if (leaklines != null)
             {
                 foreach (var ll in leaklines)
+                {
+                    LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = ll.A, Colour = ll.Colour });
+                    LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = ll.B, Colour = ll.Colour });
+                }
+            }
+            var shapelines = LightShapeLines;
+            if (shapelines != null)
+            {
+                foreach (var ll in shapelines)
                 {
                     LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = ll.A, Colour = ll.Colour });
                     LightCullPlaneLineVerts.Add(new VertexTypePC() { Position = ll.B, Colour = ll.Colour });
@@ -2778,6 +2791,7 @@ namespace CodeWalker.Rendering
 
         private void RenderYmapLODLights(YmapFile ymap)
         {
+            if (onlyLight != null) return; //"only this light" debug mode
             if (ymap.LODLights == null) return;
             if (ymap.Parent?.DistantLODLights == null) return; //need to get lodlights positions from parent (distlodlights)
 
@@ -2793,6 +2807,7 @@ namespace CodeWalker.Rendering
             //enqueue ymap DistantLODLights instance batch for rendering
 
             if (ymap.DistantLODLights == null) return;
+            if (onlyLight != null) return; //"only this light" debug mode
 
             switch (ymap.DistantLODLights.CDistantLODLight.category)
             {
@@ -3682,6 +3697,8 @@ namespace CodeWalker.Rendering
                         rndlight.Init(light);
                         light.UpdateRenderable = false;
                     }
+
+                    if ((onlyLight != null) && (light != onlyLight)) continue; //"only this light" debug mode
 
                     linst.EntityPosition = position;
                     linst.EntityRotation = orientation;

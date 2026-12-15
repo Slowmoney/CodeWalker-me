@@ -23,6 +23,7 @@ namespace CodeWalker.Project.Panels
         private readonly Label statusLabel;
         private readonly ListView list;
         private List<ProjectProblem> problems = new List<ProjectProblem>();
+        private CheckBox dupCheck, texCheck, collCheck, lightsCheck, boundsCheck;
         private int runId;
         private int sortColumn = 0;
         private bool sortAscending = false;
@@ -33,7 +34,7 @@ namespace CodeWalker.Project.Panels
             Text = "Problems";
             ClientSize = new Size(900, 420);
 
-            var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(4, 3, 4, 0), WrapContents = false };
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(4, 3, 4, 0), WrapContents = true };
             runButton = new Button { Text = "Check the project", AutoSize = true };
             runButton.Click += (s, e) => Run();
             lodCheck = new CheckBox { Text = "LOD hierarchy", Checked = true, AutoSize = true, Margin = new Padding(12, 6, 3, 3) };
@@ -44,7 +45,12 @@ namespace CodeWalker.Project.Panels
             errorsCheck.CheckedChanged += (s, e) => Fill();
             warningsCheck.CheckedChanged += (s, e) => Fill();
             infoCheck.CheckedChanged += (s, e) => Fill();
-            top.Controls.AddRange(new Control[] { runButton, lodCheck, assetsCheck, errorsCheck, warningsCheck, infoCheck });
+            dupCheck = new CheckBox { Text = "Duplicates / z-fighting", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            texCheck = new CheckBox { Text = "Textures", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            collCheck = new CheckBox { Text = "Collision", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            lightsCheck = new CheckBox { Text = "Lights", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            boundsCheck = new CheckBox { Text = "Bounds", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            top.Controls.AddRange(new Control[] { runButton, lodCheck, assetsCheck, dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, errorsCheck, warningsCheck, infoCheck });
 
             statusLabel = new Label { Dock = DockStyle.Bottom, Height = 20, Padding = new Padding(6, 3, 6, 0), AutoEllipsis = true, Text = "Press \"Check the project\"" };
 
@@ -80,6 +86,11 @@ namespace CodeWalker.Project.Panels
         {
             if (lodCheck.Checked) yield return "lod";
             if (assetsCheck.Checked) yield return "assets";
+            if (dupCheck.Checked) yield return "duplicates";
+            if (texCheck.Checked) yield return "textures";
+            if (collCheck.Checked) yield return "collision";
+            if (lightsCheck.Checked) yield return "lights";
+            if (boundsCheck.Checked) yield return "bounds";
         }
 
         public void Run()
@@ -95,19 +106,37 @@ namespace CodeWalker.Project.Panels
             var ymaps = proj.YmapFiles.ToList();
             var ytyps = proj.YtypFiles.ToList();
             var cache = pf.GameFileCache;
+            var files = ProjectFileSet.From(proj);
             int id = ++runId;
             runButton.Enabled = false;
             statusLabel.Text = "Checking...";
+            //the checks report progress thousands of times; only the newest text is shown, posted at most every 150 ms
+            string latest = null;
+            long lastPost = 0;
+            int posted = 0;
             Action<string> progress = text =>
             {
-                try { BeginInvoke(new Action(() => { if (id == runId) statusLabel.Text = text; })); } catch (Exception) { }
+                System.Threading.Volatile.Write(ref latest, text);
+                long now = Environment.TickCount;
+                if ((now - System.Threading.Interlocked.Read(ref lastPost) < 150) || (System.Threading.Interlocked.Exchange(ref posted, 1) != 0)) return;
+                System.Threading.Interlocked.Exchange(ref lastPost, now);
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        System.Threading.Interlocked.Exchange(ref posted, 0);
+                        var t = System.Threading.Volatile.Read(ref latest);
+                        if ((id == runId) && (t != null) && (statusLabel.Text != t)) statusLabel.Text = t;
+                    }));
+                }
+                catch (Exception) { System.Threading.Interlocked.Exchange(ref posted, 0); }
             };
             Task.Run(() =>
             {
                 List<ProjectProblem> res;
                 try
                 {
-                    res = ProjectDiagnostics.Run(ymaps, ytyps, cache, checks, progress, () => (id != runId) || IsDisposed);
+                    res = ProjectDiagnostics.Run(ymaps, ytyps, cache, checks, progress, () => (id != runId) || IsDisposed, files);
                 }
                 catch (Exception ex)
                 {

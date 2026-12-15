@@ -246,9 +246,11 @@ namespace CodeWalker
             mcp.AddTool("diagnose",
                 "Check the files of the open project for map problems and return them as a list (check, severity, file, name, position, text). " +
                 "Checks: 'lod' (LOD hierarchy: parentIndex out of range, wrong parent level, missing 'LOD in parent ymap' flag, numChildren, children split over ymaps, lodDist gaps/overlaps) " +
-                "and 'assets' (archetypes no ytyp defines, missing models, texture dictionaries and textures). Optionally restrict to a place with x, y, z and radius.",
+                "'assets' (archetypes no ytyp defines, missing models, texture dictionaries and textures), 'duplicates' (the same model twice in one spot, coplanar faces of different entities = z-fighting), " +
+                "'textures' (gtxd cycles / missing parents, ytd over 16 MB, no mips, non power of two, alpha shader on a texture without alpha), 'collision' (ybn count, ybn materials missing from materials.dat, ybn nothing stands in, large models with no collision), " +
+                "'lights' (never-on lights, a culling plane that cuts the light itself, likely leaks, black vertex colours with no light near) and 'bounds' (ymap extents that don't cover the entities, archetype bounding box smaller than the model). Optionally restrict to a place with x, y, z and radius.",
                 McpSchema.Obj(new Dictionary<string, object> {
-                    { "checks", new Dictionary<string, object> { { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } }, { "description", "Which checks to run: lod, assets (default: all)" } } },
+                    { "checks", new Dictionary<string, object> { { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } }, { "description", "Which checks to run: lod, assets, duplicates, textures, collision, lights, bounds (default: all)" } } },
                     { "x", S("number", "Centre of the area (GTA coordinates), with y, z and radius") },
                     { "y", S("number", "") },
                     { "z", S("number", "") },
@@ -256,6 +258,47 @@ namespace CodeWalker
                     { "min_severity", S("string", "info, warning or error (default info)") },
                     { "limit", S("integer", "Maximum number of problems returned (default 500); the summary always has the totals") },
                 }), a => McpDiagnose(a));
+
+            mcp.AddTool("list_lights",
+                "List the lights (LightAttributes) of the models of the open project's ymap entities near a point: model, light index, type, colour, intensity, falloff, decoded flags, culling plane, hours it is on, fade distances, world position. " +
+                "Without x, y, z the camera position is the centre. Use model to look at one model's lights.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "x", S("number", "Centre X (GTA coordinates), with y and z") }, { "y", S("number", "Centre Y") }, { "z", S("number", "Centre Z") },
+                    { "radius", S("number", "Metres around the centre (default 100)") },
+                    { "model", S("string", "Only lights of this archetype / model name") },
+                    { "limit", S("integer", "Maximum number of lights returned, nearest first (default 200)") },
+                }), a => McpListLights(a));
+
+            mcp.AddTool("light_leaks",
+                "Check where lights shine through walls: shoots 256 rays from each light up to its falloff against the loaded collision. Returns per light the rays stopped by a surface, how many of them go on through it (leaking) or are cut by the light's culling plane (culled), " +
+                "the leak fraction and some points where leaking rays enter a surface. Select lights with model (+ index) or with x, y, z, radius (at most 20 lights per call). Needs the collision around the lights to be loaded: move the camera there first.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "model", S("string", "Archetype / model name") }, { "index", S("integer", "Light index in the model (default: all its lights)") },
+                    { "x", S("number", "Centre X (also picks the nearest placement of the model)") }, { "y", S("number", "Centre Y") }, { "z", S("number", "Centre Z") },
+                    { "radius", S("number", "Metres around the centre (default 30)") },
+                }), a => McpLightLeaks(a));
+
+            mcp.AddTool("set_light",
+                "Edit a light of a project model: falloff, intensity, flags, time_flags, culling plane (plane='ceiling' sets it from the first surface straight above the lamp, plane='clear' removes it, or give cull_nx, cull_ny, cull_nz and cull_offset). " +
+                "The model is the archetype name; x, y, z pick the nearest placement for 'ceiling'. save=true writes the project's own ydr / yft / ydd back to disk (files of the game are refused).",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "model", S("string", "Archetype / model name") }, { "index", S("integer", "Light index in the model") },
+                    { "x", S("number", "Near X (picks the placement)") }, { "y", S("number", "Near Y") }, { "z", S("number", "Near Z") },
+                    { "falloff", S("number", "New falloff in metres") }, { "intensity", S("number", "New intensity") },
+                    { "flags", S("integer", "New flags value (a number)") }, { "time_flags", S("integer", "New TimeFlags value (low 12 bits AM hours, next 12 PM hours)") },
+                    { "plane", S("string", "ceiling | clear") },
+                    { "cull_nx", S("number", "Culling plane normal X (model space)") }, { "cull_ny", S("number", "Normal Y") }, { "cull_nz", S("number", "Normal Z") }, { "cull_offset", S("number", "Culling plane offset") },
+                    { "save", S("boolean", "Write the model file to disk (default false)") },
+                }, "model", "index"), a => McpSetLight(a));
+
+            mcp.AddTool("render_mode",
+                "Set the world view's Render mode, including the vertex lighting views ('Ambient: natural (R)', 'Ambient: artificial (G)', 'Ambient: result' = texture x ambient only, 'Black vertices' = vertices with R and G < 5 in magenta; they need deferred shading). " +
+                "Short names work: default, natural, artificial, ambient, black. Optionally also hour (0-24, sets the time of day) and no_sun (true: only ambient and lamps).",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "mode", S("string", "A Render mode item or a short name; omit to only list the modes") },
+                    { "hour", S("number", "Time of day in hours, 0-24") },
+                    { "no_sun", S("boolean", "Turn the sun / moon light off or on") },
+                }), a => McpRenderMode(a));
 
             McpFileTools.Register(mcp, () => gameFileCache);
         }
@@ -703,15 +746,17 @@ namespace CodeWalker
             var checks = a.GetStringList("checks");
             List<YmapFile> ymaps = null;
             List<YtypFile> ytyps = null;
+            CodeWalker.Project.ProjectFileSet files = null;
             McpUi(() =>
             {
                 if ((ProjectForm == null) || !ProjectForm.IsProjectLoaded) throw new InvalidOperationException("No project is open (use project_open first)");
                 ymaps = ProjectForm.CurrentProjectFile.YmapFiles.ToList();
                 ytyps = ProjectForm.CurrentProjectFile.YtypFiles.ToList();
+                files = CodeWalker.Project.ProjectFileSet.From(ProjectForm.CurrentProjectFile);
                 return true;
             });
             //the checks only read the files: run them here, off the UI thread
-            var found = CodeWalker.Project.ProjectDiagnostics.Run(ymaps, ytyps, gameFileCache, checks.Count > 0 ? checks : null, null, null);
+            var found = CodeWalker.Project.ProjectDiagnostics.Run(ymaps, ytyps, gameFileCache, checks.Count > 0 ? checks : null, null, null, files);
 
             var cx = a.GetDouble("x");
             var cy = a.GetDouble("y");
@@ -746,6 +791,198 @@ namespace CodeWalker
                 });
             }
             return McpToolResult.FromJson(new Dictionary<string, object> { { "total", found.Count }, { "returned", rows.Count }, { "summary", summary }, { "problems", rows } });
+        }
+
+        //---------------------------------------------------------------- lights
+
+        private List<YmapFile> McpProjectYmaps()
+        {
+            return McpUi(() =>
+            {
+                if ((ProjectForm == null) || !ProjectForm.IsProjectLoaded) throw new InvalidOperationException("No project is open (use project_open first)");
+                return ProjectForm.CurrentProjectFile.YmapFiles.ToList();
+            });
+        }
+
+        private static bool McpModelIs(Archetype arch, string model)
+        {
+            if ((arch == null) || string.IsNullOrEmpty(model)) return false;
+            if (string.Equals(arch.Name, model, StringComparison.OrdinalIgnoreCase)) return true;
+            return arch.Hash == JenkHash.GenHash(model.ToLowerInvariant());
+        }
+
+        private Dictionary<string, object> McpLightInfo(CodeWalker.Project.ProjectLightRow r)
+        {
+            var l = r.Light;
+            var d = new Dictionary<string, object>();
+            d["model"] = r.Archetype?.Name;
+            d["index"] = r.Index;
+            d["entity"] = r.Entity.Name;
+            d["ymap"] = r.Entity.Ymap != null ? CodeWalker.Project.ProjectDiagnostics.ShortName(r.Entity.Ymap) : null;
+            d["position"] = McpV(r.World);
+            d["distance"] = Math.Round(r.Distance, 2);
+            d["type"] = l.Type.ToString();
+            d["colour"] = l.ColorR + ", " + l.ColorG + ", " + l.ColorB;
+            d["intensity"] = l.Intensity;
+            d["falloff"] = l.Falloff;
+            d["falloffExponent"] = l.FalloffExponent;
+            d["flagsValue"] = l.Flags;
+            d["flags"] = CodeWalker.Project.Panels.LightsPanel.FlagsText(l.Flags);
+            d["cullPlane"] = ((l.Flags & Renderer.LightFlagUseCullPlane) != 0) ? new Dictionary<string, object> { { "normal", McpV(l.CullingPlaneNormal) }, { "offset", l.CullingPlaneOffset } } : null;
+            d["timeFlags"] = l.TimeFlags;
+            d["hours"] = CodeWalker.Project.Panels.LightsPanel.HoursText(l.TimeFlags);
+            d["fadeDistance"] = l.LightFadeDistance;
+            d["shadowFadeDistance"] = l.ShadowFadeDistance;
+            if (l.Type == LightType.Spot) { d["coneInner"] = l.ConeInnerAngle; d["coneOuter"] = l.ConeOuterAngle; }
+            return d;
+        }
+
+        private McpToolResult McpListLights(McpArgs a)
+        {
+            var ymaps = McpProjectYmaps();
+            var cx = a.GetDouble("x"); var cy = a.GetDouble("y"); var cz = a.GetDouble("z");
+            Vector3 centre = (cx.HasValue && cy.HasValue && cz.HasValue) ? new Vector3((float)cx.Value, (float)cy.Value, (float)cz.Value) : McpUi(() => camera.Position);
+            float radius = (float)(a.GetDouble("radius") ?? 100);
+            string model = a.GetString("model");
+            int pending;
+            var rows = CodeWalker.Project.ProjectLightScan.CollectWait(ymaps, gameFileCache, centre, string.IsNullOrEmpty(model) ? radius : 1e7f, null, out pending, 10);
+            if (!string.IsNullOrEmpty(model)) rows = rows.Where(r => McpModelIs(r.Archetype, model)).ToList();
+            int limit = Math.Max(1, a.GetInt("limit", 200));
+            var list = rows.OrderBy(r => r.Distance).Take(limit).Select(r => (object)McpLightInfo(r)).ToList();
+            return McpToolResult.FromJson(new Dictionary<string, object> { { "centre", McpV(centre) }, { "total", rows.Count }, { "returned", list.Count }, { "modelsStillLoading", pending }, { "lights", list } });
+        }
+
+        //the lights a tool call talks about: one model's (nearest placement), or everything in an area
+        private List<CodeWalker.Project.ProjectLightRow> McpSelectLights(McpArgs a, double defaultRadius, out int pending)
+        {
+            var ymaps = McpProjectYmaps();
+            string model = a.GetString("model");
+            var cx = a.GetDouble("x"); var cy = a.GetDouble("y"); var cz = a.GetDouble("z");
+            Vector3? near = (cx.HasValue && cy.HasValue && cz.HasValue) ? new Vector3((float)cx.Value, (float)cy.Value, (float)cz.Value) : (Vector3?)null;
+            pending = 0;
+            if (!string.IsNullOrEmpty(model))
+            {
+                YmapEntityDef best = null;
+                float bd = float.MaxValue;
+                foreach (var y in ymaps)
+                {
+                    if (y.AllEntities == null) continue;
+                    foreach (var e in y.AllEntities)
+                    {
+                        if ((e == null) || !McpModelIs(e.Archetype, model)) continue;
+                        float d = near.HasValue ? (e.Position - near.Value).Length() : 0;
+                        if ((best == null) || (d < bd)) { best = e; bd = d; }
+                    }
+                }
+                if (best == null) throw new InvalidOperationException("No entity of the project uses the model '" + model + "'");
+                var rows = CodeWalker.Project.ProjectLightScan.CollectWait(ymaps, gameFileCache, best.Position, 0, best, out pending, 10);
+                if (a.Has("index")) { int idx = a.GetInt("index", 0); rows = rows.Where(r => r.Index == idx).ToList(); }
+                return rows;
+            }
+            Vector3 centre = near ?? McpUi(() => camera.Position);
+            float radius = (float)(a.GetDouble("radius") ?? defaultRadius);
+            return CodeWalker.Project.ProjectLightScan.CollectWait(ymaps, gameFileCache, centre, radius, null, out pending, 10);
+        }
+
+        private McpToolResult McpLightLeaks(McpArgs a)
+        {
+            int pending;
+            var rows = McpSelectLights(a, 30, out pending);
+            int cap = 20;
+            var res = new List<object>();
+            foreach (var r in rows.OrderBy(r => r.Distance).Take(cap))
+            {
+                var row = r;
+                var lr = McpUi(() => ComputeLightLeaks(row.Entity, row.Light), 120000);
+                var d = McpLightInfo(row);
+                d["rays"] = lr.Rays; d["hitWithinFalloff"] = lr.Blocked; d["leaking"] = lr.Leaking; d["culled"] = lr.Culled; d["free"] = lr.Free; d["noHit"] = lr.NoHit;
+                d["leakFraction"] = (lr.Blocked > 0) ? Math.Round((double)lr.Leaking / lr.Blocked, 3) : 0.0;
+                d["leakPoints"] = lr.LeakPoints.Take(12).Select(p => (object)McpV(p)).ToList();
+                if (lr.NoHit == lr.Rays) d["note"] = "no collision was found around the light: it isn't loaded here, move the camera close to it";
+                res.Add(d);
+            }
+            return McpToolResult.FromJson(new Dictionary<string, object> { { "lights", rows.Count }, { "returned", res.Count }, { "modelsStillLoading", pending }, { "results", res } });
+        }
+
+        private McpToolResult McpSetLight(McpArgs a)
+        {
+            int pending;
+            var rows = McpSelectLights(a, 0, out pending);
+            if (rows.Count == 0) throw new InvalidOperationException("The model has no light with that index" + (pending > 0 ? " (its model is still loading, try again)" : ""));
+            var row = rows[0];
+            var info = McpUi(() =>
+            {
+                var l = row.Light;
+                var changed = new List<string>();
+                if (a.GetDouble("falloff").HasValue) { l.Falloff = (float)a.GetDouble("falloff").Value; changed.Add("falloff"); }
+                if (a.GetDouble("intensity").HasValue) { l.Intensity = (float)a.GetDouble("intensity").Value; changed.Add("intensity"); }
+                if (a.GetDouble("flags").HasValue) { l.Flags = (uint)a.GetDouble("flags").Value; changed.Add("flags"); }
+                if (a.GetDouble("time_flags").HasValue) { l.TimeFlags = (uint)a.GetDouble("time_flags").Value; changed.Add("time_flags"); }
+                string plane = (a.GetString("plane") ?? "").ToLowerInvariant();
+                if (plane == "clear")
+                {
+                    l.Flags &= ~Renderer.LightFlagUseCullPlane; l.CullingPlaneNormal = Vector3.Zero; l.CullingPlaneOffset = 0; changed.Add("plane cleared");
+                }
+                else if (plane == "ceiling")
+                {
+                    string err;
+                    if (!SetLightPlaneFromRay(row.Entity, l, new Ray(row.World, Vector3.UnitZ), out err)) throw new InvalidOperationException(err);
+                    changed.Add("plane from ceiling");
+                }
+                else if (!string.IsNullOrEmpty(plane)) throw new InvalidOperationException("plane must be ceiling or clear");
+                if (a.GetDouble("cull_nx").HasValue || a.GetDouble("cull_ny").HasValue || a.GetDouble("cull_nz").HasValue)
+                {
+                    l.CullingPlaneNormal = new Vector3((float)(a.GetDouble("cull_nx") ?? l.CullingPlaneNormal.X), (float)(a.GetDouble("cull_ny") ?? l.CullingPlaneNormal.Y), (float)(a.GetDouble("cull_nz") ?? l.CullingPlaneNormal.Z));
+                    l.Flags |= Renderer.LightFlagUseCullPlane; changed.Add("cull normal");
+                }
+                if (a.GetDouble("cull_offset").HasValue) { l.CullingPlaneOffset = (float)a.GetDouble("cull_offset").Value; l.Flags |= Renderer.LightFlagUseCullPlane; changed.Add("cull offset"); }
+                l.UpdateRenderable = true;
+                var model = ModelFileOf(row.Archetype);
+                if (model != null) lightEditedModels.Add(model);
+                if (lightToolsActive && (lightToolsItem.DrawableLight == l)) { LightToolsRefreshShapes(); LightToolsRefreshLeaks(); SelExtensionPropertyGrid.Refresh(); }
+                string saved = null;
+                bool ok = false;
+                if (a.GetBool("save") == true)
+                {
+                    if (model == null) saved = "can't find the model file";
+                    else ok = SaveModelFile(model, out saved);
+                }
+                var d = McpLightInfo(row);
+                d["changed"] = changed;
+                if (saved != null) { d["saved"] = ok; d["saveMessage"] = saved; }
+                else d["saved"] = false;
+                return d;
+            }, 60000);
+            return McpToolResult.FromJson(info);
+        }
+
+        private McpToolResult McpRenderMode(McpArgs a)
+        {
+            var info = McpUi(() =>
+            {
+                var items = RenderModeComboBox.Items.Cast<object>().Select(x => x.ToString()).ToList();
+                string mode = a.GetString("mode");
+                if (!string.IsNullOrEmpty(mode))
+                {
+                    var alias = new Dictionary<string, string> {
+                        { "default", "Default" }, { "natural", "Ambient: natural (R)" }, { "artificial", "Ambient: artificial (G)" }, { "ambient", "Ambient: result" }, { "result", "Ambient: result" }, { "black", "Black vertices" },
+                    };
+                    string want;
+                    if (!alias.TryGetValue(mode.ToLowerInvariant(), out want)) want = mode;
+                    int idx = items.FindIndex(s => string.Equals(s, want, StringComparison.OrdinalIgnoreCase));
+                    if (idx < 0) idx = items.FindIndex(s => s.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (idx < 0) throw new InvalidOperationException("Unknown render mode '" + mode + "'. Available: " + string.Join(", ", items));
+                    RenderModeComboBox.SelectedIndex = idx;
+                }
+                if (a.GetDouble("hour").HasValue) LightToolsSetTime((int)Math.Round(Math.Max(0, Math.Min(24, a.GetDouble("hour").Value)) * 60));
+                if (a.GetBool("no_sun").HasValue) lightNoSunCheck.Checked = a.GetBool("no_sun").Value;
+                return new Dictionary<string, object> {
+                    { "mode", RenderModeComboBox.Text }, { "modes", items }, { "deferred", Renderer.shaders.deferred }, { "noSun", Renderer.nosun },
+                    { "hour", Math.Round(Renderer.timeofday, 2) },
+                    { "note", (RenderModeComboBox.Text.StartsWith("Ambient") || RenderModeComboBox.Text.StartsWith("Black")) && !Renderer.shaders.deferred ? "the vertex lighting views only work with deferred shading" : null },
+                };
+            });
+            return McpToolResult.FromJson(info);
         }
 
         private McpToolResult McpProjectReload()

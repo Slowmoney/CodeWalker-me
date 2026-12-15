@@ -318,7 +318,7 @@ namespace CodeWalker.Project
             return res;
         }
 
-        private static GameFile GetModel(GameFileCache cache, GameFileType type, uint hash)
+        internal static GameFile GetModel(GameFileCache cache, GameFileType type, uint hash)
         {
             switch (type)
             {
@@ -330,7 +330,7 @@ namespace CodeWalker.Project
         }
 
         //asks the cache for a file until it is loaded (it loads on its own thread); null when it takes too long
-        private static GameFile WaitFor(Func<GameFile> get, Func<bool> cancelled)
+        internal static GameFile WaitFor(Func<GameFile> get, Func<bool> cancelled)
         {
             var started = DateTime.UtcNow;
             while (true)

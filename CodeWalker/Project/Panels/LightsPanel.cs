@@ -27,17 +27,6 @@ namespace CodeWalker.Project.Panels
             "DelayRender", "AlreadyTestedForOcclusion",
         };
 
-        private sealed class Row
-        {
-            public YmapEntityDef Entity;
-            public Archetype Archetype;
-            public DrawableBase Drawable;
-            public LightAttributes Light;
-            public int Index;
-            public Vector3 World;
-            public float Distance;
-        }
-
         private readonly NumericUpDown radiusBox;
         private readonly CheckBox selectedOnly;
         private readonly Button refreshButton;
@@ -47,7 +36,7 @@ namespace CodeWalker.Project.Panels
         private int retries;
         private int sortColumn = 10;
         private bool sortAscending = true;
-        private List<Row> rows = new List<Row>();
+        private List<ProjectLightRow> rows = new List<ProjectLightRow>();
 
         public LightsPanel(ProjectForm projectForm)
         {
@@ -114,52 +103,15 @@ namespace CodeWalker.Project.Panels
         //returns the number of models that weren't loaded yet
         private int Collect()
         {
-            rows = new List<Row>();
+            rows = new List<ProjectLightRow>();
             var pf = ProjectForm;
             var world = pf?.WorldForm;
             var proj = pf?.CurrentProjectFile;
             var cache = pf?.GameFileCache;
             if ((world == null) || (proj == null) || (cache == null) || !cache.IsInited) return 0;
-
-            var cam = world.CameraPosition;
-            float radius = (float)radiusBox.Value;
             var onlyEnt = selectedOnly.Checked ? world.CurrentMapSelection.EntityDef : null;
-            int pending = 0;
-            var drawableOf = new Dictionary<Archetype, DrawableBase>();
-
-            foreach (var ymap in proj.YmapFiles)
-            {
-                var ents = ymap.AllEntities;
-                if (ents == null) continue;
-                foreach (var ent in ents)
-                {
-                    if ((ent == null) || (ent.Archetype == null)) continue;
-                    if (onlyEnt != null) { if (ent != onlyEnt) continue; }
-                    else if ((ent.Position - cam).Length() > radius + 10f) continue;
-                    var arch = ent.Archetype;
-                    DrawableBase d;
-                    if (!drawableOf.TryGetValue(arch, out d))
-                    {
-                        d = cache.TryGetDrawable(arch);
-                        drawableOf[arch] = d;
-                        if (d == null) pending++;
-                    }
-                    var lights = (d != null) ? Rendering.Renderer.GetDrawableLightAttributes(d) : null;
-                    if (lights == null) continue;
-                    var scale = ent.Scale;
-                    if ((scale.X == 0) || (scale.Y == 0) || (scale.Z == 0)) scale = Vector3.One;
-                    for (int i = 0; i < lights.Length; i++)
-                    {
-                        var l = lights[i];
-                        if (l == null) continue;
-                        var wp = ent.Position + ent.Orientation.Multiply(l.Position * scale);
-                        float dist = (wp - cam).Length();
-                        if ((onlyEnt == null) && (dist > radius)) continue;
-                        rows.Add(new Row { Entity = ent, Archetype = arch, Drawable = d, Light = l, Index = i, World = wp, Distance = dist });
-                        if (rows.Count >= 4000) return pending;
-                    }
-                }
-            }
+            int pending;
+            rows = ProjectLightScan.Collect(proj.YmapFiles, cache, world.CameraPosition, (float)radiusBox.Value, onlyEnt, out pending);
             return pending;
         }
 
@@ -226,7 +178,7 @@ namespace CodeWalker.Project.Panels
 
         private void Fill()
         {
-            Func<Row, string> key = r =>
+            Func<ProjectLightRow, string> key = r =>
             {
                 switch (sortColumn)
                 {
@@ -283,7 +235,7 @@ namespace CodeWalker.Project.Panels
         private void GoToSelected()
         {
             if (list.SelectedItems.Count == 0) return;
-            var r = list.SelectedItems[0].Tag as Row;
+            var r = list.SelectedItems[0].Tag as ProjectLightRow;
             if (r == null) return;
             ProjectForm?.WorldForm?.SelectDrawableLight(r.Entity, r.Archetype, r.Drawable, r.Light, r.World);
         }

@@ -12,6 +12,8 @@ namespace CodeWalker.Project
         public Texture Tex;      //null when missing
         public string Group;     //where it was found: "Embedded in the model", "name.ytd", "name.ytd (parent)", "Global lookup: ...", "MISSING"
         public bool Missing;
+        public string Shader;    //the first shader that uses it
+        public bool AlphaShader; //that shader blends or cuts out by alpha (decal / cutout / alpha in its name)
     }
 
     /// <summary>Which textures a model's shaders ask for, and where each of them is found (the model, its txd, the txd's parents, the global lookup)</summary>
@@ -83,7 +85,9 @@ namespace CodeWalker.Project
                             if (!e.Param.Contains(param)) e.Param += ", " + param;
                             continue;
                         }
-                        e = new ModelTexture { Name = tname, Param = param };
+                        string shname = sh.Name.ToString() ?? "";
+                        e = new ModelTexture { Name = tname, Param = param, Shader = shname };
+                        e.AlphaShader = (shname.IndexOf("decal", StringComparison.OrdinalIgnoreCase) >= 0) || (shname.IndexOf("cutout", StringComparison.OrdinalIgnoreCase) >= 0) || (shname.IndexOf("alpha", StringComparison.OrdinalIgnoreCase) >= 0);
                         byName[tname] = e;
                         Find(e, tb, d, chain, ytds, cache);
                         res.Add(e);

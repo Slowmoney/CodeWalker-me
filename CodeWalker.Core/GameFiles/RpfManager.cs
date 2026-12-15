@@ -368,7 +368,8 @@ namespace CodeWalker.GameFiles
 
         public void BuildBaseJenkIndex()
         {
-            JenkIndex.Clear();
+            //the index is never cleared here: names only ever get added, and names that were added earlier (e.g. by the RPF explorer for archives
+            //outside the game folder) have to survive this rebuild
             StringBuilder sb = new StringBuilder();
             int jenkDone = 0;
             foreach (RpfFile file in AllRpfs)

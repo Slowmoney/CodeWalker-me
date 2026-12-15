@@ -134,7 +134,7 @@
             this.YmapCFlagsGrassCheckBox.Name = "YmapCFlagsGrassCheckBox";
             this.YmapCFlagsGrassCheckBox.Size = new System.Drawing.Size(86, 17);
             this.YmapCFlagsGrassCheckBox.TabIndex = 10;
-            this.YmapCFlagsGrassCheckBox.Text = "Grass (1024)";
+            this.YmapCFlagsGrassCheckBox.Text = "Instance list (Grass, 1024)";
             this.YmapCFlagsGrassCheckBox.UseVisualStyleBackColor = true;
             this.YmapCFlagsGrassCheckBox.CheckedChanged += new System.EventHandler(this.YmapCFlagsGrassCheckBox_CheckedChanged);
             // 
@@ -200,7 +200,7 @@
             this.YmapCFlagsInteriorCheckBox.Name = "YmapCFlagsInteriorCheckBox";
             this.YmapCFlagsInteriorCheckBox.Size = new System.Drawing.Size(73, 17);
             this.YmapCFlagsInteriorCheckBox.TabIndex = 4;
-            this.YmapCFlagsInteriorCheckBox.Text = "Interior (8)";
+            this.YmapCFlagsInteriorCheckBox.Text = "MLO (Interior, 8)";
             this.YmapCFlagsInteriorCheckBox.UseVisualStyleBackColor = true;
             this.YmapCFlagsInteriorCheckBox.CheckedChanged += new System.EventHandler(this.YmapCFlagsInteriorCheckBox_CheckedChanged);
             // 
@@ -211,7 +211,7 @@
             this.YmapCFlagsSLODCheckBox.Name = "YmapCFlagsSLODCheckBox";
             this.YmapCFlagsSLODCheckBox.Size = new System.Drawing.Size(76, 17);
             this.YmapCFlagsSLODCheckBox.TabIndex = 3;
-            this.YmapCFlagsSLODCheckBox.Text = "SLOD (16)";
+            this.YmapCFlagsSLODCheckBox.Text = "Block info (SLOD, 16)";
             this.YmapCFlagsSLODCheckBox.UseVisualStyleBackColor = true;
             this.YmapCFlagsSLODCheckBox.CheckedChanged += new System.EventHandler(this.YmapCFlagsSLODCheckBox_CheckedChanged);
             // 
@@ -222,7 +222,7 @@
             this.YmapCFlagsSLOD2CheckBox.Name = "YmapCFlagsSLOD2CheckBox";
             this.YmapCFlagsSLOD2CheckBox.Size = new System.Drawing.Size(82, 17);
             this.YmapCFlagsSLOD2CheckBox.TabIndex = 2;
-            this.YmapCFlagsSLOD2CheckBox.Text = "SLOD2+ (4)";
+            this.YmapCFlagsSLOD2CheckBox.Text = "Container LOD (SLOD2+, 4)";
             this.YmapCFlagsSLOD2CheckBox.UseVisualStyleBackColor = true;
             this.YmapCFlagsSLOD2CheckBox.CheckedChanged += new System.EventHandler(this.YmapCFlagsSLOD2CheckBox_CheckedChanged);
             // 
@@ -296,7 +296,7 @@
             this.YmapFlagsLODCheckBox.Name = "YmapFlagsLODCheckBox";
             this.YmapFlagsLODCheckBox.Size = new System.Drawing.Size(63, 17);
             this.YmapFlagsLODCheckBox.TabIndex = 13;
-            this.YmapFlagsLODCheckBox.Text = "LOD (2)";
+            this.YmapFlagsLODCheckBox.Text = "Is parent (LOD, 2)";
             this.YmapFlagsLODCheckBox.UseVisualStyleBackColor = true;
             this.YmapFlagsLODCheckBox.CheckedChanged += new System.EventHandler(this.YmapFlagsLODCheckBox_CheckedChanged);
             // 
@@ -307,7 +307,7 @@
             this.YmapFlagsScriptedCheckBox.Name = "YmapFlagsScriptedCheckBox";
             this.YmapFlagsScriptedCheckBox.Size = new System.Drawing.Size(80, 17);
             this.YmapFlagsScriptedCheckBox.TabIndex = 12;
-            this.YmapFlagsScriptedCheckBox.Text = "Scripted (1)";
+            this.YmapFlagsScriptedCheckBox.Text = "Manual stream only (Scripted, 1)";
             this.YmapFlagsScriptedCheckBox.UseVisualStyleBackColor = true;
             this.YmapFlagsScriptedCheckBox.CheckedChanged += new System.EventHandler(this.YmapFlagsScriptedCheckBox_CheckedChanged);
             // 

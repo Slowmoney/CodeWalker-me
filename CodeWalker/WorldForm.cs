@@ -217,7 +217,7 @@ namespace CodeWalker
         {
             InitializeComponent();
             InitViewOptionsMenu();
-            UiWatchdog.Start(); //logs the UI thread's call stack to %LOCALAPPDATA%\CodeWalker\ui-stalls.log when the window hangs
+            if (Settings.Default.UiWatchdog) UiWatchdog.Start(); //logs the UI thread's call stack to %LOCALAPPDATA%\CodeWalker\ui-stalls.log when the window hangs
             InitProgressBar();
             LoadProgress.Enabled = true; //start-up progress: scanning archives, caches, world
             LoadProgress.Changed = (done, total) => { if (!IsDisposed) SetProgress(done, total, done + "/" + total); };
@@ -4955,6 +4955,7 @@ namespace CodeWalker
             BoundsRangeTrackBar.Value = s.BoundsRange;
             ErrorConsoleCheckBox.Checked = s.ShowErrorConsole;
             StatusBarCheckBox.Checked = s.ShowStatusBar;
+            ShowToolbarCheckBox.Checked = s.ShowToolbar;
             SnapGridSizeUpDown.Value = (decimal)s.SnapGridSize;
             SetRotationSnapping(s.SnapRotationDegrees);
             TimeOfDayTrackBar.Value = s.TimeOfDay;
@@ -5005,6 +5006,7 @@ namespace CodeWalker
             s.BoundsRange = BoundsRangeTrackBar.Value;
             s.ShowErrorConsole = ErrorConsoleCheckBox.Checked;
             s.ShowStatusBar = StatusBarCheckBox.Checked;
+            s.ShowToolbar = ShowToolbarCheckBox.Checked;
             s.SnapRotationDegrees = (float)SnapAngleUpDown.Value;
             s.SnapGridSize = (float)SnapGridSizeUpDown.Value;
             s.LODLights = LODLightsCheckBox.Checked;
@@ -6911,6 +6913,11 @@ namespace CodeWalker
             rendernavmeshes = NavMeshesCheckBox.Checked;
         }
 
+        private void NavMeshLinksCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            Renderer.shaders.NavMeshLinks = NavMeshLinksCheckBox.Checked;
+        }
+
         private void PathsDepthClipCheckBox_CheckedChanged(object sender, EventArgs e)
         {
             Renderer.shaders.PathsDepthClip = PathsDepthClipCheckBox.Checked;
@@ -7247,6 +7254,12 @@ namespace CodeWalker
         private void ToolsMenuJenkInd_Click(object sender, EventArgs e)
         {
             JenkIndForm f = new JenkIndForm(gameFileCache);
+            f.Show(this);
+        }
+
+        private void ToolsMenuJoaatSolver_Click(object sender, EventArgs e)
+        {
+            JoaatSolverForm f = new JoaatSolverForm();
             f.Show(this);
         }
 

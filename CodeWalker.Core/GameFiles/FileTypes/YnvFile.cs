@@ -23,6 +23,7 @@ namespace CodeWalker.GameFiles
 
         public EditorVertex[] PathVertices { get; set; }
         public EditorVertex[] TriangleVerts { get; set; }
+        public EditorVertex[] LinkVerts { get; set; } //lines showing how the polygons are connected (see UpdateLinkVertices)
         public Vector4[] NodePositions { get; set; }
 
 
@@ -710,6 +711,79 @@ namespace CodeWalker.GameFiles
 
             TriangleVerts = rverts.ToArray();
 
+            UpdateLinkVertices();
+        }
+
+
+        public const uint LinkColourSameCell = 0xFFFFFF00; //cyan: link to another poly in this navmesh
+        public const uint LinkColourOtherCell = 0xFF0099FF; //orange: link into a neighbouring navmesh cell
+        public const uint LinkColourNoNeighbour = 0xFF0000FF; //red: edge without a neighbour (wall)
+
+        /// <summary>
+        /// Builds line vertices that show the connectivity of the polygons:
+        /// poly centre -> edge middle -> neighbour centre (cyan),
+        /// poly centre -> edge middle -> out of the cell (orange, neighbour is in another ynv),
+        /// and the edge itself in red when it has no neighbour.
+        /// </summary>
+        public void UpdateLinkVertices()
+        {
+            LinkVerts = null;
+            if ((Polys == null) || (Polys.Count == 0)) return;
+
+            var lines = new List<EditorVertex>();
+            var lift = new Vector3(0.0f, 0.0f, 0.15f); //keep the lines above the coloured triangles
+            var vtx = new EditorVertex();
+            Action<Vector3, Vector3, uint> addline = (a, b, col) =>
+            {
+                vtx.Colour = col;
+                vtx.Position = a + lift; lines.Add(vtx);
+                vtx.Position = b + lift; lines.Add(vtx);
+            };
+
+            uint ownarea = (Nav != null) ? Nav.AreaID : 0;
+            foreach (var poly in Polys)
+            {
+                var verts = poly.Vertices;
+                var edges = poly.Edges;
+                if ((verts == null) || (verts.Length < 3) || (edges == null)) continue;
+                int vc = verts.Length;
+                var cen = poly.Position;
+                for (int k = 0; (k < vc) && (k < edges.Length); k++)
+                {
+                    var e = edges[k];
+                    if (e == null) continue;
+                    var va = verts[k];
+                    var vb = verts[(k + 1) % vc];
+                    var mid = (va + vb) * 0.5f;
+
+                    //work out which side of the edge is the neighbour
+                    bool side1self = (e.AreaID1 == ownarea) && (e.PolyID1 == (uint)poly.Index);
+                    uint oarea = side1self ? e.AreaID2 : e.AreaID1;
+                    uint opoly = side1self ? e.PolyID2 : e.PolyID1;
+
+                    if (opoly == 0x3FFF)
+                    {
+                        addline(va, vb, LinkColourNoNeighbour);
+                    }
+                    else if ((oarea == ownarea) && (opoly < Polys.Count))
+                    {
+                        if (opoly < (uint)poly.Index) continue; //each pair only once
+                        var ocen = Polys[(int)opoly].Position;
+                        addline(cen, mid, LinkColourSameCell);
+                        addline(mid, ocen, LinkColourSameCell);
+                    }
+                    else
+                    {
+                        var dir = mid - cen;
+                        dir.Z = 0.0f;
+                        if (dir.LengthSquared() > 0.0001f) dir.Normalize();
+                        addline(cen, mid, LinkColourOtherCell);
+                        addline(mid, mid + dir * 2.0f, LinkColourOtherCell);
+                    }
+                }
+            }
+
+            LinkVerts = (lines.Count > 0) ? lines.ToArray() : null;
         }
 
 

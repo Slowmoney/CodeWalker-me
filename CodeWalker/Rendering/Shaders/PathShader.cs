@@ -120,6 +120,8 @@ namespace CodeWalker.Rendering
         }
 
 
+        public bool RenderNavLinks = false; //also draw the navmesh polygon connection lines
+
         public void RenderBatches(DeviceContext context, List<RenderablePathBatch> batches, Camera camera, ShaderGlobalLights lights)
         {
             UseDynamicVerts = false;
@@ -151,6 +153,20 @@ namespace CodeWalker.Rendering
 
                 context.InputAssembler.SetVertexBuffers(0, pbatch.PathVBBinding);
                 context.Draw(pbatch.PathVertexCount, 0);
+            }
+
+            if (RenderNavLinks)
+            {
+                for (int i = 0; i < batches.Count; i++)
+                {
+                    var pbatch = batches[i];
+
+                    if (pbatch.LinkVertexBuffer == null) continue;
+                    if (pbatch.LinkVertexCount == 0) continue;
+
+                    context.InputAssembler.SetVertexBuffers(0, pbatch.LinkVBBinding);
+                    context.Draw(pbatch.LinkVertexCount, 0);
+                }
             }
 
 

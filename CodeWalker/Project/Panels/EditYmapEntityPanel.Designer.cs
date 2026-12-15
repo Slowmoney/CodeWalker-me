@@ -71,7 +71,6 @@
             this.EntityNumChildrenTextBox = new System.Windows.Forms.TextBox();
             this.label25 = new System.Windows.Forms.Label();
             this.EntityExtensionsTabPage = new System.Windows.Forms.TabPage();
-            this.label1 = new System.Windows.Forms.Label();
             this.EntityPivotTabPage = new System.Windows.Forms.TabPage();
             this.EntityPivotRotationQuatBox = new CodeWalker.WinForms.QuaternionBox();
             this.label95 = new System.Windows.Forms.Label();
@@ -190,9 +189,9 @@
             "1 - Allow Full Rotation",
             "2 - Stream Low Priority",
             "4 - Disable embedded Collisions",
-            "8  - LOD in parent map",
+            "8 - LOD in parent map",
             "16 - LOD Adopt me",
-            "32 - Static Entity",
+            "32 - Is Fixed (Static Entity)",
             "64 - Interior LOD",
             "128 - Unused",
             "256 - Unused",
@@ -200,15 +199,15 @@
             "1024 - Unused",
             "2048 - Unused",
             "4096 - Unused",
-            "8192 - Unused ",
+            "8192 - Unused",
             "16384 - Unused",
             "32768 - LOD Use Alt Fade",
-            "65536 - Underwater",
+            "65536 - Unused (Underwater)",
             "131072 - Doesn\'t touch water",
             "262144 - Doesn\'t spawn peds",
-            "524288 - Cast Static Shadows",
-            "1048576 - Cast Dynamic Shadows",
-            "2097152 - Ignore Time Settings",
+            "524288 - Lights cast static shadows (Cast Static Shadows)",
+            "1048576 - Lights cast dynamic shadows (Cast Dynamic Shadows)",
+            "2097152 - Lights ignore day/night settings (Ignore Time Settings)",
             "4194304 - Don\'t render shadows",
             "8388608 - Only render shadows",
             "16777216 - Don\'t render reflections",
@@ -580,22 +579,12 @@
             // 
             // EntityExtensionsTabPage
             // 
-            this.EntityExtensionsTabPage.Controls.Add(this.label1);
             this.EntityExtensionsTabPage.Location = new System.Drawing.Point(4, 22);
             this.EntityExtensionsTabPage.Name = "EntityExtensionsTabPage";
             this.EntityExtensionsTabPage.Size = new System.Drawing.Size(555, 406);
             this.EntityExtensionsTabPage.TabIndex = 2;
             this.EntityExtensionsTabPage.Text = "Extensions";
             this.EntityExtensionsTabPage.UseVisualStyleBackColor = true;
-            // 
-            // label1
-            // 
-            this.label1.AutoSize = true;
-            this.label1.Location = new System.Drawing.Point(27, 27);
-            this.label1.Name = "label1";
-            this.label1.Size = new System.Drawing.Size(157, 13);
-            this.label1.TabIndex = 0;
-            this.label1.Text = "Entity extensions editing TODO!";
             // 
             // EntityPivotTabPage
             // 
@@ -853,7 +842,6 @@
         private System.Windows.Forms.Label label93;
         private System.Windows.Forms.TextBox EntityPivotPositionTextBox;
         private System.Windows.Forms.Label label94;
-        private System.Windows.Forms.Label label1;
         private System.Windows.Forms.TabPage EntityMiloTabPage;
         private System.Windows.Forms.CheckedListBox MiloEntitySetsListBox;
         private System.Windows.Forms.Label label2;

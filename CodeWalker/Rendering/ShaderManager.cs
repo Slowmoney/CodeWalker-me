@@ -89,6 +89,7 @@ namespace CodeWalker.Rendering
         private Camera Camera;
         public ShaderGlobalLights GlobalLights = new ShaderGlobalLights();
         public bool PathsDepthClip = true;//false;//
+        public bool NavMeshLinks = false;//draw how the nav mesh polygons are connected
 
         private GameFileCache GameFileCache;
         private RenderableCache RenderableCache;
@@ -654,6 +655,7 @@ namespace CodeWalker.Rendering
                 context.OutputMerger.DepthStencilState = PathsDepthClip ? dsDisableWrite : dsDisableAll;// dsEnabled; //
                 context.Rasterizer.State = rsSolid;
 
+                Paths.RenderNavLinks = NavMeshLinks;
                 Paths.RenderBatches(context, RenderPathBatches, camera, GlobalLights);
             }
 

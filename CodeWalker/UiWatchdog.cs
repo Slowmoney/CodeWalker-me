@@ -26,6 +26,7 @@ namespace CodeWalker
         private static Thread uiThread;
         private static long beat;
         private static volatile bool started;
+        private static int generation; //a new Start() gives the watchdog thread of an earlier run a reason to end
         private static System.Windows.Forms.Timer ticker;
 
         public static string LogPath
@@ -33,11 +34,17 @@ namespace CodeWalker
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodeWalker", "ui-stalls.log"); }
         }
 
+        public static bool IsRunning { get { return started; } }
+
+        //must be called on the UI thread
         public static void Start()
         {
             if (started) return;
             started = true;
+            int gen = Interlocked.Increment(ref generation);
             uiThread = Thread.CurrentThread;
+            Interlocked.Exchange(ref lastFrame, 0);
+            Interlocked.Exchange(ref avgFrameTicks, 0);
             Beat();
 
             ticker = new System.Windows.Forms.Timer();
@@ -45,11 +52,21 @@ namespace CodeWalker
             ticker.Tick += (s, e) => Beat();
             ticker.Start();
 
-            var wd = new Thread(Loop);
+            var wd = new Thread(() => Loop(gen));
             wd.IsBackground = true;
             wd.Name = "UiWatchdog";
             wd.Priority = ThreadPriority.AboveNormal;
             wd.Start();
+        }
+
+        public static void Stop()
+        {
+            if (!started) return;
+            started = false;
+            Interlocked.Increment(ref generation);
+            var t = ticker;
+            ticker = null;
+            if (t != null) { t.Stop(); t.Dispose(); }
         }
 
         public static void Beat()
@@ -62,6 +79,7 @@ namespace CodeWalker
         private static long avgFrameTicks; //exponential moving average of the frame interval
         public static void FrameBeat()
         {
+            if (!started) return;
             long now = Stopwatch.GetTimestamp();
             long last = Interlocked.Exchange(ref lastFrame, now);
             Interlocked.Exchange(ref beat, now);
@@ -94,14 +112,15 @@ namespace CodeWalker
         }
 #pragma warning restore 618
 
-        private static void Loop()
+        private static void Loop(int gen)
         {
             int samples = 0;
             int slowSamples = 0;
             long lastSample = 0;
-            while (true)
+            while (started && (gen == Volatile.Read(ref generation)))
             {
                 Thread.Sleep(100);
+                if (!started || (gen != Volatile.Read(ref generation))) break;
                 long now = Stopwatch.GetTimestamp();
                 double silentMs = (now - Interlocked.Read(ref beat)) * 1000.0 / Stopwatch.Frequency;
                 double avgFrameMs = Interlocked.Read(ref avgFrameTicks) * 1000.0 / Stopwatch.Frequency;

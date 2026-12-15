@@ -435,7 +435,7 @@ namespace CodeWalker.Project.Panels
             this.StateFlags1CheckedListBox.FormattingEnabled = true;
             this.StateFlags1CheckedListBox.Items.AddRange(new object[] {
             "Street light",
-            "Unk2"});
+            "Corona only (Unk2)"});
             this.StateFlags1CheckedListBox.Location = new System.Drawing.Point(350, 277);
             this.StateFlags1CheckedListBox.Name = "StateFlags1CheckedListBox";
             this.StateFlags1CheckedListBox.Size = new System.Drawing.Size(95, 34);
@@ -456,9 +456,9 @@ namespace CodeWalker.Project.Panels
             this.StateFlags2CheckedListBox.CheckOnClick = true;
             this.StateFlags2CheckedListBox.FormattingEnabled = true;
             this.StateFlags2CheckedListBox.Items.AddRange(new object[] {
-            "Unk3",
-            "Unk4",
-            "Unk5"});
+            "Light type bit 3 (Unk3)",
+            "Light type bit 4 (Unk4)",
+            "Dont use in cutscene (Unk5)"});
             this.StateFlags2CheckedListBox.Location = new System.Drawing.Point(451, 277);
             this.StateFlags2CheckedListBox.Name = "StateFlags2CheckedListBox";
             this.StateFlags2CheckedListBox.Size = new System.Drawing.Size(95, 49);

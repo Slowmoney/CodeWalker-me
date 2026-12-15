@@ -130,7 +130,7 @@
             "0 - SmallPoly",
             "1 - LargePoly",
             "2 - IsPavement",
-            "3 - IsUnderground",
+            "3 - InShelter (IsUnderground)",
             "4 - [Not used]",
             "5 - [Not used]",
             "6 - IsTooSteepToWalk",

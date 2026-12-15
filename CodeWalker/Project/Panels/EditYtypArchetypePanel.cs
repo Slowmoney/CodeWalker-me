@@ -49,6 +49,7 @@ namespace CodeWalker.Project.Panels
                 LodDistNumericUpDown.Value = (decimal)CurrentArchetype._BaseArchetypeDef.lodDist;
                 HDTextureDistNumericUpDown.Value = (decimal)CurrentArchetype._BaseArchetypeDef.hdTextureDist;
                 SpecialAttributeNumericUpDown.Value = CurrentArchetype._BaseArchetypeDef.specialAttribute;
+                SpecialAttributeNameLabel.Text = ArchetypeAttributes.GetName(CurrentArchetype._BaseArchetypeDef.specialAttribute);
                 ArchetypeFlagsTextBox.Text = CurrentArchetype._BaseArchetypeDef.flags.ToString();
                 TextureDictTextBox.Text = CurrentArchetype._BaseArchetypeDef.textureDictionary.ToCleanString();
                 ClipDictionaryTextBox.Text = CurrentArchetype._BaseArchetypeDef.clipDictionary.ToCleanString();
@@ -327,6 +328,7 @@ namespace CodeWalker.Project.Panels
         private void SpecialAttributeNumericUpDown_ValueChanged(object sender, EventArgs e)
         {
             var att = (uint)SpecialAttributeNumericUpDown.Value;
+            SpecialAttributeNameLabel.Text = ArchetypeAttributes.GetName(att);
             if (CurrentArchetype._BaseArchetypeDef.specialAttribute != att)
             {
                 CurrentArchetype._BaseArchetypeDef.specialAttribute = att;

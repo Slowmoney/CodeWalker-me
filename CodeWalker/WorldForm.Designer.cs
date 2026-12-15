@@ -168,6 +168,7 @@ namespace CodeWalker
             this.AudioOuterBoundsCheckBox = new System.Windows.Forms.CheckBox();
             this.PopZonesCheckBox = new System.Windows.Forms.CheckBox();
             this.NavMeshesCheckBox = new System.Windows.Forms.CheckBox();
+            this.NavMeshLinksCheckBox = new System.Windows.Forms.CheckBox();
             this.TrainPathsCheckBox = new System.Windows.Forms.CheckBox();
             this.PathsDepthClipCheckBox = new System.Windows.Forms.CheckBox();
             this.PathBoundsCheckBox = new System.Windows.Forms.CheckBox();
@@ -231,6 +232,7 @@ namespace CodeWalker
             this.ToolsMenuBinarySearch = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenuJenkGen = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenuJenkInd = new System.Windows.Forms.ToolStripMenuItem();
+            this.ToolsMenuJoaatSolver = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenuExtractScripts = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenuExtractTextures = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenuExtractRawFiles = new System.Windows.Forms.ToolStripMenuItem();
@@ -2022,6 +2024,7 @@ namespace CodeWalker
             this.OptionsHelpersTabPage.Controls.Add(this.SkeletonsCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.AudioOuterBoundsCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.PopZonesCheckBox);
+            this.OptionsHelpersTabPage.Controls.Add(this.NavMeshLinksCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.NavMeshesCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.TrainPathsCheckBox);
             this.OptionsHelpersTabPage.Controls.Add(this.PathsDepthClipCheckBox);
@@ -2153,6 +2156,17 @@ namespace CodeWalker
             this.NavMeshesCheckBox.Text = "Show nav meshes";
             this.NavMeshesCheckBox.UseVisualStyleBackColor = true;
             this.NavMeshesCheckBox.CheckedChanged += new System.EventHandler(this.NavMeshesCheckBox_CheckedChanged);
+            //
+            // NavMeshLinksCheckBox
+            //
+            this.NavMeshLinksCheckBox.AutoSize = true;
+            this.NavMeshLinksCheckBox.Location = new System.Drawing.Point(140, 365);
+            this.NavMeshLinksCheckBox.Name = "NavMeshLinksCheckBox";
+            this.NavMeshLinksCheckBox.Size = new System.Drawing.Size(140, 17);
+            this.NavMeshLinksCheckBox.TabIndex = 38;
+            this.NavMeshLinksCheckBox.Text = "Show nav mesh links";
+            this.NavMeshLinksCheckBox.UseVisualStyleBackColor = true;
+            this.NavMeshLinksCheckBox.CheckedChanged += new System.EventHandler(this.NavMeshLinksCheckBox_CheckedChanged);
             // 
             // TrainPathsCheckBox
             // 
@@ -2784,6 +2798,7 @@ namespace CodeWalker
             this.ToolsMenuBinarySearch,
             this.ToolsMenuJenkGen,
             this.ToolsMenuJenkInd,
+            this.ToolsMenuJoaatSolver,
             this.ToolsMenuExtractScripts,
             this.ToolsMenuExtractTextures,
             this.ToolsMenuExtractRawFiles,
@@ -2859,6 +2874,13 @@ namespace CodeWalker
             this.ToolsMenuBinarySearch.Size = new System.Drawing.Size(170, 22);
             this.ToolsMenuBinarySearch.Text = "Binary search...";
             this.ToolsMenuBinarySearch.Click += new System.EventHandler(this.ToolsMenuBinarySearch_Click);
+            // 
+            // ToolsMenuJoaatSolver
+            // 
+            this.ToolsMenuJoaatSolver.Name = "ToolsMenuJoaatSolver";
+            this.ToolsMenuJoaatSolver.Size = new System.Drawing.Size(170, 22);
+            this.ToolsMenuJoaatSolver.Text = "JOAAT solver...";
+            this.ToolsMenuJoaatSolver.Click += new System.EventHandler(this.ToolsMenuJoaatSolver_Click);
             // 
             // ToolsMenuJenkGen
             // 
@@ -3794,6 +3816,7 @@ namespace CodeWalker
         private System.Windows.Forms.ToolStripMenuItem ToolsMenuRPFBrowser;
         private System.Windows.Forms.ToolStripMenuItem ToolsMenuBinarySearch;
         private System.Windows.Forms.ToolStripMenuItem ToolsMenuJenkGen;
+        private System.Windows.Forms.ToolStripMenuItem ToolsMenuJoaatSolver;
         private System.Windows.Forms.ToolStripMenuItem ToolsMenuExtractScripts;
         private System.Windows.Forms.ToolStripMenuItem ToolsMenuExtractTextures;
         private System.Windows.Forms.ToolStripMenuItem ToolsMenuExtractRawFiles;
@@ -3953,6 +3976,7 @@ namespace CodeWalker
         private System.Windows.Forms.CheckBox TrainPathsCheckBox;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSelectNavMeshButton;
         private System.Windows.Forms.CheckBox NavMeshesCheckBox;
+        private System.Windows.Forms.CheckBox NavMeshLinksCheckBox;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator7;
         private System.Windows.Forms.ToolStripSplitButton ToolbarCameraModeButton;
         private System.Windows.Forms.ToolStripMenuItem ToolbarCameraPerspectiveButton;

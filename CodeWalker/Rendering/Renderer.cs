@@ -3200,19 +3200,25 @@ namespace CodeWalker.Rendering
         private void RenderDoor(Archetype arche, Vector3 camrel, Quaternion orientation, Vector3 scale)
         {
             //a door is a physics object that swings (or slides) around the entity's own position, so that point is the hinge.
-            //colours: yellow = normal door (specialAttribute 7), cyan = sliding door (8), orange = other types,
+            //colours by specialAttribute (MODEL_ATTRIBUTE_*): yellow = normal door (7), cyan = sliding (8), green = garage (5),
+            //pink = barrier (9), light blue = vertical sliding (10), white = rail crossing (12), orange = anything else,
             //red = a door that looks broken: no FLAG_IS_TYPE_OBJECT (1<<17) or no physicsDictionary.
+            //(1109 of the 1183 vanilla archetypes with FLAG_DOOR_PHYSICS have bit 17 set, so doors are normally "type object".)
             //drawn: the bounding box, a vertical line through the hinge (magenta) and, for sliding doors, the slide axis (local X).
             var def = arche._BaseArchetypeDef;
             bool isobj = (def.flags & 131072u) != 0;
             bool hasphys = def.physicsDictionary.Hash != 0;
             uint spec = def.specialAttribute;
-            bool slide = (spec == 8);
+            bool slide = (spec == ArchetypeAttributes.SlidingDoor);
 
             uint cbox;
             if (!isobj || !hasphys) cbox = (uint)new Color4(1.0f, 0.15f, 0.1f, 1.0f).ToRgba();
             else if (slide) cbox = (uint)new Color4(0.1f, 0.9f, 1.0f, 1.0f).ToRgba();
-            else if (spec == 7) cbox = (uint)new Color4(1.0f, 0.9f, 0.0f, 1.0f).ToRgba();
+            else if (spec == ArchetypeAttributes.NormalDoor) cbox = (uint)new Color4(1.0f, 0.9f, 0.0f, 1.0f).ToRgba();
+            else if (spec == ArchetypeAttributes.GarageDoor) cbox = (uint)new Color4(0.2f, 0.9f, 0.2f, 1.0f).ToRgba();
+            else if (spec == ArchetypeAttributes.BarrierDoor) cbox = (uint)new Color4(1.0f, 0.4f, 0.8f, 1.0f).ToRgba();
+            else if (spec == ArchetypeAttributes.SlidingDoorVertical) cbox = (uint)new Color4(0.5f, 0.7f, 1.0f, 1.0f).ToRgba();
+            else if (spec == ArchetypeAttributes.RailCrossingDoor) cbox = (uint)new Color4(1.0f, 1.0f, 1.0f, 1.0f).ToRgba();
             else cbox = (uint)new Color4(1.0f, 0.55f, 0.0f, 1.0f).ToRgba();
             uint chinge = (uint)new Color4(1.0f, 0.1f, 1.0f, 1.0f).ToRgba();
             doorsdrawn++;

@@ -57,6 +57,7 @@ namespace CodeWalker
                 new[] { "Show paths", "PathsCheckBox" },
                 new[] { "Show train paths", "TrainPathsCheckBox" },
                 new[] { "Show nav meshes", "NavMeshesCheckBox" },
+                new[] { "Show nav mesh links (cyan: link, orange: other cell, red: no neighbour)", "NavMeshLinksCheckBox" },
                 new[] { "Show population zones", "PopZonesCheckBox" },
                 new[] { "Show audio outer bounds", "AudioOuterBoundsCheckBox" },
             });

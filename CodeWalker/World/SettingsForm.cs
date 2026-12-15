@@ -48,12 +48,13 @@ namespace CodeWalker.World
 
         private CheckBox SkipWorldLoadCheckBox;
         private CheckBox HideGtaMapCheckBox;
+        private CheckBox UiWatchdogCheckBox;
         private void AddWorldCheckBoxes()
         {
             //placed under the other advanced settings
             SkipWorldLoadCheckBox = new CheckBox();
             SkipWorldLoadCheckBox.AutoSize = true;
-            SkipWorldLoadCheckBox.Location = new System.Drawing.Point(10, 372);
+            SkipWorldLoadCheckBox.Location = new System.Drawing.Point(10, 366);
             SkipWorldLoadCheckBox.Text = "Don't load the world at startup (map data, collisions, paths, nav meshes)";
             SkipWorldLoadCheckBox.Checked = Settings.Default.SkipWorldLoad;
             SkipWorldLoadCheckBox.CheckedChanged += (s, e) => Settings.Default.SkipWorldLoad = SkipWorldLoadCheckBox.Checked;
@@ -61,11 +62,23 @@ namespace CodeWalker.World
 
             HideGtaMapCheckBox = new CheckBox();
             HideGtaMapCheckBox.AutoSize = true;
-            HideGtaMapCheckBox.Location = new System.Drawing.Point(10, 396);
+            HideGtaMapCheckBox.Location = new System.Drawing.Point(10, 386);
             HideGtaMapCheckBox.Text = "Don't render the GTA map (only project files are drawn)";
             HideGtaMapCheckBox.Checked = Settings.Default.HideGtaMap;
             HideGtaMapCheckBox.CheckedChanged += (s, e) => Settings.Default.HideGtaMap = HideGtaMapCheckBox.Checked;
             AdvancedTabPage.Controls.Add(HideGtaMapCheckBox);
+
+            UiWatchdogCheckBox = new CheckBox();
+            UiWatchdogCheckBox.AutoSize = true;
+            UiWatchdogCheckBox.Location = new System.Drawing.Point(10, 406);
+            UiWatchdogCheckBox.Text = "UI freeze log (writes call stacks to %LOCALAPPDATA%\\CodeWalker\\ui-stalls.log)";
+            UiWatchdogCheckBox.Checked = Settings.Default.UiWatchdog;
+            UiWatchdogCheckBox.CheckedChanged += (s, e) =>
+            {
+                Settings.Default.UiWatchdog = UiWatchdogCheckBox.Checked;
+                if (UiWatchdogCheckBox.Checked) UiWatchdog.Start(); else UiWatchdog.Stop(); //runs on the UI thread
+            };
+            AdvancedTabPage.Controls.Add(UiWatchdogCheckBox);
         }
 
         private void LoadKeyBindings()

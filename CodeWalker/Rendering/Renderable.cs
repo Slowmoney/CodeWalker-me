@@ -1677,6 +1677,11 @@ namespace CodeWalker.Rendering
         public Buffer TriangleVertexBuffer { get; set; }
         public VertexBufferBinding TriangleVBBinding;
 
+        public EditorVertex[] LinkVertices; //navmesh polygon connections, drawn when "Show nav mesh links" is on
+        public int LinkVertexCount { get; set; }
+        public Buffer LinkVertexBuffer { get; set; }
+        public VertexBufferBinding LinkVBBinding;
+
         public Vector4[] Nodes;
         public GpuSBuffer<Vector4> NodeBuffer { get; set; }
 
@@ -1697,6 +1702,13 @@ namespace CodeWalker.Rendering
             {
                 TriangleVertexCount = TriangleVertices.Length;
                 DataSize += TriangleVertices.Length * VertexStride;
+            }
+
+            LinkVertices = (key as YnvFile)?.LinkVerts;
+            if (LinkVertices != null)
+            {
+                LinkVertexCount = LinkVertices.Length;
+                DataSize += LinkVertices.Length * VertexStride;
             }
 
             Nodes = key.GetNodePositions();
@@ -1727,6 +1739,15 @@ namespace CodeWalker.Rendering
                 }
             }
 
+            if ((LinkVertices != null) && (LinkVertices.Length > 0))
+            {
+                LinkVertexBuffer = Buffer.Create(device, BindFlags.VertexBuffer, LinkVertices);
+                if (LinkVertexBuffer != null)
+                {
+                    LinkVBBinding = new VertexBufferBinding(LinkVertexBuffer, VertexStride, 0);
+                }
+            }
+
             if ((Nodes != null) && (Nodes.Length > 0))
             {
                 NodeBuffer = new GpuSBuffer<Vector4>(device, Nodes);
@@ -1739,6 +1760,12 @@ namespace CodeWalker.Rendering
         public override void Unload()
         {
             IsLoaded = false;
+            if (LinkVertexBuffer != null)
+            {
+                LinkVBBinding.Buffer = null;
+                LinkVertexBuffer.Dispose();
+                LinkVertexBuffer = null;
+            }
             if (PathVertexBuffer != null)
             {
                 PathVBBinding.Buffer = null;

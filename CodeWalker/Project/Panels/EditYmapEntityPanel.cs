@@ -17,6 +17,7 @@ namespace CodeWalker.Project.Panels
         {
             ProjectForm = owner;
             InitializeComponent();
+            InitExtensionsUI();
             LoadDropDowns();
         }
 
@@ -87,6 +88,7 @@ namespace CodeWalker.Project.Panels
                 {
                     EntityFlagsCheckedListBox.SetItemCheckState(i, CheckState.Unchecked);
                 }
+                UpdateExtensionsUI();
             }
             else
             {
@@ -156,6 +158,7 @@ namespace CodeWalker.Project.Panels
                 populatingui = false;
 
 
+                UpdateExtensionsUI();
                 UpdateTabVisibility();
 
 

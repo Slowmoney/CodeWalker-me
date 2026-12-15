@@ -52,4 +52,21 @@
     </None>
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- compiled shaders and marker icons live in the repository root and are loaded from next to the exe at run time -->
+    <None Include="..\Shaders\**\*.cso" Link="Shaders\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\icons\**\*.png" Link="icons\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- joaat-solver (JOAAT hash preimage search), started by Tools > JOAAT solver -->
+    <None Include="Tools\JoaatSolver\joaat-solver.exe" Link="Tools\joaat-solver.exe">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

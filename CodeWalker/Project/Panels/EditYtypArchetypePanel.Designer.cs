@@ -52,6 +52,7 @@
             this.EntityFlagsCheckedListBox = new System.Windows.Forms.CheckedListBox();
             this.label14 = new System.Windows.Forms.Label();
             this.SpecialAttributeNumericUpDown = new System.Windows.Forms.NumericUpDown();
+            this.SpecialAttributeNameLabel = new System.Windows.Forms.Label();
             this.label10 = new System.Windows.Forms.Label();
             this.label9 = new System.Windows.Forms.Label();
             this.AssetTypeComboBox = new System.Windows.Forms.ComboBox();
@@ -105,6 +106,7 @@
             this.BaseArchetypeTabPage.Controls.Add(this.EntityFlagsCheckedListBox);
             this.BaseArchetypeTabPage.Controls.Add(this.label14);
             this.BaseArchetypeTabPage.Controls.Add(this.SpecialAttributeNumericUpDown);
+            this.BaseArchetypeTabPage.Controls.Add(this.SpecialAttributeNameLabel);
             this.BaseArchetypeTabPage.Controls.Add(this.label10);
             this.BaseArchetypeTabPage.Controls.Add(this.label9);
             this.BaseArchetypeTabPage.Controls.Add(this.AssetTypeComboBox);
@@ -323,24 +325,24 @@
             this.EntityFlagsCheckedListBox.CheckOnClick = true;
             this.EntityFlagsCheckedListBox.FormattingEnabled = true;
             this.EntityFlagsCheckedListBox.Items.AddRange(new object[] {
-            "1 - Wet Road Reflection",
-            "2 - Dont Fade",
+            "1 - Wet Road Reflection (unused)",
+            "2 - Dont Fade (unused)",
             "4 - Draw Last",
             "8 - Climbable By AI",
             "16 - Suppress HD TXDs",
             "32 - Static",
-            "64 - Disable alpha sorting",
-            "128 - Tough For Bullets",
-            "256 - Is Generic",
+            "64 - Dont Write ZBuffer (Disable alpha sorting)",
+            "128 - Tough For Bullets (unused)",
+            "256 - Is Generic (unused)",
             "512 - Has Anim (YCD)",
             "1024 - UV anims (YCD)",
             "2048 - Shadow Only",
             "4096 - Damage Model",
             "8192 - Dont Cast Shadows",
             "16384 - Cast Texture Shadows",
-            "32768 - Dont Collide With Flyer",
-            "65536 - Double-sided rendering",
-            "131072 - Dynamic",
+            "32768 - Dont Collide With Flyer (unused)",
+            "65536 - Is Tree (Double-sided rendering)",
+            "131072 - Is Type Object (Dynamic)",
             "262144 - Override Physics Bounds",
             "524288 - Auto Start Anim",
             "1048576 - Pre Reflected Water Proxy",
@@ -351,9 +353,9 @@
             "33554432 - Has Cloth",
             "67108864 - Enable Door Physics",
             "134217728 - Is Fixed For Navigation",
-            "268435456 -  Dont Avoid By Peds",
+            "268435456 - Dont Avoid By Peds",
             "536870912 - Use Ambient Scale",
-            "1073741824 - Is Debug",
+            "1073741824 - Is Debug (non-final builds only)",
             "2147483648 - Has Alpha Shadow"});
             this.EntityFlagsCheckedListBox.Location = new System.Drawing.Point(384, 38);
             this.EntityFlagsCheckedListBox.Name = "EntityFlagsCheckedListBox";
@@ -371,6 +373,14 @@
             this.label14.TabIndex = 33;
             this.label14.Text = "Flags:";
             // 
+            // SpecialAttributeNameLabel
+            //
+            this.SpecialAttributeNameLabel.AutoSize = true;
+            this.SpecialAttributeNameLabel.Location = new System.Drawing.Point(366, 115);
+            this.SpecialAttributeNameLabel.Name = "SpecialAttributeNameLabel";
+            this.SpecialAttributeNameLabel.Size = new System.Drawing.Size(0, 13);
+            this.SpecialAttributeNameLabel.TabIndex = 60;
+            //
             // SpecialAttributeNumericUpDown
             // 
             this.SpecialAttributeNumericUpDown.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
@@ -675,6 +685,7 @@
         private System.Windows.Forms.CheckedListBox EntityFlagsCheckedListBox;
         private System.Windows.Forms.Label label14;
         private System.Windows.Forms.NumericUpDown SpecialAttributeNumericUpDown;
+        private System.Windows.Forms.Label SpecialAttributeNameLabel;
         private System.Windows.Forms.Label label10;
         private System.Windows.Forms.Label label9;
         private System.Windows.Forms.ComboBox AssetTypeComboBox;

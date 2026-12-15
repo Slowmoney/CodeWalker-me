@@ -2056,6 +2056,18 @@ namespace CodeWalker
             //something from them (textures it doesn't carry itself). Bounds and nav meshes still want the full cache up front.
             bool lazyCache = (fe == ".ydr") || (fe == ".ydd") || (fe == ".yft") || (fe == ".ypt") || (fe == ".ybn") || (fe == ".ynv");
             if (!lazyCache && !FileCacheReady(() => ViewModel(name, path, data, e))) return;
+            if (fe == ".ypt")
+            {
+                //effects have their own viewer (timeline, tree of rules, curves); files without effects only carry models / textures
+                var effectsYpt = RpfFile.GetFile<YptFile>(e, data);
+                if (CodeWalker.ParticleViewer.ParticleViewerForm.HasEffects(effectsYpt))
+                {
+                    var pv = new CodeWalker.ParticleViewer.ParticleViewerForm(this);
+                    pv.Show();
+                    pv.LoadYpt(effectsYpt, name ?? e?.Name ?? "effect.ypt");
+                    return;
+                }
+            }
             if (lazyCache) FileCache.InitLite(UpdateStatus, UpdateErrorLog); //texture lookup without the full cache (cheap)
             ModelForm f = new ModelForm(this, null, lazyCache);
             f.Show();

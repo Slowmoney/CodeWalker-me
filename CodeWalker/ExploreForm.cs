@@ -1720,6 +1720,8 @@ namespace CodeWalker
             Cursor = Cursors.WaitCursor;
 
                 var resultcount = RootFolder.Search(terms, this);
+                //the extra root folders aren't children of the game folder's tree, they're searched on their own
+                foreach (var extra in ExtraRootFolders.ToArray()) resultcount += extra.Search(terms, this);
 
                 if (Searching)
                 {

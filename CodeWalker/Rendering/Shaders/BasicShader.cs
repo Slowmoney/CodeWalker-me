@@ -77,6 +77,7 @@ namespace CodeWalker.Rendering
         public uint SpecOnly;
         public Vector4 TextureAlphaMask;
         public Vector4 PaintColor;
+        public Vector4 PaintPearl;
     }
     public struct BasicShaderInstGlobalMatrix
     {
@@ -581,6 +582,7 @@ namespace CodeWalker.Rendering
 
         public override void SetModelVars(DeviceContext context, RenderableModel model)
         {
+            modelIsWheel = (WheelParts != null) && (WheelParts.Count > 0) && (model.Owner?.Key != null) && WheelParts.Contains(model.Owner.Key);
             if ((model.Owner.Skeleton?.BoneTransforms != null) && (model.Owner.Skeleton.BoneTransforms.Length > 0))
             {
                 SetBoneMatrices(context, model.Owner.Skeleton.BoneTransforms);
@@ -605,7 +607,21 @@ namespace CodeWalker.Rendering
         /// <summary>Vehicle paint preview: set by the Renderer each frame (null / Enabled=false = stock look).</summary>
         public VehiclePaint Paint;
 
-        private static readonly HashSet<uint> PaintShaderHashes = Hashes("vehicle_paint1", "vehicle_paint2", "vehicle_paint3", "vehicle_paint3_lvr", "vehicle_paint4", "vehicle_paint4_emissive", "vehicle_paint4_enveff", "vehicle_paint5_enveff", "vehicle_paint6", "vehicle_paint7", "vehicle_paint7_enveff", "vehicle_paint8", "vehicle_paint9");
+        /// <summary>The wheel drawables of the vehicle on screen (stock wheel parts and fitted mod wheels): their rims take the wheel colour.</summary>
+        public HashSet<DrawableBase> WheelParts;
+        private bool modelIsWheel;
+
+        private static readonly string[] PaintSuffixes = { "", "_enveff", "_lvr", "_emissive", "_emissive_enveff" };
+        //vehicle_paint2* is the second paint (stripes, frames, trim); the others carry the primary colour
+        private static readonly HashSet<uint> SecondaryShaderHashes = PaintHashes(2);
+        private static readonly HashSet<uint> PaintShaderHashes = PaintHashes(1, 3, 4, 5, 6, 7, 8, 9);
+        private static readonly uint TireShaderHash = JenkHash.GenHash("vehicle_tire.sps");
+        private static HashSet<uint> PaintHashes(params int[] kinds)
+        {
+            var set = new HashSet<uint>();
+            foreach (var k in kinds) foreach (var sfx in PaintSuffixes) set.Add(JenkHash.GenHash("vehicle_paint" + k + sfx + ".sps"));
+            return set;
+        }
         private static readonly HashSet<uint> InteriorShaderHashes = Hashes("vehicle_interior", "vehicle_interior2");
         private static readonly HashSet<uint> DashShaderHashes = Hashes("vehicle_dash_emissive", "vehicle_dash_emissive_opaque");
         private static HashSet<uint> Hashes(params string[] names)
@@ -615,16 +631,33 @@ namespace CodeWalker.Rendering
             return set;
         }
 
-        private Vector4 PaintFor(uint shaderFileHash)
+        private Vector4 PaintFor(uint shaderFileHash, RenderableTexture diffuse)
         {
             var p = Paint;
             if ((p == null) || !p.Enabled) return Vector4.Zero;
             Color4 c;
             if (PaintShaderHashes.Contains(shaderFileHash)) c = p.Primary;
+            else if (SecondaryShaderHashes.Contains(shaderFileHash)) c = (p.Secondary.Alpha > 0) ? p.Secondary : p.Primary; //no second colour chosen: it follows the body
+            else if (modelIsWheel && (shaderFileHash == TireShaderHash)) c = IsTyre(diffuse) ? default(Color4) : p.Wheel; //wheel models are all vehicle_tire: the tyre wall keeps its look, the rim takes the colour
             else if (InteriorShaderHashes.Contains(shaderFileHash)) c = p.Interior;
             else if (DashShaderHashes.Contains(shaderFileHash)) c = p.Dash;
             else return Vector4.Zero;
             return (c.Alpha > 0) ? new Vector4(c.Red, c.Green, c.Blue, 1.0f) : Vector4.Zero;
+        }
+
+        private static bool IsTyre(RenderableTexture diffuse)
+        {
+            var name = diffuse?.Key?.Name;
+            return (name != null) && name.StartsWith("vehicle_generic_tyre", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Pearlescent sheen: only on the paint shaders.</summary>
+        private Vector4 PearlFor(uint shaderFileHash)
+        {
+            var p = Paint;
+            if ((p == null) || !p.Enabled || (p.Pearl.Alpha <= 0)) return Vector4.Zero;
+            if (!PaintShaderHashes.Contains(shaderFileHash) && !SecondaryShaderHashes.Contains(shaderFileHash)) return Vector4.Zero;
+            return new Vector4(p.Pearl.Red, p.Pearl.Green, p.Pearl.Blue, 1.0f);
         }
 
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
@@ -811,7 +844,8 @@ namespace CodeWalker.Rendering
             PSGeomVars.Vars.wetnessMultiplier = geom.wetnessMultiplier;
             PSGeomVars.Vars.SpecOnly = geom.SpecOnly ? 1u : 0u;
             PSGeomVars.Vars.TextureAlphaMask = textureAlphaMask;
-            PSGeomVars.Vars.PaintColor = PaintFor(shaderFile.Hash);
+            PSGeomVars.Vars.PaintColor = PaintFor(shaderFile.Hash, texture);
+            PSGeomVars.Vars.PaintPearl = PearlFor(shaderFile.Hash);
             PSGeomVars.Update(context);
             PSGeomVars.SetPSCBuffer(context, 2);
 

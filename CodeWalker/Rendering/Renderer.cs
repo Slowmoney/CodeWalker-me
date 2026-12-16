@@ -300,7 +300,7 @@ namespace CodeWalker.Rendering
             dxman.ClearRenderTarget(context);
 
             shaders.BeginFrame(context, currentRealTime, currentElapsedTime);
-            if (shaders.Basic != null) shaders.Basic.Paint = Paint;
+            if (shaders.Basic != null) { shaders.Basic.Paint = Paint; shaders.Basic.WheelParts = VehicleWheelParts; }
 
             shaders.EnsureShaderTextures(gameFileCache, renderableCache);
 
@@ -3967,6 +3967,9 @@ namespace CodeWalker.Rendering
         /// replaces the model transform instead of being multiplied onto it. Doing that is also what keeps it from piling up every frame.
         /// </summary>
         public HashSet<DrawableBase> VehicleAbsoluteParts = new HashSet<DrawableBase>();
+
+        /// <summary>Wheel drawables of the vehicle on screen (stock wheel parts and fitted mod wheels); the paint's wheel colour is applied to their rims.</summary>
+        public HashSet<DrawableBase> VehicleWheelParts = new HashSet<DrawableBase>();
 
         /// <summary>Uniform scale applied to a VehicleAbsoluteParts part before its bone matrix (a mod wheel is fitted to the radius of the stock one).</summary>
         public Dictionary<DrawableBase, float> VehiclePartScales = new Dictionary<DrawableBase, float>();

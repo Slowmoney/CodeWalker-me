@@ -40,6 +40,7 @@ cbuffer PSGeomVars : register(b2)
     uint SpecOnly;
 	float4 TextureAlphaMask;
 	float4 PaintColor;//rgb = colour multiplied into the diffuse, w > 0 = enabled (vehicle paint preview)
+	float4 PaintPearl;//rgb = pearlescent sheen colour added toward grazing angles, w > 0 = enabled
 }
 
 

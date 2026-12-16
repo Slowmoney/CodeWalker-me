@@ -4,6 +4,7 @@
 float4 main(VS_OUTPUT input) : SV_TARGET
 {
     float4 c = float4(0.5, 0.5, 0.5, 1);
+    bool paintApplied = false;
     if (RenderMode == 0) c = float4(1, 1, 1, 1);
     if (EnableTexture > 0)
     {
@@ -19,6 +20,11 @@ float4 main(VS_OUTPUT input) : SV_TARGET
         if (EnableTexture > 1) //2+ enables diffuse2
         {
             float4 c2 = Colourmap2.Sample(TextureSS, input.Texcoord1);
+            if (PaintColor.w > 0) //the second layer (signs, badges, liveries) is not paint: only the base takes the colour
+            {
+                c.rgb *= PaintColor.rgb;
+                paintApplied = true;
+            }
             c = c2.a * c2 + (1 - c2.a) * c;
         }
         if (EnableTint == 2)
@@ -47,9 +53,15 @@ float4 main(VS_OUTPUT input) : SV_TARGET
     {
         c.rgb *= input.Tint.rgb;
     }
-    if (PaintColor.w > 0)
+    if ((PaintColor.w > 0) && !paintApplied)
     {
         c.rgb *= PaintColor.rgb;
+    }
+    if (PaintPearl.w > 0)
+    {
+        //pearlescent: a coloured sheen that grows toward grazing angles
+        float pf = pow(1.0 - saturate(dot(normalize(input.Normal), normalize(-input.CamRelPos))), 3.0);
+        c.rgb = saturate(c.rgb + PaintPearl.rgb * pf * 0.7);
     }
     if (IsDecal == 1)
     {

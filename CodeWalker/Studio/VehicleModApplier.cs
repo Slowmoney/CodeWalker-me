@@ -137,6 +137,15 @@ namespace CodeWalker.Studio
 
                 bool wheelsReplaced = AttachWheels(vehicle, extras);
 
+                renderer.VehicleWheelParts.Clear();
+                foreach (var p in VehicleParts.List(vehicle))
+                {
+                    if (!p.IsWheel) continue;
+                    if (p.Drawable1 != null) renderer.VehicleWheelParts.Add(p.Drawable1);
+                    if (p.Drawable2 != null) renderer.VehicleWheelParts.Add(p.Drawable2);
+                }
+                foreach (var d in renderer.VehicleAbsoluteParts) renderer.VehicleWheelParts.Add(d); //fitted mod wheels
+
                 var key = (uint)(vehicle?.NameHash ?? 0);
                 if (extras.Count > 0) renderer.VehicleExtraParts[key] = extras;
                 else renderer.VehicleExtraParts.Remove(key);
@@ -317,6 +326,7 @@ namespace CodeWalker.Studio
                 renderer.VehicleExtraParts.Clear();
                 renderer.VehiclePartBones.Clear(); //bone attachments are per vehicle
                 renderer.VehicleAbsoluteParts.Clear();
+                renderer.VehicleWheelParts.Clear();
                 renderer.VehiclePartScales.Clear();
                 renderer.SelectionDrawableDrawFlags.Clear();
                 renderer.VehicleHiddenGeometries.Clear(); //the hidden-geometry set is per vehicle too

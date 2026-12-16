@@ -22,7 +22,7 @@ namespace CodeWalker.Studio
         private readonly Dictionary<PaintTarget, Label> swatches = new Dictionary<PaintTarget, Label>();
         private readonly ComboBox finishBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
         private readonly Label finishLabel = new Label { Text = "Отделка основного цвета (приближённо):", AutoSize = true };
-        private readonly Label notShown = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 34, ForeColor = SystemColors.GrayText, Text = "Видны в превью: основной цвет, салон и приборная панель. Остальные цвета записываются, но пока не отображаются." };
+        private readonly Label notShown = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 48, ForeColor = SystemColors.GrayText, Text = "Основной красит кузов, дополнительный — вторую краску (полосы, рамы, отделку), перламутр даёт блик по краю, колёса красят диски модовых колёс (диски стоковых колёс — часть кузова), салон и панель — свои детали." };
         private readonly System.Windows.Forms.Timer waitForPalette = new System.Windows.Forms.Timer { Interval = 400 };
         private readonly ToolTip tip = new ToolTip();
         private PaintTarget current = PaintTarget.Primary;

@@ -1,0 +1,441 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+using CodeWalker.GameFiles;
+using CodeWalker.Rendering;
+using CodeWalker.World;
+using SharpDX;
+using SharpDX.Direct3D11;
+using WeifenLuo.WinFormsUI.Docking;
+using Device = SharpDX.Direct3D11.Device;
+using Point = System.Drawing.Point;
+
+namespace CodeWalker.Studio
+{
+    /// <summary>A dock panel with a stable key, used to save and restore the layout.</summary>
+    public class StudioPanel : DockContent
+    {
+        public string Key { get; private set; }
+        public StudioPanel(string key, string title)
+        {
+            Key = key;
+            Text = title;
+            HideOnClose = true;     //closing a panel hides it, so it can be brought back from the View menu
+        }
+        protected override string GetPersistString() { return Key; }
+    }
+
+    /// <summary>The Panel the 3D view is drawn into: no background painting, so the swap chain isn't flickered over.</summary>
+    public class RenderSurface : Panel
+    {
+        public RenderSurface()
+        {
+            SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.Selectable, true);
+            TabStop = true;
+        }
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+    }
+
+    /// <summary>
+    /// Studio: browse vehicles, see them in 3D and try variants. One window, dock panels around a 3D view.
+    /// All the user-toggled state lives in <see cref="State"/>; the render loop and MCP read it.
+    /// </summary>
+    public class StudioForm : Form, DXForm, IDXHost
+    {
+        public GameFileCache Gfc { get; private set; }
+        public DataLoop Loop { get; private set; }
+        public Renderer Renderer { get; private set; }
+        public StudioState State { get; } = new StudioState();
+        public VehicleCatalog Catalog { get; private set; }
+        public VehicleModApplier Mods { get; private set; }
+        public DockPanel DockHost { get; private set; }
+
+        public Form Form { get { return this; } }
+        public Control RenderControl { get { return renderSurface; } }
+
+        /// <summary>The vehicle being shown (or null). Replaced as a whole when a load finishes.</summary>
+        public Vehicle CurrentVehicle { get { return currentVehicle; } }
+        /// <summary>Raised on a loop thread after a vehicle load finished and was published to the renderer.</summary>
+        public event Action<Vehicle> VehicleLoaded;
+        /// <summary>Raised when a vehicle could not be loaded (name, reason).</summary>
+        public event Action<string, string> VehicleLoadFailed;
+
+        private volatile Vehicle currentVehicle;
+        private int loadGeneration;
+        private readonly RenderSurface renderSurface = new RenderSurface();
+        private readonly StudioPanel viewPanel;
+        private readonly Dictionary<string, StudioPanel> panels = new Dictionary<string, StudioPanel>();
+        private readonly Dictionary<string, DockState> defaultStates = new Dictionary<string, DockState>();
+        private readonly StatusStrip statusStrip = new StatusStrip();
+        private readonly ToolStripStatusLabel statusLabel = new ToolStripStatusLabel("Studio");
+        private readonly MenuStrip menu = new MenuStrip();
+        private ToolStripMenuItem viewMenu;
+
+        private Camera camera;
+        private readonly Entity camEntity = new Entity();
+        private readonly Stopwatch frameTimer = new Stopwatch();
+        private volatile bool formOpen;
+        private volatile bool worldReady;
+        private bool rendererStarted;
+        private bool mouseL, mouseM;
+        private int mouseX, mouseY;
+
+        public StudioForm(GameFileCache gfc, DataLoop loop)
+        {
+            Gfc = gfc;
+            Loop = loop;
+            Text = "Studio";
+            ClientSize = new Size(1280, 800);
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+
+            DockHost = new DockPanel { Dock = DockStyle.Fill, DocumentStyle = DocumentStyle.DockingSdi, Theme = new VS2015LightTheme() };
+            viewPanel = new StudioPanel("view", "3D view") { CloseButtonVisible = false, CloseButton = false };
+            viewPanel.Controls.Add(renderSurface);
+            renderSurface.Dock = DockStyle.Fill;
+            RegisterPanel(viewPanel, DockState.Document);
+
+            BuildChrome();
+
+            Renderer = new Renderer(this, gfc);
+            Renderer.controllightdir = true;
+            Renderer.renderclouds = false;
+            Renderer.rendermoon = false;
+            Renderer.rendercollisionmeshes = false;
+            Renderer.renderskeletons = false;
+            Renderer.renderfragwindows = false;
+            Renderer.SelectionFlagsTestAll = true;
+            camera = Renderer.camera;
+
+            Catalog = new VehicleCatalog(gfc);
+            Mods = new VehicleModApplier(gfc, Renderer, s => SetStatus(s));
+
+            renderSurface.MouseDown += RenderSurface_MouseDown;
+            renderSurface.MouseUp += RenderSurface_MouseUp;
+            renderSurface.MouseMove += RenderSurface_MouseMove;
+            renderSurface.MouseWheel += (s, e) => { if (e.Delta != 0) camera.MouseZoom(e.Delta); };
+            renderSurface.MouseEnter += (s, e) => { if (ActiveControl == null || !(ActiveControl is TextBoxBase)) renderSurface.Focus(); };
+        }
+
+        private void BuildChrome()
+        {
+            statusStrip.Items.Add(statusLabel);
+            var file = new ToolStripMenuItem("File");
+            var openYft = new ToolStripMenuItem("Open .yft...");
+            openYft.Click += (s, e) =>
+            {
+                using (var dlg = new OpenFileDialog { Filter = "Vehicle fragment (*.yft)|*.yft", Title = "Open a vehicle .yft" })
+                {
+                    if (dlg.ShowDialog(this) == DialogResult.OK) OpenYft(dlg.FileName);
+                }
+            };
+            var close = new ToolStripMenuItem("Close");
+            close.Click += (s, e) => Close();
+            file.DropDownItems.AddRange(new ToolStripItem[] { openYft, new ToolStripSeparator(), close });
+            viewMenu = new ToolStripMenuItem("View");
+            var reset = new ToolStripMenuItem("Reset layout");
+            reset.Click += (s, e) => ResetLayout();
+            viewMenu.DropDownItems.Add(reset);
+            viewMenu.DropDownItems.Add(new ToolStripSeparator());
+            menu.Items.AddRange(new ToolStripItem[] { file, viewMenu });
+            MainMenuStrip = menu;
+
+            Controls.Add(DockHost);
+            Controls.Add(statusStrip);
+            Controls.Add(menu);
+        }
+
+        //------------------------------------------------------------------ panels and layout
+
+        /// <summary>Adds a panel to the View menu and to the default layout. Call before the window is shown.</summary>
+        public void RegisterPanel(StudioPanel panel, DockState defaultState)
+        {
+            panels[panel.Key] = panel;
+            defaultStates[panel.Key] = defaultState;
+            if (viewMenu != null && panel.Key != "view")
+            {
+                var item = new ToolStripMenuItem(panel.Text) { CheckOnClick = false };
+                item.Click += (s, e) => { if (panel.IsHidden || panel.DockState == DockState.Unknown) panel.Show(DockHost, defaultState); else panel.Hide(); };
+                viewMenu.DropDownItems.Add(item);
+            }
+        }
+
+        public static string DefaultLayoutPath
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CodeWalker", "studio-layout.xml"); }
+        }
+
+        public bool SaveLayout(string path)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                DockHost.SaveAsXml(path);
+                return true;
+            }
+            catch (Exception ex) { SetStatus("Could not save the layout: " + ex.Message); return false; }
+        }
+
+        /// <summary>Restores a saved layout. A missing, corrupt or stale file returns false and leaves the default layout.</summary>
+        public bool LoadLayout(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return false;
+                DockHost.LoadFromXml(path, key => { StudioPanel p; return panels.TryGetValue(key, out p) ? p : null; });
+                return viewPanel.DockState != DockState.Unknown && !viewPanel.IsHidden;
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Layout file ignored: " + ex.Message);
+                return false;
+            }
+        }
+
+        public void ResetLayout()
+        {
+            foreach (var p in panels.Values) p.Show(DockHost, defaultStates[p.Key]);
+        }
+
+        //------------------------------------------------------------------ life cycle
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (!LoadLayout(DefaultLayoutPath)) ResetLayout();
+            renderSurface.CreateControl();
+            if (!Renderer.Init())
+            {
+                SetStatus("The graphics device could not be created.");
+                return;
+            }
+            Renderer.Start();       //InitScene + render loop
+            rendererStarted = true;
+            Catalog.ErrorLog = s => SetStatus(s);
+            Catalog.BuildAsync(Loop);
+            Loop.Partition("studio-world").Post(InitWorld, "studio-world-init");
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!e.Cancel) SaveLayout(DefaultLayoutPath);
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            formOpen = false;
+            Interlocked.Increment(ref loadGeneration);   //any load still running drops its result
+            base.OnFormClosed(e);
+        }
+
+        private void InitWorld()
+        {
+            try
+            {
+                Renderer.timecycle.Init(Gfc, s => { });
+                Renderer.timecycle.SetTime(Renderer.timeofday);
+                Renderer.weather.Init(Gfc, s => { }, Renderer.timecycle);
+                Renderer.clouds.Init(Gfc, s => { }, Renderer.weather);
+                worldReady = true;
+            }
+            catch (Exception ex) { SetStatus("Sky setup failed: " + ex.Message); }
+        }
+
+        //------------------------------------------------------------------ DXForm
+
+        public void InitScene(Device device)
+        {
+            Renderer.DeviceCreated(device, renderSurface.ClientSize.Width, renderSurface.ClientSize.Height);
+
+            camera.FollowEntity = camEntity;
+            camEntity.Position = Vector3.Zero;
+            camEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+            camera.TargetDistance = 6.0f; camera.CurrentDistance = 6.0f;
+            camera.TargetRotation.Y = 0.2f; camera.CurrentRotation.Y = 0.2f;
+            camera.TargetRotation.X = 0.75f * (float)Math.PI; camera.CurrentRotation.X = 0.75f * (float)Math.PI;
+            Renderer.shaders.deferred = false;
+
+            formOpen = true;
+            new Thread(() =>
+            {
+                while (formOpen && !IsDisposed)    //renderable content (GPU resources for loaded drawables)
+                {
+                    bool pending = Renderer.ContentThreadProc();
+                    if (!pending) Thread.Sleep(1);
+                }
+            }) { IsBackground = true, Name = "StudioRendererContent" }.Start();
+            frameTimer.Start();
+        }
+
+        public void CleanupScene()
+        {
+            formOpen = false;
+            Renderer.DeviceDestroyed();
+        }
+
+        public void RenderScene(DeviceContext context)
+        {
+            float elapsed = (float)frameTimer.Elapsed.TotalSeconds;
+            frameTimer.Restart();
+
+            Gfc.BeginFrame();
+            if (!Monitor.TryEnter(Renderer.RenderSyncRoot, 50)) return;   //try again next frame
+            try
+            {
+                Renderer.Update(elapsed, mouseX, mouseY);
+                Renderer.BeginRender(context);
+                if (worldReady) Renderer.RenderSkyAndClouds();
+                Renderer.SelectedDrawable = null;
+                var v = currentVehicle;
+                if (v != null) Renderer.RenderVehicle(v, null);
+                Renderer.RenderQueued();
+                Renderer.RenderFinalPass();
+                Renderer.EndRender();
+            }
+            finally { Monitor.Exit(Renderer.RenderSyncRoot); }
+        }
+
+        public void BuffersResized(int w, int h) { Renderer.BuffersResized(w, h); }
+        public bool ConfirmQuit() { return true; }
+
+        //------------------------------------------------------------------ vehicles
+
+        /// <summary>
+        /// Shows a game vehicle. The load runs on the data loop; if another vehicle is selected meanwhile, the older result is dropped.
+        /// </summary>
+        public void SelectVehicle(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            name = name.Trim().ToLowerInvariant();
+            State.VehicleName = name;
+            int gen = Interlocked.Increment(ref loadGeneration);
+            SetStatus("Loading " + name + "...");
+            Loop.Partition("studio-load").Post(() => LoadVehicleJob(name, gen), "studio-load");
+        }
+
+        private void LoadVehicleJob(string name, int gen)
+        {
+            try
+            {
+                var v = new Vehicle();
+                v.Init(name, Gfc, State.HighDetail);
+                if (gen != loadGeneration) return;
+                if ((v.InitData == null) || (v.Yft == null))
+                {
+                    Fail(name, (v.InitData == null) ? "unknown vehicle" : "no model file", gen);
+                    return;
+                }
+                try { Mods.Load(v); }
+                catch (Exception ex) { SetStatus("Mods of " + name + ": " + ex.Message); }
+                if (gen != loadGeneration) return;
+                Publish(v, gen);
+            }
+            catch (Exception ex) { Fail(name, ex.Message, gen); }
+        }
+
+        /// <summary>Shows a local .yft file: paint, parts and LOD work; livery and mods need meta, which a bare file doesn't have.</summary>
+        public void OpenYft(string path)
+        {
+            string name = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            State.VehicleName = name;
+            int gen = Interlocked.Increment(ref loadGeneration);
+            SetStatus("Loading " + Path.GetFileName(path) + "...");
+            Loop.Partition("studio-load").Post(() =>
+            {
+                try
+                {
+                    var data = File.ReadAllBytes(path);
+                    var entry = new RpfResourceFileEntry();
+                    entry.Name = Path.GetFileName(path);
+                    entry.NameLower = entry.Name.ToLowerInvariant();
+                    entry.ShortNameHash = JenkHash.GenHash(name);
+                    JenkIndex.Ensure(name);
+                    var yft = new YftFile { RpfFileEntry = entry, Name = entry.Name, FilePath = path };
+                    yft.Load(data);
+                    if (yft.Fragment?.Drawable == null) { Fail(name, "the file has no drawable", gen); return; }
+                    var v = new Vehicle { Name = name, NameHash = entry.ShortNameHash, ModelHash = entry.ShortNameHash, Yft = yft, DisplayName = entry.Name, DisplayMake = "(file)" };
+                    v.UpdateEntity();
+                    try { Mods.Load(v); } catch { }
+                    if (gen != loadGeneration) return;
+                    Publish(v, gen);
+                }
+                catch (Exception ex) { Fail(name, ex.Message, gen); }
+            }, "studio-load");
+        }
+
+        private void Publish(Vehicle v, int gen)
+        {
+            lock (Renderer.RenderSyncRoot)
+            {
+                if (gen != loadGeneration) return;
+                currentVehicle = v;
+                var dr = v.Yft?.Fragment?.Drawable;
+                if (dr != null) MoveCameraToView(dr.BoundingCenter, dr.BoundingSphereRadius);
+            }
+            SetStatus(string.IsNullOrEmpty(v.DisplayName) ? v.Name : (v.DisplayMake + " " + v.DisplayName).Trim());
+            var h = VehicleLoaded;
+            if (h != null) h(v);
+        }
+
+        private void Fail(string name, string why, int gen)
+        {
+            if (gen != loadGeneration) return;
+            SetStatus("Could not load " + name + ": " + why);
+            var h = VehicleLoadFailed;
+            if (h != null) h(name, why);
+        }
+
+        private void MoveCameraToView(Vector3 pos, float rad)
+        {
+            rad = Math.Max(0.01f, rad);
+            camEntity.Position = pos;
+            camera.TargetDistance = rad * 1.6f;
+            camera.CurrentDistance = rad * 1.6f;
+            camera.UpdateProj = true;
+        }
+
+        //------------------------------------------------------------------ mouse
+
+        private void RenderSurface_MouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) mouseL = true;
+            if (e.Button == MouseButtons.Middle) mouseM = true;
+            mouseX = e.X; mouseY = e.Y;
+            renderSurface.Focus();
+        }
+
+        private void RenderSurface_MouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) mouseL = false;
+            if (e.Button == MouseButtons.Middle) mouseM = false;
+        }
+
+        private void RenderSurface_MouseMove(object sender, MouseEventArgs e)
+        {
+            int dx = e.X - mouseX, dy = e.Y - mouseY;
+            if (mouseM && (ModifierKeys & Keys.Shift) != 0) camera.Pan(dx, dy);     //Blender-style: MMB orbits, Shift+MMB pans
+            else if (mouseM || mouseL) camera.MouseRotate(dx, dy);
+            mouseX = e.X; mouseY = e.Y;
+        }
+
+        //------------------------------------------------------------------ status
+
+        public string StatusText { get { return statusLabel.Text; } }
+
+        public void SetStatus(string text)
+        {
+            try
+            {
+                if (IsDisposed) return;
+                if (InvokeRequired) BeginInvoke(new Action(() => { if (!IsDisposed) statusLabel.Text = text; }));
+                else statusLabel.Text = text;
+            }
+            catch { }
+        }
+    }
+}

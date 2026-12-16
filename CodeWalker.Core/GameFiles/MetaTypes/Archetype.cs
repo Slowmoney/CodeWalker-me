@@ -28,6 +28,18 @@ namespace CodeWalker.GameFiles
         public float LodDist { get; set; }
         public MetaWrapper[] Extensions { get; set; }
 
+        /// <summary>
+        /// The drawable that GameFileCache found for this archetype, published for readers that must not wait (the render thread asks for every
+        /// visible entity every frame). The data loop refreshes it; it is weak so a drawable the cache let go of isn't kept alive by it.
+        /// </summary>
+        public volatile DrawableMemo Memo;
+        public sealed class DrawableMemo
+        {
+            public WeakReference<DrawableBase> Drawable;
+            public uint Hash, Dict;
+            public int Ticks, Epoch;
+        }
+
 
 
 

@@ -92,10 +92,15 @@ namespace CodeWalker.GameFiles
 
 
 
-    public struct GameFileCacheKey
+    public struct GameFileCacheKey : IEquatable<GameFileCacheKey>
     {
         public uint Hash { get; set; }
         public GameFileType Type { get; set; }
+
+        //without these every dictionary lookup boxes the key (garbage, on the render thread, thousands of times a frame)
+        public bool Equals(GameFileCacheKey o) { return (Hash == o.Hash) && (Type == o.Type); }
+        public override bool Equals(object obj) { return (obj is GameFileCacheKey) && Equals((GameFileCacheKey)obj); }
+        public override int GetHashCode() { return unchecked((int)Hash * 31 + (int)Type); }
 
         public GameFileCacheKey(uint hash, GameFileType type)
         {

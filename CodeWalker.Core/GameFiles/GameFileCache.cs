@@ -85,7 +85,7 @@ namespace CodeWalker.GameFiles
         private object textureSyncRoot = new object(); //for the texture lookup.
 
 
-        private Dictionary<GameFileCacheKey, GameFile> projectFiles = new Dictionary<GameFileCacheKey, GameFile>(); //for cache files loaded in project window: ydr,ydd,ytd,yft
+        private ConcurrentDictionary<GameFileCacheKey, GameFile> projectFiles = new ConcurrentDictionary<GameFileCacheKey, GameFile>(); //for cache files loaded in project window: ydr,ydd,ytd,yft
         private Dictionary<uint, Archetype> projectArchetypes = new Dictionary<uint, Archetype>(); //used to override archetypes in world view with project ones
 
 
@@ -2176,16 +2176,14 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectFiles[key] = f;
+                drawableEpoch++;
             }
         }
         /// <summary>True when the project itself has a file of this type and (short) name hash, loaded or streamed on demand</summary>
         public bool HasProjectFile(uint hash, GameFileType type)
         {
             var key = new GameFileCacheKey(hash, type);
-            lock (requestSyncRoot)
-            {
-                return projectFiles.ContainsKey(key) || projectLazy.ContainsKey(key);
-            }
+            return projectFiles.ContainsKey(key) || projectLazy.ContainsKey(key);   //concurrent dictionaries: no lock
         }
         public void RemoveProjectFile(GameFile f)
         {
@@ -2195,8 +2193,10 @@ namespace CodeWalker.GameFiles
             var key = new GameFileCacheKey(f.RpfFileEntry.ShortNameHash, f.Type);
             lock (requestSyncRoot)
             {
-                projectFiles.Remove(key);
-                if (projectLazy.Remove(key)) projectCache.Remove(key);
+                GameFile removedFile; LazyProjectFile removedLazy;
+                projectFiles.TryRemove(key, out removedFile);
+                if (projectLazy.TryRemove(key, out removedLazy)) projectCache.Remove(key);
+                drawableEpoch++;
             }
         }
         public void ClearProjectFiles()
@@ -2207,6 +2207,7 @@ namespace CodeWalker.GameFiles
                 projectCache.Clear(); //streamed project files must not outlive the project
                 projectLazy.Clear();
                 ClearLazyQueue();
+                drawableEpoch++;
             }
         }
 
@@ -2220,7 +2221,7 @@ namespace CodeWalker.GameFiles
             public string FilePath;
             public long Memory;
         }
-        private Dictionary<GameFileCacheKey, LazyProjectFile> projectLazy = new Dictionary<GameFileCacheKey, LazyProjectFile>();
+        private ConcurrentDictionary<GameFileCacheKey, LazyProjectFile> projectLazy = new ConcurrentDictionary<GameFileCacheKey, LazyProjectFile>();
 
         public void AddProjectLazyFile(GameFile f, Func<byte[]> reader, long memoryEstimate)
         {
@@ -2233,10 +2234,31 @@ namespace CodeWalker.GameFiles
             var key = new GameFileCacheKey(f.RpfFileEntry.ShortNameHash, f.Type);
             lock (requestSyncRoot)
             {
-                projectFiles.Remove(key);
+                GameFile replacedFile;
+                projectFiles.TryRemove(key, out replacedFile);
                 projectCache.Remove(key); //forget the previous copy of this file
                 projectLazy[key] = new LazyProjectFile { Reader = reader, Name = f.Name ?? f.RpfFileEntry.Name, FilePath = f.FilePath, Memory = memoryEstimate };
+                drawableEpoch++;
             }
+        }
+
+        /// <summary>
+        /// The answer for a file that is already known (the project's, or in the cache), without taking requestSyncRoot, or null when the lock is needed
+        /// (the file has to be created and queued). Almost every request, every frame, is of the first kind.
+        /// </summary>
+        private T FastGet<T>(GameFileCacheKey key) where T : GameFile
+        {
+            GameFile pgf;
+            if (projectFiles.TryGetValue(key, out pgf)) return pgf as T;
+            if (projectLazy.ContainsKey(key))
+            {
+                var pf = projectCache.TryGet(key) as T;
+                if ((pf != null) && !pf.Loaded) TryLoadEnqueue(pf);
+                return pf;
+            }
+            var mf = mainCache.TryGet(key) as T;
+            if ((mf != null) && !mf.Loaded) TryLoadEnqueue(mf);
+            return mf;
         }
 
         private T GetProjectLazy<T>(GameFileCacheKey key, LazyProjectFile lz) where T : GameFile, new()
@@ -2418,6 +2440,10 @@ namespace CodeWalker.GameFiles
         public YdrFile GetYdr(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YdrFile>(new GameFileCacheKey(hash, GameFileType.Ydr));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ydr);
@@ -2458,6 +2484,10 @@ namespace CodeWalker.GameFiles
         public YddFile GetYdd(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YddFile>(new GameFileCacheKey(hash, GameFileType.Ydd));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ydd);
@@ -2498,6 +2528,10 @@ namespace CodeWalker.GameFiles
         public YtdFile GetYtd(uint hash)
         {
             if (!IsInited && !LiteReady) return null;
+            {
+                var fast = FastGet<YtdFile>(new GameFileCacheKey(hash, GameFileType.Ytd));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ytd);
@@ -2538,6 +2572,10 @@ namespace CodeWalker.GameFiles
         public YmapFile GetYmap(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YmapFile>(new GameFileCacheKey(hash, GameFileType.Ymap));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ymap);
@@ -2573,6 +2611,10 @@ namespace CodeWalker.GameFiles
         public YftFile GetYft(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YftFile>(new GameFileCacheKey(hash, GameFileType.Yft));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Yft);
@@ -2613,6 +2655,10 @@ namespace CodeWalker.GameFiles
         public YbnFile GetYbn(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YbnFile>(new GameFileCacheKey(hash, GameFileType.Ybn));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ybn);
@@ -2648,6 +2694,10 @@ namespace CodeWalker.GameFiles
         public YcdFile GetYcd(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YcdFile>(new GameFileCacheKey(hash, GameFileType.Ycd));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ycd);
@@ -2683,6 +2733,10 @@ namespace CodeWalker.GameFiles
         public YedFile GetYed(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YedFile>(new GameFileCacheKey(hash, GameFileType.Yed));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Yed);
@@ -2718,6 +2772,10 @@ namespace CodeWalker.GameFiles
         public YnvFile GetYnv(uint hash)
         {
             if (!IsInited) return null;
+            {
+                var fast = FastGet<YnvFile>(new GameFileCacheKey(hash, GameFileType.Ynv));
+                if (fast != null) return fast;
+            }
             lock (requestSyncRoot)
             {
                 var key = new GameFileCacheKey(hash, GameFileType.Ynv);
@@ -2846,11 +2904,8 @@ namespace CodeWalker.GameFiles
 
         public void BeginFrame()
         {
-            lock (requestSyncRoot)
-            {
-                mainCache.BeginFrame();
-                projectCache.BeginFrame();
-            }
+            mainCache.BeginFrame();    //thread-safe, and only forgets things a couple of times a second
+            projectCache.BeginFrame();
         }
 
 
@@ -3206,9 +3261,53 @@ namespace CodeWalker.GameFiles
 
 
 
+        //Archetype -> drawable, as a published answer instead of a question to a locked cache.
+        //  * The data loop (the scene partition) keeps the answer fresh for everything that is visible: RefreshDrawable, every pass.
+        //  * Readers (the render thread, every frame, for every visible entity) take the published answer and never wait: TryGetDrawable.
+        //    Only a missing / expired answer (something nobody has looked at yet) goes to the cache, which takes requestSyncRoot.
+        //  * The epoch is bumped whenever project files come and go, so an answer about a replaced file is dropped at once.
+        private volatile int drawableEpoch;
+        private const int MemoMs = 5000;      //how old a published answer may be for a reader; the cache forgets unused files after 10 s (Cache.CacheTime)
+        private const int RefreshMs = 400;    //the data loop asks the cache again for what is still visible when its answer is older than this
+
+        private bool MemoFresh(Archetype arche, Archetype.DrawableMemo memo, int now, int maxAgeMs, out DrawableBase d)
+        {
+            d = null;
+            return (memo != null) && (memo.Epoch == drawableEpoch) && (memo.Hash == arche.Hash) && (memo.Dict == arche.DrawableDict)
+                && (unchecked(now - memo.Ticks) < maxAgeMs) && memo.Drawable.TryGetTarget(out d) && (d != null);
+        }
+
         public DrawableBase TryGetDrawable(Archetype arche)
         {
             if (arche == null) return null;
+            DrawableBase d;
+            int now = Environment.TickCount;
+            if (MemoFresh(arche, arche.Memo, now, MemoMs, out d)) return d;
+            return ResolveDrawable(arche, now);
+        }
+
+        /// <summary>For the data loop: makes sure the published answer for this archetype is recent (and keeps the file alive in the cache).</summary>
+        public void RefreshDrawable(Archetype arche)
+        {
+            if (arche == null) return;
+            DrawableBase d;
+            int now = Environment.TickCount;
+            if (MemoFresh(arche, arche.Memo, now, RefreshMs, out d)) return;
+            ResolveDrawable(arche, now);
+        }
+
+        private DrawableBase ResolveDrawable(Archetype arche, int now)
+        {
+            var d = TryGetDrawableLocked(arche);
+            if (d != null)
+                arche.Memo = new Archetype.DrawableMemo { Drawable = new WeakReference<DrawableBase>(d), Hash = arche.Hash, Dict = arche.DrawableDict, Ticks = now, Epoch = drawableEpoch };
+            else if (arche.Memo != null)
+                arche.Memo = null;
+            return d;
+        }
+
+        private DrawableBase TryGetDrawableLocked(Archetype arche)
+        {
             uint drawhash = arche.Hash;
             DrawableBase drawable = null;
             if ((arche.DrawableDict != 0))// && (arche.DrawableDict != arche.Hash))

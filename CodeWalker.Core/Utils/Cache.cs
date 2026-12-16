@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -7,6 +8,14 @@ using System.Threading.Tasks;
 
 namespace CodeWalker
 {
+    /// <summary>
+    /// A memory-budgeted cache of loaded files that readers can use from any thread without ever waiting.
+    ///
+    ///  * Lookups (TryGet) are lock-free: a concurrent dictionary, and "used just now" is a time stamp written on the item.
+    ///    There is no recency list to reorder, so a lookup never touches shared structure.
+    ///  * Forgetting (Compact / making room) is the writer's job: it scans the stamps. It runs at most one at a time, never from a lookup,
+    ///    and BeginFrame only does it a couple of times a second.
+    /// </summary>
     public class Cache<TKey, TVal> where TVal : Cacheable<TKey>
     {
         public long MaxMemoryUsage = 536870912; //512mb
@@ -15,14 +24,18 @@ namespace CodeWalker
         public double CacheTime = 10.0; //seconds to keep something that's not used
         public DateTime CurrentTime = DateTime.Now;
 
-        private LinkedList<TVal> loadedList = new LinkedList<TVal>();
-        private Dictionary<TKey, LinkedListNode<TVal>> loadedListDict = new Dictionary<TKey, LinkedListNode<TVal>>();
+        private readonly ConcurrentDictionary<TKey, TVal> items = new ConcurrentDictionary<TKey, TVal>();
+        private readonly object evictLock = new object();
+        private long lastCompactStamp;   //Stopwatch ticks
+        private long lastMakeRoomTicks;  //UtcNow ticks
+        private const double CompactEverySeconds = 0.5;
+        private const long MakeRoomEveryTicks = 2000000; //200 ms: a full cache that can't free anything isn't searched again for every request
 
         public int Count
         {
             get
             {
-                return loadedList.Count;
+                return items.Count;
             }
         }
 
@@ -38,68 +51,44 @@ namespace CodeWalker
         public void BeginFrame()
         {
             CurrentTime = DateTime.Now;
-            Compact();
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if ((now - Interlocked.Read(ref lastCompactStamp)) < (long)(CompactEverySeconds * System.Diagnostics.Stopwatch.Frequency)) return;
+            if (!Monitor.TryEnter(evictLock)) return;   //somebody else is forgetting things right now
+            try
+            {
+                Interlocked.Exchange(ref lastCompactStamp, now);
+                Compact();
+            }
+            finally
+            {
+                Monitor.Exit(evictLock);
+            }
         }
 
         public TVal TryGet(TKey key)
         {
-            LinkedListNode<TVal> lln = null;
-            if (loadedListDict.TryGetValue(key, out lln))
+            TVal v;
+            if (items.TryGetValue(key, out v))
             {
-                loadedList.Remove(lln);
-                loadedList.AddLast(lln);
-                lln.Value.LastUseTime = CurrentTime;
+                v.LastUseTime = CurrentTime;
+                return v;
             }
-            return (lln != null) ? lln.Value : null;
+            return null;
         }
+
         public bool TryAdd(TKey key, TVal item)
         {
-            if (item.MemoryUsage == 0)
-            {
-            }
             item.Key = key;
             item.LastUseTime = DateTime.Now; //a brand new item counts as used just now - otherwise the next Compact() throws it out before it is ever touched
+            if (!CanAdd()) MakeRoom();
             if (CanAdd())
             {
-                var lln = loadedList.AddLast(item);
-                loadedListDict.Add(key, lln);
+                if (!items.TryAdd(key, item)) return false; //already there
                 Interlocked.Add(ref CurrentMemoryUsage, item.MemoryUsage);
                 return true;
             }
-            else
-            {
-                //cache full, check the front of the list for oldest..
-                var oldlln = loadedList.First;
-                var cachetime = CacheTime;
-                int iter = 0, maxiter = 2;
-                while (!CanAdd() && (iter<maxiter))
-                {
-                    while ((!CanAdd()) && (oldlln != null) && ((CurrentTime - oldlln.Value.LastUseTime).TotalSeconds > cachetime))
-                    {
-                        Interlocked.Add(ref CurrentMemoryUsage, -oldlln.Value.MemoryUsage);
-                        loadedListDict.Remove(oldlln.Value.Key);
-                        loadedList.Remove(oldlln); //gc should free up memory later..
-                        oldlln.Value = null;
-                        oldlln = null;
-                        //GC.Collect();
-                        oldlln = loadedList.First;
-                    }
-                    cachetime *= 0.5;
-                    iter++;
-                }
-                if (CanAdd()) //see if there's enough memory now...
-                {
-                    var newlln = loadedList.AddLast(item);
-                    loadedListDict.Add(key, newlln);
-                    Interlocked.Add(ref CurrentMemoryUsage, item.MemoryUsage);
-                    return true;
-                }
-                else
-                {
-                    //really shouldn't get here, but it's possible under stress.
-                    Interlocked.Exchange(ref LastRefusedTicks, DateTime.UtcNow.Ticks);
-                }
-            }
+            //really shouldn't get here, but it's possible under stress.
+            Interlocked.Exchange(ref LastRefusedTicks, DateTime.UtcNow.Ticks);
             return false;
         }
 
@@ -108,41 +97,68 @@ namespace CodeWalker
             return Interlocked.Read(ref CurrentMemoryUsage) < MaxMemoryUsage;
         }
 
+        //cache full: forget what hasn't been used for the longest, as long as it hasn't been used for CacheTime (then for half of it)
+        private void MakeRoom()
+        {
+            if (!Monitor.TryEnter(evictLock)) return;
+            try
+            {
+                if (CanAdd()) return;
+                long nowTicks = DateTime.UtcNow.Ticks;
+                if ((nowTicks - Interlocked.Read(ref lastMakeRoomTicks)) < MakeRoomEveryTicks) return;
+                Interlocked.Exchange(ref lastMakeRoomTicks, nowTicks);
+                var oldest = items.Values.OrderBy(v => v.LastUseTime).ToList();
+                double cachetime = CacheTime;
+                for (int iter = 0; (iter < 2) && !CanAdd(); iter++)
+                {
+                    foreach (var v in oldest)
+                    {
+                        if (CanAdd()) break;
+                        if ((CurrentTime - v.LastUseTime).TotalSeconds <= cachetime) break;
+                        RemoveItem(v);
+                    }
+                    cachetime *= 0.5;
+                }
+            }
+            finally
+            {
+                Monitor.Exit(evictLock);
+            }
+        }
+
+        private void RemoveItem(TVal v)
+        {
+            //only if the cache still holds this very item (it may have been replaced meanwhile)
+            if (((ICollection<KeyValuePair<TKey, TVal>>)items).Remove(new KeyValuePair<TKey, TVal>(v.Key, v)))
+            {
+                Interlocked.Add(ref CurrentMemoryUsage, -v.MemoryUsage);
+            }
+        }
 
         public void Clear()
         {
-            loadedList.Clear();
-            loadedListDict.Clear();
-            CurrentMemoryUsage = 0;
+            items.Clear();
+            Interlocked.Exchange(ref CurrentMemoryUsage, 0);
         }
 
         public void Remove(TKey key)
         {
-            LinkedListNode<TVal> n;
-            if (loadedListDict.TryGetValue(key, out n))
+            TVal v;
+            if (items.TryRemove(key, out v))
             {
-                loadedListDict.Remove(key);
-                loadedList.Remove(n);
-                Interlocked.Add(ref CurrentMemoryUsage, -n.Value.MemoryUsage);
+                Interlocked.Add(ref CurrentMemoryUsage, -v.MemoryUsage);
             }
         }
-
 
         public void Compact()
         {
-            var oldlln = loadedList.First;
-            while (oldlln != null)
+            var now = CurrentTime;
+            foreach (var kv in items)
             {
-                if ((CurrentTime - oldlln.Value.LastUseTime).TotalSeconds < CacheTime) break;
-                var nextln = oldlln.Next;
-                Interlocked.Add(ref CurrentMemoryUsage, -oldlln.Value.MemoryUsage);
-                loadedListDict.Remove(oldlln.Value.Key);
-                loadedList.Remove(oldlln); //gc should free up memory later..
-                oldlln.Value = null;
-                oldlln = nextln;
+                var v = kv.Value;
+                if ((now - v.LastUseTime).TotalSeconds >= CacheTime) RemoveItem(v);
             }
         }
-
 
     }
 

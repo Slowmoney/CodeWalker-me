@@ -1994,7 +1994,31 @@ namespace CodeWalker.Rendering
             }
             var ymapArr = new YmapFile[ymaps.Count];
             ymaps.Values.CopyTo(ymapArr, 0);
-            return new SceneSnapshot { Leaves = LodManager.VisibleLeaves.ToArray(), Ymaps = ymapArr };
+            var leaves = LodManager.VisibleLeaves.ToArray();
+            ResolveDrawables(leaves, ymapArr);
+            return new SceneSnapshot { Leaves = leaves, Ymaps = ymapArr };
+        }
+
+        /// <summary>
+        /// Scene partition: asks the cache for the drawable of everything that is visible, so the answers are already published (Archetype.Memo)
+        /// when the render thread wants them. The render thread then never has to wait for the cache.
+        /// </summary>
+        private void ResolveDrawables(YmapEntityDef[] leaves, YmapFile[] ymaps)
+        {
+            var cache = gameFileCache;
+            if ((cache == null) || !cache.IsInited) return;
+            foreach (var e in leaves)
+            {
+                if (e == null) continue;
+                cache.RefreshDrawable(e.Archetype);
+                var inner = e.MloInstance?.Entities;   //the entities inside an interior aren't leaves of the LOD tree
+                if (inner != null) foreach (var ie in inner) if (ie != null) cache.RefreshDrawable(ie.Archetype);
+            }
+            foreach (var y in ymaps)
+            {
+                var gb = y.GrassInstanceBatches;
+                if (gb != null) foreach (var b in gb) cache.RefreshDrawable(b.Archetype);
+            }
         }
 
         /// <summary>Draws the world from the scene thread's latest snapshot (null until the first one is ready).</summary>

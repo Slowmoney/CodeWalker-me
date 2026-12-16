@@ -47,7 +47,6 @@ namespace CodeWalker.World
         }
 
         private CheckBox SkipWorldLoadCheckBox;
-        private CheckBox HideGtaMapCheckBox;
         private CheckBox UiWatchdogCheckBox;
         private void AddWorldCheckBoxes()
         {
@@ -60,13 +59,6 @@ namespace CodeWalker.World
             SkipWorldLoadCheckBox.CheckedChanged += (s, e) => Settings.Default.SkipWorldLoad = SkipWorldLoadCheckBox.Checked;
             AdvancedTabPage.Controls.Add(SkipWorldLoadCheckBox);
 
-            HideGtaMapCheckBox = new CheckBox();
-            HideGtaMapCheckBox.AutoSize = true;
-            HideGtaMapCheckBox.Location = new System.Drawing.Point(10, 386);
-            HideGtaMapCheckBox.Text = "Don't render the GTA map (only project files are drawn)";
-            HideGtaMapCheckBox.Checked = Settings.Default.HideGtaMap;
-            HideGtaMapCheckBox.CheckedChanged += (s, e) => Settings.Default.HideGtaMap = HideGtaMapCheckBox.Checked;
-            AdvancedTabPage.Controls.Add(HideGtaMapCheckBox);
 
             UiWatchdogCheckBox = new CheckBox();
             UiWatchdogCheckBox.AutoSize = true;

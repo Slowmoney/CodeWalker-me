@@ -2,6 +2,7 @@ using CodeWalker.GameFiles;
 using SharpDX;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Drawing;
 using System.Linq;
 using System.Text;
@@ -76,10 +77,13 @@ namespace CodeWalker.Project.Panels
             retryTimer = new Timer { Interval = 600 };
             retryTimer.Tick += (s, e) =>
             {
+                if (collecting) return; //the last scan hasn't come back yet
                 retries++;
-                int pending = Collect();
-                Fill();
-                if ((pending == 0) || (retries > 20)) retryTimer.Stop();
+                Collect(pending =>
+                {
+                    Fill();
+                    if ((pending == 0) || (retries > 20)) retryTimer.Stop();
+                });
             };
         }
 
@@ -93,26 +97,64 @@ namespace CodeWalker.Project.Panels
         {
             retryTimer.Stop();
             retries = 0;
-            int pending = Collect();
-            Fill();
-            if (pending > 0) retryTimer.Start(); //models still loading: ask again
+            Collect(pending =>
+            {
+                Fill();
+                if (pending > 0) retryTimer.Start(); //models still loading: ask again
+            });
         }
 
         // ---- collecting -----------------------------------------------------------------------------------------------------
 
-        //returns the number of models that weren't loaded yet
-        private int Collect()
+        //The scan walks every entity of the project and looks at the lights of their models: it runs on the data loop, the panel only asks
+        //(a newer ask replaces one that hasn't started) and fills the list when the answer arrives. done gets the number of models that
+        //weren't loaded yet.
+        private bool collecting;
+        private int collectSeq;
+        private void Collect(Action<int> done)
         {
             rows = new List<ProjectLightRow>();
             var pf = ProjectForm;
             var world = pf?.WorldForm;
             var proj = pf?.CurrentProjectFile;
             var cache = pf?.GameFileCache;
-            if ((world == null) || (proj == null) || (cache == null) || !cache.IsInited) return 0;
+            if ((world == null) || (proj == null) || (cache == null) || !cache.IsInited) { done(0); return; }
             var onlyEnt = selectedOnly.Checked ? world.CurrentMapSelection.EntityDef : null;
-            int pending;
-            rows = ProjectLightScan.Collect(proj.YmapFiles, cache, world.CameraPosition, (float)radiusBox.Value, onlyEnt, out pending);
-            return pending;
+            var ymaps = proj.YmapFiles.ToList(); //a copy, taken here on the UI thread
+            var centre = world.CameraPosition;
+            float radius = (float)radiusBox.Value;
+            int seq = ++collectSeq;
+            Func<KeyValuePair<List<ProjectLightRow>, int>> scan = () =>
+            {
+                int pending;
+                var found = ProjectLightScan.Collect(ymaps, cache, centre, radius, onlyEnt, out pending);
+                return new KeyValuePair<List<ProjectLightRow>, int>(found, pending);
+            };
+            var loop = world.Data;
+            if (loop == null)
+            {
+                var r = scan();
+                rows = r.Key;
+                done(r.Value);
+                return;
+            }
+            collecting = true;
+            statusLabel.Text = "Scanning the lights...";
+            loop.Partition("lights").Query(scan, "lights-scan").ContinueWith(t =>
+            {
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        collecting = false;
+                        if (IsDisposed || (seq != collectSeq)) return;
+                        if (t.IsFaulted || t.IsCanceled) { rows = new List<ProjectLightRow>(); done(0); return; }
+                        rows = t.Result.Key;
+                        done(t.Result.Value);
+                    }));
+                }
+                catch { } //the panel is gone
+            });
         }
 
         // ---- text of the columns --------------------------------------------------------------------------------------------

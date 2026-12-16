@@ -16,7 +16,6 @@ namespace CodeWalker.GameFiles
         public RpfManager RpfMan;
         private Action<string> UpdateStatus;
         private Action<string> ErrorLog;
-        public int MaxItemsPerLoop = 1; //to keep things flowing...
 
         private ConcurrentQueue<GameFile> requestQueue = new ConcurrentQueue<GameFile>();
 
@@ -253,6 +252,7 @@ namespace CodeWalker.GameFiles
         public void Clear()
         {
             IsInited = false;
+            StopLoading();
 
             mainCache.Clear();
             projectCache.Clear();
@@ -334,7 +334,16 @@ namespace CodeWalker.GameFiles
             UpdateStatus("Scan complete");
 
 
+            MarkInited();
+        }
+
+        /// <summary>Raised (on the loading thread) when the cache has finished initialising. Things that were done before that with no archetypes to look up can be redone.</summary>
+        public event Action Inited;
+        private void MarkInited()
+        {
             IsInited = true;
+            try { Inited?.Invoke(); }
+            catch (Exception ex) { ErrorLog?.Invoke("Inited handler: " + ex.Message); }
         }
         public void Init(Action<string> updateStatus, Action<string> errorLog, List<RpfFile> allRpfs)
         {
@@ -371,7 +380,7 @@ namespace CodeWalker.GameFiles
             UpdateStatus("Loading audio...");
             InitAudio();
 
-            IsInited = true;
+            MarkInited();
             SaveTxdIndexAsync();
         }
 
@@ -2074,6 +2083,9 @@ namespace CodeWalker.GameFiles
             {
                 lock (updateSyncRoot)
                 {
+                    loadGate.EnterWriteLock(); //no file is being loaded while the cache is rebuilt
+                    try
+                    {
                     //lock (textureSyncRoot)
                     {
                         SelectedDlc = dlc;
@@ -2083,6 +2095,11 @@ namespace CodeWalker.GameFiles
                         ClearCachedMaps();
 
                         InitDlc();
+                    }
+                    }
+                    finally
+                    {
+                        loadGate.ExitWriteLock();
                     }
                 }
             }
@@ -2098,6 +2115,9 @@ namespace CodeWalker.GameFiles
             {
                 lock (updateSyncRoot)
                 {
+                    loadGate.EnterWriteLock(); //no file is being loaded while the cache is rebuilt
+                    try
+                    {
                     //lock (textureSyncRoot)
                     {
                         EnableMods = enable;
@@ -2108,12 +2128,26 @@ namespace CodeWalker.GameFiles
                         InitGlobal();
                         InitDlc();
                     }
+                    }
+                    finally
+                    {
+                        loadGate.ExitWriteLock();
+                    }
                 }
             }
 
             return change;
         }
 
+
+        /// <summary>Lets go of the map ymaps that are in memory (they are loaded again when something asks for them).</summary>
+        public void ReleaseGameYmaps()
+        {
+            lock (requestSyncRoot)
+            {
+                ClearCachedMaps();
+            }
+        }
 
         private void ClearCachedMaps()
         {
@@ -2261,8 +2295,11 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectArchetypes[a.Hash] = a;
+                ProjectArchetypeVersion++;
             }
         }
+        /// <summary>Changes whenever the project archetypes that override the game's are added, removed or cleared.</summary>
+        public volatile int ProjectArchetypeVersion;
         public void RemoveProjectArchetype(Archetype a)
         {
             if ((a?.Hash ?? 0) == 0) return;
@@ -2273,6 +2310,7 @@ namespace CodeWalker.GameFiles
                 if (tarch == a)
                 {
                     projectArchetypes.Remove(a.Hash);
+                    ProjectArchetypeVersion++;
                 }
             }
         }
@@ -2281,6 +2319,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectArchetypes.Clear();
+                ProjectArchetypeVersion++;
             }
         }
 
@@ -2815,105 +2854,179 @@ namespace CodeWalker.GameFiles
         }
 
 
-        public bool ContentThreadProc()
+        //Loads one requested file (reads it from its archive and parses it). Does not touch any shared state of the cache except the file itself.
+        private void LoadRequest(GameFile req)
         {
-            Monitor.Enter(updateSyncRoot);
+            //if (!loadedsomething)
+            //{
+            //UpdateStatus("Loading " + req.RpfFileEntry.Name + "...");
+            //}
 
-            GameFile req;
-            //bool loadedsomething = false;
-
-            int itemcount = 0;
-
-            while (requestQueue.TryDequeue(out req) && (itemcount < MaxItemsPerLoop))
+#if !DEBUG
+            try
             {
-                //process content requests.
-                if (req.Loaded)
-                    continue; //it's already loaded... (somehow)
-
-                if ((req.LastUseTime - DateTime.Now).TotalSeconds > 0.5)
-                    continue; //hasn't been requested lately..! ignore, will try again later if necessary
-
-                itemcount++;
-                //if (!loadedsomething)
-                //{
-                //UpdateStatus("Loading " + req.RpfFileEntry.Name + "...");
-                //}
-
-#if !DEBUG
-                try
-                {
 #endif
 
-                if (req.ProjectReader != null)
-                {
-                    req.Loaded = LoadProjectLazy(req); //a project file, streamed in from where the user keeps it
-                }
-                else
-                switch (req.Type)
-                {
-                    case GameFileType.Ydr:
-                        req.Loaded = LoadFile(req as YdrFile);
-                        break;
-                    case GameFileType.Ydd:
-                        req.Loaded = LoadFile(req as YddFile);
-                        break;
-                    case GameFileType.Ytd:
-                        req.Loaded = LoadFile(req as YtdFile);
-                        //if (req.Loaded) AddTextureLookups(req as YtdFile);
-                        break;
-                    case GameFileType.Ymap:
-                        YmapFile y = req as YmapFile;
-                        req.Loaded = LoadFile(y);
-                        if (req.Loaded) y.InitYmapEntityArchetypes(this);
-                        break;
-                    case GameFileType.Yft:
-                        req.Loaded = LoadFile(req as YftFile);
-                        break;
-                    case GameFileType.Ybn:
-                        req.Loaded = LoadFile(req as YbnFile);
-                        break;
-                    case GameFileType.Ycd:
-                        req.Loaded = LoadFile(req as YcdFile);
-                        break;
-                    case GameFileType.Yed:
-                        req.Loaded = LoadFile(req as YedFile);
-                        break;
-                    case GameFileType.Ynv:
-                        req.Loaded = LoadFile(req as YnvFile);
-                        break;
-                    case GameFileType.Yld:
-                        req.Loaded = LoadFile(req as YldFile);
-                        break;
-                    default:
-                        break;
-                }
-
-                UpdateStatus((req.Loaded ? "Loaded " : "Error loading ") + req.ToString());
-
-                if (!req.Loaded)
-                {
-                    ErrorLog("Error loading " + req.ToString());
-                }
-#if !DEBUG
-                }
-                catch (Exception ex)
-                {
-                    ErrorLog($"Failed to load file {req.Name}: {ex.Message}");
-                    //TODO: try to stop subsequent attempts to load this!
-                }
-#endif
-
-                //loadedsomething = true;
+            if (req.ProjectReader != null)
+            {
+                req.Loaded = LoadProjectLazy(req); //a project file, streamed in from where the user keeps it
+            }
+            else
+            switch (req.Type)
+            {
+                case GameFileType.Ydr:
+                    req.Loaded = LoadFile(req as YdrFile);
+                    break;
+                case GameFileType.Ydd:
+                    req.Loaded = LoadFile(req as YddFile);
+                    break;
+                case GameFileType.Ytd:
+                    req.Loaded = LoadFile(req as YtdFile);
+                    //if (req.Loaded) AddTextureLookups(req as YtdFile);
+                    break;
+                case GameFileType.Ymap:
+                    YmapFile y = req as YmapFile;
+                    req.Loaded = LoadFile(y);
+                    if (req.Loaded) y.InitYmapEntityArchetypes(this);
+                    break;
+                case GameFileType.Yft:
+                    req.Loaded = LoadFile(req as YftFile);
+                    break;
+                case GameFileType.Ybn:
+                    req.Loaded = LoadFile(req as YbnFile);
+                    break;
+                case GameFileType.Ycd:
+                    req.Loaded = LoadFile(req as YcdFile);
+                    break;
+                case GameFileType.Yed:
+                    req.Loaded = LoadFile(req as YedFile);
+                    break;
+                case GameFileType.Ynv:
+                    req.Loaded = LoadFile(req as YnvFile);
+                    break;
+                case GameFileType.Yld:
+                    req.Loaded = LoadFile(req as YldFile);
+                    break;
+                default:
+                    break;
             }
 
-            //whether or not we need another content thread loop
-            bool itemsStillPending = (itemcount >= MaxItemsPerLoop);
+            UpdateStatus((req.Loaded ? "Loaded " : "Error loading ") + req.ToString());
 
+            if (!req.Loaded)
+            {
+                ErrorLog("Error loading " + req.ToString());
+            }
+#if !DEBUG
+            }
+            catch (Exception ex)
+            {
+                ErrorLog($"Failed to load file {req.Name}: {ex.Message}");
+                //TODO: try to stop subsequent attempts to load this!
+            }
+#endif
 
-            Monitor.Exit(updateSyncRoot);
+        }
 
+        //---------------------------------------------------------------- parallel loading (data loop)
 
-            return itemsStillPending;
+        //ContentThreadProc doesn't load anything itself: it hands the requests to loader partitions of the cache's own data loop. Reading an
+        //archive opens its own stream (RpfFile.ExtractFile), and parsing only touches the file being parsed, so any number of files can be loaded
+        //at the same time. Files are spread over 'LoadBuckets' partitions; the partitions run in parallel on the loop's workers, and one file is
+        //never loaded twice at once (the pending set), so there is nothing to lock between loaders.
+        private DataLoop loadLoop;
+        private readonly object loadLoopSync = new object();
+        private const int LoadBuckets = 32;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> loadPending = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        private int loadInFlight;
+        //loaders hold this for reading while they work; the things that rebuild the cache (DLC / mods switch, Clear) hold it for writing
+        private readonly ReaderWriterLockSlim loadGate = new ReaderWriterLockSlim(LockRecursionPolicy.NoRecursion);
+
+        public int LoadsInFlight { get { return Volatile.Read(ref loadInFlight); } }
+
+        private DataLoop GetLoadLoop()
+        {
+            var loop = loadLoop;
+            if (loop != null) return loop;
+            lock (loadLoopSync)
+            {
+                if (loadLoop == null) loadLoop = new DataLoop("Load", Math.Max(2, Math.Min(6, Environment.ProcessorCount / 2)));
+                return loadLoop;
+            }
+        }
+
+        /// <summary>Ends the loader threads (they are made again by the next request). Called by Clear(); forms that stop using a cache call it too.</summary>
+        public void StopLoading()
+        {
+            DataLoop loop;
+            lock (loadLoopSync)
+            {
+                loop = loadLoop;
+                loadLoop = null;
+            }
+            if (loop == null) return;
+            loadGate.EnterWriteLock(); //the files that are being read finish first
+            try
+            {
+                loop.Dispose();
+                loadPending.Clear();
+                Volatile.Write(ref loadInFlight, 0); //the jobs that never started will not count themselves down
+            }
+            finally
+            {
+                loadGate.ExitWriteLock();
+            }
+        }
+
+        private bool PumpLoads(DataLoop loop)
+        {
+            int maxInFlight = loop.Workers * 4; //enough to keep every worker busy; the rest of the requests wait in requestQueue
+            GameFile req;
+            while ((Volatile.Read(ref loadInFlight) < maxInFlight) && requestQueue.TryDequeue(out req))
+            {
+                if (req.Loaded) continue;
+                if ((req.LastUseTime - DateTime.Now).TotalSeconds > 0.5) continue; //hasn't been requested lately: skipped, asked for again if it is still needed
+
+                string key = req.Type + ":" + ((req.RpfFileEntry != null) ? req.RpfFileEntry.ShortNameHash.ToString() : req.Name) + ((req.ProjectReader != null) ? ":p" : "");
+                if (!loadPending.TryAdd(key, 0)) continue; //already being loaded: the same file requested again every frame is one load
+                Interlocked.Increment(ref loadInFlight);
+                var r = req;
+                loop.Partition("load-" + ((uint)key.GetHashCode() % LoadBuckets)).Post(() =>
+                {
+                    try
+                    {
+                        loadGate.EnterReadLock();
+                        try
+                        {
+                            if (!r.Loaded && (loadLoop == loop)) LoadRequest(r); //not when the cache was cleared meanwhile
+                        }
+                        finally
+                        {
+                            loadGate.ExitReadLock();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ErrorLog?.Invoke("Failed to load file " + r.Name + ": " + ex.Message);
+                    }
+                    finally
+                    {
+                        if (loadLoop == loop) //after StopLoading the counters were reset already
+                        {
+                            byte b0;
+                            loadPending.TryRemove(key, out b0);
+                            Interlocked.Decrement(ref loadInFlight);
+                        }
+                    }
+                });
+            }
+            return (Volatile.Read(ref loadInFlight) > 0) || !requestQueue.IsEmpty;
+        }
+
+        /// <summary>Hands the requested files to the loader loop. Doesn't wait for them: returns whether there is more to do (loads running or requests queued).</summary>
+        public bool ContentThreadProc()
+        {
+            return PumpLoads(GetLoadLoop());
         }
 
 

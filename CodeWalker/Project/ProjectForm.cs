@@ -28,7 +28,7 @@ namespace CodeWalker.Project
         public DeleteGrassPanel DeleteGrassPanel { get; set; }
 
         public GameFileCache GameFileCache { get; private set; }
-        public RpfManager RpfMan { get; private set; }
+        public RpfManager RpfMan { get { return GameFileCache?.RpfMan; } } //the cache makes its manager while it loads, so this can't be copied early
 
 
         public bool IsProjectLoaded
@@ -136,17 +136,16 @@ namespace CodeWalker.Project
 
             if ((WorldForm != null) && (WorldForm.GameFileCache != null))
             {
-                GameFileCache = WorldForm.GameFileCache;
-                RpfMan = GameFileCache.RpfMan;
+                GameFileCache = WorldForm.GameFileCache; //may still be loading: everything that needs it checks, or is redone by OnGameCacheReady
             }
             else
             {
                 GameFileCache = GameFileCacheFactory.Create();
+                GameFileCache.Inited += () => { try { BeginInvoke(new Action(OnGameCacheReady)); } catch { } };
                 new Thread(new ThreadStart(() =>
                 {
                     GTA5Keys.LoadFromPath(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9, Settings.Default.Key);
                     GameFileCache.Init(UpdateStatus, UpdateError);
-                    RpfMan = GameFileCache.RpfMan;
                 })).Start();
             }
         }
@@ -1150,8 +1149,29 @@ namespace CodeWalker.Project
             return 0f;
         }
 
+        /// <summary>Files are being added to the current project: closing it, or replacing it with another one, would pull it out from under the loader.</summary>
+        private bool LoadingBlocks()
+        {
+            if (!openFilesBusy) return false;
+            GameFileCache?.ReportStatus("Wait until the project files have finished loading.");
+            return true;
+        }
+
+        /// <summary>The game files finished loading. Project files that were opened before that found no archetypes: look them up now.</summary>
+        public void OnGameCacheReady()
+        {
+            if (IsDisposed || (CurrentProjectFile == null) || (GameFileCache == null)) return;
+            foreach (var ymap in CurrentProjectFile.YmapFiles.ToList())
+            {
+                try { ymap.InitYmapEntityArchetypes(GameFileCache); }
+                catch (Exception ex) { GameFileCache.ReportStatus("Archetypes of " + ymap.Name + ": " + ex.Message); }
+            }
+            RefreshUI();
+        }
+
         public void NewProject()
         {
+            if ((CurrentProjectFile != null) && LoadingBlocks()) return;
             if (CurrentProjectFile != null)
             {
                 ////unload current project first
@@ -1166,6 +1186,7 @@ namespace CodeWalker.Project
         }
         public void OpenProject()
         {
+            if (LoadingBlocks()) return;
             string file = ShowOpenDialog("CodeWalker Projects|*.cwproj", string.Empty);
             if (string.IsNullOrEmpty(file))
             {
@@ -1936,7 +1957,6 @@ namespace CodeWalker.Project
             {
                 //archives: list the supported files inside them (on a worker thread), then load those like loose files
                 openFilesBusy = true;
-                Enabled = false;
                 GameFileCache?.ReportStatus("Scanning RPF archive(s)...");
                 var scanErrors = new List<string>();
                 var expanded = new List<string>();
@@ -1964,7 +1984,6 @@ namespace CodeWalker.Project
                     Action next = () =>
                     {
                         openFilesBusy = false;
-                        Enabled = true;
                         WorldForm?.SetProgress(0, 0);
                         if ((expanded.Count > 300) && (onCompleted == null))
                         {
@@ -2165,8 +2184,7 @@ namespace CodeWalker.Project
         //a few milliseconds at a time so the UI keeps responding. finalize runs on the UI thread after the last commit.
         private void RunProjectLoad(List<ProjectLoadItem> items, List<string> errors, Action finalize, Action<List<string>> onCompleted)
         {
-            openFilesBusy = true;
-            Enabled = false;
+            openFilesBusy = true; //the window stays usable; only what would swap the project under the loader is refused (see LoadingBlocks)
             items = items.OrderBy(i => i.Rank).ToList(); //stable: ytyps first, ymaps after them, ...
             int total = items.Count;
             int parsed = 0;
@@ -2204,7 +2222,6 @@ namespace CodeWalker.Project
                 finally
                 {
                     openFilesBusy = false;
-                    Enabled = true;
                     WorldForm?.SetProgress(0, 0);
                 }
 
@@ -8039,6 +8056,8 @@ namespace CodeWalker.Project
 
 
 
+        private sealed class SwapStamp { public int Version; public int Count; public long Tick; }
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<YmapFile, SwapStamp> archetypeSwapStamps = new System.Runtime.CompilerServices.ConditionalWeakTable<YmapFile, SwapStamp>();
         public void GetVisibleYmaps(Camera camera, Dictionary<MetaHash, YmapFile> ymaps)
         {
             if (hidegtavmap)
@@ -8068,12 +8087,38 @@ namespace CodeWalker.Project
                     }
 
                     visiblemloentities.Clear();
-                    foreach (var kvp in ymaps)//TODO: improve performance
+                    int archVersion = GameFileCache.ProjectArchetypeVersion;
+                    long nowMs = Environment.TickCount;
+                    foreach (var kvp in ymaps)
                     {
                         var ymap = kvp.Value;
-                        if (ymap.AllEntities != null)//THIS IS TERRIBLE! EATING ALL FPS
+                        //Looking up the archetype of every entity of every visible ymap was the main per-frame cost in the render thread
+                        //samples. The result only changes when the project archetypes change, a ymap is new or its entity list changes,
+                        //so each ymap is re-checked then, and otherwise at most once a second.
+                        bool scan = false;
+                        if (ymap.AllEntities != null)
                         {
-                            foreach (var ent in ymap.AllEntities)//WHYYYY - maybe only do this after loading/editing ytyp!
+                            SwapStamp stamp;
+                            if (!archetypeSwapStamps.TryGetValue(ymap, out stamp))
+                            {
+                                stamp = new SwapStamp();
+                                archetypeSwapStamps.Add(ymap, stamp);
+                                scan = true;
+                            }
+                            else if ((stamp.Version != archVersion) || (stamp.Count != ymap.AllEntities.Length) || (Math.Abs(nowMs - stamp.Tick) > 1000))
+                            {
+                                scan = true;
+                            }
+                            if (scan)
+                            {
+                                stamp.Version = archVersion;
+                                stamp.Count = ymap.AllEntities.Length;
+                                stamp.Tick = nowMs;
+                            }
+                        }
+                        if (scan)//was every frame: "THIS IS TERRIBLE! EATING ALL FPS"
+                        {
+                            foreach (var ent in ymap.AllEntities)
                             {
                                 Archetype arch = GameFileCache.GetArchetype(ent._CEntityDef.archetypeName);
                                 if ((arch != null) && (ent.Archetype != arch))
@@ -8670,6 +8715,7 @@ namespace CodeWalker.Project
         }
         public void OnWorldSelectionModified(MapSelection sel)
         {
+            WorldForm?.InvalidateScene(); //something was moved / edited in the world view
             try
             {
                 if (InvokeRequired)
@@ -9719,6 +9765,13 @@ namespace CodeWalker.Project
         private void LoadProjectTree()
         {
             ProjectExplorer?.LoadProjectTree(CurrentProjectFile);
+            WorldForm?.InvalidateScene(); //the project's contents changed: the scene thread looks at what is visible again
+        }
+
+        /// <summary>Opens the project tree straight down to an item (building only the nodes on the way) and scrolls to it.</summary>
+        public bool RevealInProjectTree(object item, bool select = false)
+        {
+            return ProjectExplorer?.RevealItem(item, select) ?? false;
         }
 
 
@@ -9750,6 +9803,7 @@ namespace CodeWalker.Project
         }
         private void RefreshUI()
         {
+            WorldForm?.InvalidateScene(); //coalesced: any number of edits in a row make one recalculation
             RefreshYmapUI();
             RefreshEntityUI();
             RefreshCarGenUI();
@@ -10325,6 +10379,7 @@ namespace CodeWalker.Project
         }
         private void FileCloseProjectMenu_Click(object sender, EventArgs e)
         {
+            if (LoadingBlocks()) return;
             CloseProject();
         }
         private void FileSaveProjectMenu_Click(object sender, EventArgs e)

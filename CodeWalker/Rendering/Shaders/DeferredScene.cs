@@ -73,6 +73,9 @@ namespace CodeWalker.Rendering
 
     public class DeferredScene
     {
+        /// <summary>Debug: lights are lit as if none of them had a culling plane (compare before / after)</summary>
+        public static volatile bool IgnoreCullPlanes;
+
 
         public GpuMultiTexture GBuffers; // diffuse, normals, specular, irradiance
         public GpuTexture SceneColour; //final scene colour buffer
@@ -579,7 +582,7 @@ namespace CodeWalker.Rendering
                 LightInstVars.Vars.InstConeOuterAngle = rl.ConeOuterAngle;
                 LightInstVars.Vars.InstType = (uint)rl.Type;
                 LightInstVars.Vars.InstCullingPlaneOffset = rl.CullingPlaneOffset;
-                LightInstVars.Vars.InstCullingPlaneEnable = ((rl.Flags & 0x40000) != 0) ? 1u : 0u;
+                LightInstVars.Vars.InstCullingPlaneEnable = (((rl.Flags & 0x40000) != 0) && !IgnoreCullPlanes) ? 1u : 0u;
                 LightInstVars.Update(context);
                 LightInstVars.SetVSCBuffer(context, 1);
                 LightInstVars.SetPSCBuffer(context, 2);

@@ -228,6 +228,7 @@ namespace CodeWalker
                         Thread.Sleep(20);
                     }
                 }
+                FileCache.StopLoading();
             });
         }
 

@@ -234,6 +234,12 @@ namespace CodeWalker
 
             initedOk = Renderer.Init();
 
+            //The data loop: worker threads that keep derived data up to date (what is visible, answers for the MCP server...).
+            //More partitions = more independent data loops; see DataLoop.
+            Data = new DataLoop("Data", Math.Max(2, Environment.ProcessorCount / 2));
+            sceneWorker = new SceneWorker(Renderer, BuildVisibleYmaps, Data);
+            Renderer.Scene = sceneWorker;
+
             GTAFolder.UpdateEnhancedFormTitle(this);
 
             McpSetup();
@@ -274,6 +280,7 @@ namespace CodeWalker
             SelectionModeComboBox.SelectedIndex = 0; //Entity mode
             ShowSelectedExtensionTab(false);
             InitLightTools();
+            InitGtaMapOptions();
 
             toolspanellastwidth = ToolsPanel.Width * 2; //default expanded size
 
@@ -384,6 +391,8 @@ namespace CodeWalker
         {
             formopen = false;
 
+            Data?.Dispose();
+
             Renderer.DeviceDestroyed();
 
             if (Icons != null)
@@ -419,6 +428,9 @@ namespace CodeWalker
             if (!Monitor.TryEnter(Renderer.RenderSyncRoot, 50))
             { return; } //couldn't get a lock, try again next time
 
+            long fpFrame = FrameProfiler.Begin();
+            long fpPhase = fpFrame;
+
             UpdateControlInputs(elapsed);
 
             space.Update(elapsed);
@@ -439,11 +451,15 @@ namespace CodeWalker
 
 
 
+            FrameProfiler.End(FrameProfiler.Update, fpPhase);
+
             Renderer.BeginRender(context);
 
             Renderer.RenderSkyAndClouds();
 
             Renderer.SelectedDrawable = SelectedItem.Drawable;
+
+            fpPhase = FrameProfiler.Begin();
 
             if (renderworld)
             {
@@ -458,13 +474,17 @@ namespace CodeWalker
                 RenderSingleItem();
             }
 
+            FrameProfiler.End(FrameProfiler.World, fpPhase);
+
             UpdateMouseHits();
 
             RenderSelection();
 
             RenderMoused();
 
+            fpPhase = FrameProfiler.Begin();
             Renderer.RenderQueued();
+            FrameProfiler.End(FrameProfiler.Draw, fpPhase);
 
             Renderer.RenderBounds(SelectionMode);
 
@@ -477,6 +497,8 @@ namespace CodeWalker
             RenderWidgets();
 
             Renderer.EndRender();
+
+            FrameProfiler.End(FrameProfiler.Frame, fpFrame);
 
             Monitor.Exit(Renderer.RenderSyncRoot);
 
@@ -686,6 +708,33 @@ namespace CodeWalker
 
 
 
+        private SceneWorker sceneWorker;
+        public DataLoop Data;
+
+        /// <summary>Marks the scene dirty after an edit, so the scene thread recalculates what is visible at once.</summary>
+        public void InvalidateScene()
+        {
+            sceneWorker?.Invalidate();
+        }
+
+        /// <summary>Collects the ymaps that are visible for the camera: the game map around it, and the project's. Used by the scene thread.</summary>
+        private Dictionary<MetaHash, YmapFile> BuildVisibleYmaps(Camera cam)
+        {
+            var dict = new Dictionary<MetaHash, YmapFile>();
+            int hour = worldymaptimefilter ? (int)Renderer.timeofday : -1;
+            MetaHash weathertype = worldymapweatherfilter ? ((weather.CurrentWeatherType != null) ? weather.CurrentWeatherType.NameHash : new MetaHash(0)) : new MetaHash(0);
+
+            if (renderworld && (space != null) && LoadGtaMap)
+            {
+                //Kept loaded around the camera while it is switched on; only handed to the renderer when it is to be drawn
+                var gta = RenderGtaMap ? dict : new Dictionary<MetaHash, YmapFile>();
+                space.GetVisibleYmaps(cam, hour, weathertype, gta);
+            }
+
+            ProjectForm?.GetVisibleYmaps(cam, dict);
+            return dict;
+        }
+
         private void RenderWorld()
         {
             //start point for world view mode rendering.
@@ -694,32 +743,15 @@ namespace CodeWalker
             renderworldVisibleYmapDict.Clear();
 
 
-            int hour = worldymaptimefilter ? (int)Renderer.timeofday : -1;
-            MetaHash weathertype = worldymapweatherfilter ? ((weather.CurrentWeatherType != null) ? weather.CurrentWeatherType.NameHash : new MetaHash(0)) : new MetaHash(0);
-
             IEnumerable<Entity> spaceEnts = null;
 
-            if (renderworld)
-            {
-                if (!Settings.Default.HideGtaMap) //"don't render the GTA map": only project / cutscene ymaps get drawn
-                {
-                    space.GetVisibleYmaps(camera, hour, weathertype, renderworldVisibleYmapDict);
-                }
-
-                spaceEnts = space.TemporaryEntities;
-            }
-
-            if (ProjectForm != null)
-            {
-                ProjectForm.GetVisibleYmaps(camera, renderworldVisibleYmapDict);
-            }
-
+            //the scene partition of the data loop works out what is visible (BuildVisibleYmaps + the LOD walk); this thread only draws the result
+            if (renderworld) spaceEnts = space.TemporaryEntities;
             if (CutsceneForm != null)
             {
-                CutsceneForm.GetVisibleYmaps(camera, renderworldVisibleYmapDict);
+                CutsceneForm.GetVisibleYmaps(camera, renderworldVisibleYmapDict); //draws straight into the renderer, so it stays here
             }
-
-            Renderer.RenderWorld(renderworldVisibleYmapDict, spaceEnts);
+            Renderer.RenderWorld(spaceEnts, sceneWorker?.Current);
 
 
             foreach (var ymap in Renderer.VisibleYmaps)
@@ -845,7 +877,7 @@ namespace CodeWalker
 
         private List<T> RenderWorldBaseWaterQuads<T>(IEnumerable<T> quads, MapSelectionMode requiredMode) where T : BaseWaterQuad
         {
-            List<T> renderwaterquadlist = Settings.Default.HideGtaMap ? new List<T>() : water.GetVisibleQuads<T>(camera, quads); //the GTA water is part of the GTA map
+            List<T> renderwaterquadlist = !RenderGtaMap ? new List<T>() : water.GetVisibleQuads<T>(camera, quads); //the GTA water is part of the GTA map
 
             ProjectForm?.GetVisibleWaterQuads<T>(camera, renderwaterquadlist);
 
@@ -2500,25 +2532,16 @@ namespace CodeWalker
 
                 if (SelectionMode == MapSelectionMode.DrawableLight)
                 {
-                    //the culling plane of every light that uses one is a thin box around the plane's square
+                    //every light can be picked: a small box around its position (it grows with the distance, so a far lamp can still be clicked);
+                    //a light that uses a culling plane can also be picked by a thin box around the plane's square
                     var dlights = Renderer.GetDrawableLightAttributes(drawable);
                     if (dlights != null)
                     {
-                        foreach (var dl in dlights)
+                        Action<LightAttributes, Vector3, Vector3> testBox = (dl, bmin, bmax) =>
                         {
-                            if ((dl == null) || ((dl.Flags & Renderer.LightFlagUseCullPlane) == 0)) continue;
-                            if (!Renderer.GetLightCullPlane(dl, dl.Position, out Vector3 pc, out Vector3 pn, out Vector3 pu, out Vector3 pv, out float ph)) continue;
-                            var pmin = new Vector3(float.MaxValue);
-                            var pmax = new Vector3(float.MinValue);
-                            for (int ci = 0; ci < 4; ci++)
-                            {
-                                var corner = pc + pu * (((ci & 1) == 0) ? -ph : ph) + pv * (((ci & 2) == 0) ? -ph : ph);
-                                pmin = Vector3.Min(pmin, corner);
-                                pmax = Vector3.Max(pmax, corner);
-                            }
                             MapBox mb = new MapBox();
-                            mb.BBMin = (pmin - 0.1f) * scale;
-                            mb.BBMax = (pmax + 0.1f) * scale;
+                            mb.BBMin = bmin;
+                            mb.BBMax = bmax;
                             mb.CamRelPos = camrel;
                             mb.Orientation = orientation;
                             mb.Scale = Vector3.One;
@@ -2535,6 +2558,25 @@ namespace CodeWalker
                                 CurMouseHit.CamRel = camrel;
                                 CurMouseHit.AABB = bbox;
                             }
+                        };
+                        foreach (var dl in dlights)
+                        {
+                            if (dl == null) continue;
+                            var lpos = dl.Position * scale;
+                            float lsize = Math.Max(0.2f, (mraytrn.Position - lpos).Length() * 0.012f);
+                            testBox(dl, lpos - lsize, lpos + lsize);
+
+                            if ((dl.Flags & Renderer.LightFlagUseCullPlane) == 0) continue;
+                            if (!Renderer.GetLightCullPlane(dl, dl.Position, out Vector3 pc, out Vector3 pn, out Vector3 pu, out Vector3 pv, out float ph)) continue;
+                            var pmin = new Vector3(float.MaxValue);
+                            var pmax = new Vector3(float.MinValue);
+                            for (int ci = 0; ci < 4; ci++)
+                            {
+                                var corner = pc + pu * (((ci & 1) == 0) ? -ph : ph) + pv * (((ci & 2) == 0) ? -ph : ph);
+                                pmin = Vector3.Min(pmin, corner);
+                                pmax = Vector3.Max(pmax, corner);
+                            }
+                            testBox(dl, (pmin - 0.1f) * scale, (pmax + 0.1f) * scale);
                         }
                     }
                     return; //only test lights when in select light mode...
@@ -4480,6 +4522,7 @@ namespace CodeWalker
             //the cache was built when the form was constructed, before Init() confirmed the
             //game folder. push the validated path in so a stale one isn't scanned.
             gameFileCache.SetGTAFolder(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9);
+            gameFileCache.Inited += OnGameCacheInited;
             gameFileCache.Init(UpdateStatus, LogError);
 
             UpdateDlcListComboBox(gameFileCache.DlcNameList);
@@ -5035,6 +5078,7 @@ namespace CodeWalker
             ArtificialAmbientLightCheckBox.Checked = s.ArtificialAmbientLight;
             SavePositionCheckBox.Checked = s.SavePosition;
             SaveTimeOfDayCheckBox.Checked = s.SaveTimeOfDay;
+            LoadGtaMapSettings(s);
             
             SetTimeOfDay(s.TimeOfDay);
             Renderer.SetWeatherType(s.Weather);
@@ -5082,6 +5126,7 @@ namespace CodeWalker
             s.ArtificialAmbientLight = ArtificialAmbientLightCheckBox.Checked;
             s.SavePosition = SavePositionCheckBox.Checked;
             s.SaveTimeOfDay = SaveTimeOfDayCheckBox.Checked;
+            SaveGtaMapSettings(s);
             if (s.SavePosition)
             {
                 s.StartPosition = FloatUtil.GetVector3String(camEntity?.Position ?? camera.Position);
@@ -5230,6 +5275,21 @@ namespace CodeWalker
         }
 
 
+
+        //The project window can be used while the game files are still loading. Whatever it loaded in the meantime found no archetypes
+        //to look up (they come with the cache), so it looks them up again now.
+        private void OnGameCacheInited()
+        {
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    ProjectForm?.OnGameCacheReady();
+                    InvalidateScene();
+                }));
+            }
+            catch { }
+        }
 
         private void EnableCacheDependentUI()
         {
@@ -6317,7 +6377,8 @@ namespace CodeWalker
         {
 
             //a text change re-lays out the whole status strip, so touch the controls only when something actually changed
-            var stats = Renderer.GetStatusText() + " | " + GetCacheStatsText();
+            var stats = Renderer.GetStatusText() + " | " + GetCacheStatsText() + " | " + FrameProfiler.Summary()
+;
             if (StatsLabel.Text != stats) StatsLabel.Text = stats;
             UpdateStreamProgress();
 

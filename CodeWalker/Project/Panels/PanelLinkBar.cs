@@ -193,7 +193,7 @@ namespace CodeWalker.Project.Panels
         {
             var pe = pf.ProjectExplorer;
             if ((pe == null) || pe.IsDisposed) return false;
-            return pe.FindFileTreeNode(f) != null;
+            return pe.IsFileInProject(f); //the project's own list (the tree only has what was opened)
         }
     }
 }

@@ -2856,7 +2856,6 @@ namespace CodeWalker
             // 
             // ToolsMenuProjectWindow
             // 
-            this.ToolsMenuProjectWindow.Enabled = false;
             this.ToolsMenuProjectWindow.Name = "ToolsMenuProjectWindow";
             this.ToolsMenuProjectWindow.Size = new System.Drawing.Size(170, 22);
             this.ToolsMenuProjectWindow.Text = "Project window...";
@@ -3009,7 +3008,6 @@ namespace CodeWalker
             this.ToolbarNewYndButton,
             this.ToolbarNewTrainsButton,
             this.ToolbarNewScenarioButton});
-            this.ToolbarNewButton.Enabled = false;
             this.ToolbarNewButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarNewButton.Image")));
             this.ToolbarNewButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarNewButton.Name = "ToolbarNewButton";
@@ -3074,7 +3072,6 @@ namespace CodeWalker
             this.ToolbarOpenProjectButton,
             this.ToolbarOpenFilesButton,
             this.ToolbarOpenFolderButton});
-            this.ToolbarOpenButton.Enabled = false;
             this.ToolbarOpenButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarOpenButton.Image")));
             this.ToolbarOpenButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarOpenButton.Name = "ToolbarOpenButton";
@@ -3191,7 +3188,7 @@ namespace CodeWalker
             // 
             this.ToolbarSelectDrawableLightButton.Name = "ToolbarSelectDrawableLightButton";
             this.ToolbarSelectDrawableLightButton.Size = new System.Drawing.Size(185, 22);
-            this.ToolbarSelectDrawableLightButton.Text = "Drawable Light (culling plane)";
+            this.ToolbarSelectDrawableLightButton.Text = "Light source";
             this.ToolbarSelectDrawableLightButton.Click += new System.EventHandler(this.ToolbarSelectDrawableLightButton_Click);
             // 
             // ToolbarSelectTimeCycleModifierButton
@@ -3552,7 +3549,6 @@ namespace CodeWalker
             // ToolbarProjectWindowButton
             // 
             this.ToolbarProjectWindowButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this.ToolbarProjectWindowButton.Enabled = false;
             this.ToolbarProjectWindowButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarProjectWindowButton.Image")));
             this.ToolbarProjectWindowButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarProjectWindowButton.Name = "ToolbarProjectWindowButton";

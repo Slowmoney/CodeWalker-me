@@ -1025,13 +1025,25 @@ namespace CodeWalker.Properties {
 
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("False")]
-        public bool HideGtaMap {
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool LoadGtaMap {
             get {
-                return ((bool)(this["HideGtaMap"]));
+                return ((bool)(this["LoadGtaMap"]));
             }
             set {
-                this["HideGtaMap"] = value;
+                this["LoadGtaMap"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool RenderGtaMap {
+            get {
+                return ((bool)(this["RenderGtaMap"]));
+            }
+            set {
+                this["RenderGtaMap"] = value;
             }
         }
 
@@ -1058,5 +1070,6 @@ namespace CodeWalker.Properties {
                 this["UiWatchdog"] = value;
             }
         }
+
     }
 }

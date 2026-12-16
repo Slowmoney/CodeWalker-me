@@ -25,8 +25,9 @@ namespace CodeWalker.Project.Panels
         //Nodes can be filled in when they are first opened: a project with thousands of files has far too many tree nodes to create up front.
         private readonly Dictionary<TreeNode, Action> lazyFill = new Dictionary<TreeNode, Action>();
         private const string LazyPlaceholderName = "\u0001lazy";
-        private const int LazyCategoryThreshold = 300; //file lists longer than this stay collapsed until opened
-        private readonly HashSet<TreeNode> deferredCategories = new HashSet<TreeNode>(); //the long file lists that have not been opened yet
+        private const int LazyCategoryThreshold = 300; //file lists longer than this are split into pages
+        private const int AutoExpandMax = 25; //file lists up to this size are built and opened at once; everything else is built when it is opened
+        private int revealing; //> 0 while a lookup may build the nodes on the way to an item (selecting, revealing); otherwise lookups only see what is built
 
         private void LazyChildren(TreeNode node, Action fill)
         {
@@ -51,13 +52,12 @@ namespace CodeWalker.Project.Panels
                 ProjectTreeView.EndUpdate();
             }
         }
-        //small lists are filled and opened right away as before; long ones wait until the user opens them
+        //a few items are built and opened right away; anything longer is only built when the user opens it
         private void FillOrDefer(TreeNode node, int count, Action fill)
         {
-            if (count > LazyCategoryThreshold)
+            if (count > AutoExpandMax)
             {
                 LazyChildren(node, fill);
-                deferredCategories.Add(node);
             }
             else
             {
@@ -78,10 +78,15 @@ namespace CodeWalker.Project.Panels
 
         private void FillFileCategory(TreeNode cat, System.Collections.IList files, Action<TreeNode, int, int> fill, Func<int, string> nameAt)
         {
-            if (files.Count <= LazyCategoryThreshold)
+            if (files.Count <= AutoExpandMax)
             {
                 fill(cat, 0, files.Count);
                 cat.Expand();
+                return;
+            }
+            if (files.Count <= LazyCategoryThreshold)
+            {
+                LazyChildren(cat, () => fill(cat, 0, files.Count));
                 return;
             }
             bigLists[cat] = new BigFileList { Files = files, Fill = fill };
@@ -225,10 +230,13 @@ namespace CodeWalker.Project.Panels
 
         public void LoadProjectTree(ProjectFile projectFile)
         {
+            //the tree is rebuilt after most edits; open it again down to where the user was (only what was open gets built)
+            var open = ((projectFile != null) && (projectFile == CurrentProjectFile)) ? CaptureExpanded() : null;
             ProjectTreeView.BeginUpdate();
             try
             {
                 LoadProjectTreeCore(projectFile);
+                RestoreExpanded(open);
             }
             finally
             {
@@ -240,7 +248,7 @@ namespace CodeWalker.Project.Panels
             lazyFill.Clear();
             progressive.Clear();
             bigLists.Clear();
-            deferredCategories.Clear();
+            revealing = 0;
             ProjectTreeView.Nodes.Clear();
 
             CurrentProjectFile = projectFile;
@@ -688,7 +696,7 @@ namespace CodeWalker.Project.Panels
                 entsnode.Name = "Entities";
                 entsnode.Tag = ymap;
                 var ents = ymap.AllEntities;
-                StartProgressive(entsnode, ents.Length, (parent, i) =>
+                LazyChildren(entsnode, () => StartProgressive(entsnode, ents.Length, (parent, i) =>
                 {
                     var ent = ents[i];
                     var edef = ent.CEntityDef;
@@ -699,7 +707,7 @@ namespace CodeWalker.Project.Panels
                         enode = parent.Nodes.Add(edef.archetypeName.ToString());
 
                     enode.Tag = ent;
-                });
+                }));
             }
             if ((ymap.CarGenerators != null) && (ymap.CarGenerators.Length > 0))
             {
@@ -707,12 +715,15 @@ namespace CodeWalker.Project.Panels
                 cargensnode.Name = "CarGens";
                 cargensnode.Tag = ymap;
                 var cargens = ymap.CarGenerators;
+                LazyChildren(cargensnode, () =>
+                {
                 for (int i = 0; i < cargens.Length; i++)
                 {
                     var cargen = cargens[i];
                     var ccgnode = cargensnode.Nodes.Add(cargen.ToString());
                     ccgnode.Tag = cargen;
                 }
+                });
             }
             if ((ymap.LODLights?.LodLights != null) && (ymap.LODLights.LodLights.Length > 0))
             {
@@ -720,12 +731,12 @@ namespace CodeWalker.Project.Panels
                 lodlightsnode.Name = "LodLights";
                 lodlightsnode.Tag = ymap;
                 var lodlights = ymap.LODLights.LodLights;
-                StartProgressive(lodlightsnode, lodlights.Length, (parent, i) =>
+                LazyChildren(lodlightsnode, () => StartProgressive(lodlightsnode, lodlights.Length, (parent, i) =>
                 {
                     var lodlight = lodlights[i];
                     var llnode = parent.Nodes.Add(lodlight.ToString());
                     llnode.Tag = lodlight;
-                });
+                }));
             }
             if ((ymap.BoxOccluders != null) && (ymap.BoxOccluders.Length > 0))
             {
@@ -733,12 +744,15 @@ namespace CodeWalker.Project.Panels
                 boxocclsnode.Name = "BoxOccluders";
                 boxocclsnode.Tag = ymap;
                 var boxes = ymap.BoxOccluders;
+                LazyChildren(boxocclsnode, () =>
+                {
                 for (int i = 0; i < boxes.Length; i++)
                 {
                     var box = boxes[i];
                     var boxnode = boxocclsnode.Nodes.Add(box.ToString());
                     boxnode.Tag = box;
                 }
+                });
             }
             if ((ymap.OccludeModels != null) && (ymap.OccludeModels.Length > 0))
             {
@@ -746,12 +760,15 @@ namespace CodeWalker.Project.Panels
                 occlmodsnode.Name = "OccludeModels";
                 occlmodsnode.Tag = ymap;
                 var models = ymap.OccludeModels;
+                LazyChildren(occlmodsnode, () =>
+                {
                 for (int i = 0; i < models.Length; i++)
                 {
                     var model = models[i];
                     var modnode = occlmodsnode.Nodes.Add(model.ToString());
                     modnode.Tag = model;
                 }
+                });
             }
             if ((ymap.GrassInstanceBatches != null) && (ymap.GrassInstanceBatches.Length > 0))
             {
@@ -759,12 +776,15 @@ namespace CodeWalker.Project.Panels
                 grassbatchesnodes.Name = "GrassBatches";
                 grassbatchesnodes.Tag = ymap;
                 var grassbatches = ymap.GrassInstanceBatches;
+                LazyChildren(grassbatchesnodes, () =>
+                {
                 for (int i = 0; i < grassbatches.Length; i++)
                 {
                     var batch = grassbatches[i];
                     var gbnode = grassbatchesnodes.Nodes.Add(batch.ToString());
                     gbnode.Tag = batch;
                 }
+                });
             }
 
         }
@@ -783,6 +803,8 @@ namespace CodeWalker.Project.Panels
                 archetypesnode.Name = "Archetypes";
                 archetypesnode.Tag = ytyp;
                 var archetypes = ytyp.AllArchetypes;
+                LazyChildren(archetypesnode, () =>
+                {
                 for (int i = 0; i < archetypes.Length; i++)
                 {
                     var yarch = archetypes[i];
@@ -790,6 +812,7 @@ namespace CodeWalker.Project.Panels
                     tarch.Tag = yarch;
 
                     if (yarch is MloArchetype mlo)
+                    LazyChildren(tarch, () =>
                     {
                         var rooms = mlo.rooms;
                         var entities = mlo.entities;
@@ -870,8 +893,9 @@ namespace CodeWalker.Project.Panels
                                 }
                             }
                         }
-                    }
+                    });
                 }
+                });
             }
         }
         private void LoadYbnTreeNodes(YbnFile ybn, TreeNode node)
@@ -940,6 +964,8 @@ namespace CodeWalker.Project.Panels
                 nodesnode.Name = "Nodes";
                 nodesnode.Tag = ynd;
                 var nodes = ynd.Nodes;
+                LazyChildren(nodesnode, () =>
+                {
                 for (int i = 0; i < nodes.Length; i++)
                 {
                     var ynode = nodes[i];
@@ -947,6 +973,7 @@ namespace CodeWalker.Project.Panels
                     var tnode = nodesnode.Nodes.Add(nnode.ToString());
                     tnode.Tag = ynode;
                 }
+                });
             }
 
         }
@@ -992,12 +1019,15 @@ namespace CodeWalker.Project.Panels
                 nodesnode.Name = "Nodes";
                 nodesnode.Tag = track;
                 var nodes = track.Nodes;
+                LazyChildren(nodesnode, () =>
+                {
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     var ynode = nodes[i];
                     var tnode = nodesnode.Nodes.Add(ynode.ToString());
                     tnode.Tag = ynode;
                 }
+                });
             }
 
         }
@@ -1018,12 +1048,15 @@ namespace CodeWalker.Project.Panels
             var pointsnode = node.Nodes.Add("Points (" + nodes.Count.ToString() + ")");
             pointsnode.Name = "Points";
             pointsnode.Tag = ymt;
+            LazyChildren(pointsnode, () =>
+            {
             for (int i = 0; i < nodes.Count; i++)
             {
                 var snode = nodes[i];
                 var tnode = pointsnode.Nodes.Add(snode.MedTypeName + ": " + snode.StringText);
                 tnode.Tag = snode;
             }
+            });
 
             //var sr = region.Region;
             //if (sr == null) return;
@@ -1133,12 +1166,15 @@ namespace CodeWalker.Project.Panels
                 n.Name = "AmbientZones";
                 n.Tag = rel;
 
+                LazyChildren(n, () =>
+                {
                 for (int i = 0; i < zones.Count; i++)
                 {
                     var zone = zones[i];
                     var tnode = n.Nodes.Add(zone.NameHash.ToString());
                     tnode.Tag = zone;
                 }
+                });
             }
 
             if (rules.Count > 0)
@@ -1147,12 +1183,15 @@ namespace CodeWalker.Project.Panels
                 n.Name = "AmbientRules";
                 n.Tag = rel;
 
+                LazyChildren(n, () =>
+                {
                 for (int i = 0; i < rules.Count; i++)
                 {
                     var rule = rules[i];
                     var tnode = n.Nodes.Add(rule.NameHash.ToString());
                     tnode.Tag = rule;
                 }
+                });
             }
 
             if (emitters.Count > 0)
@@ -1161,12 +1200,15 @@ namespace CodeWalker.Project.Panels
                 n.Name = "StaticEmitters";
                 n.Tag = rel;
 
+                LazyChildren(n, () =>
+                {
                 for (int i = 0; i < emitters.Count; i++)
                 {
                     var emitter = emitters[i];
                     var tnode = n.Nodes.Add(emitter.NameHash.ToString());
                     tnode.Tag = emitter;
                 }
+                });
             }
 
 
@@ -1176,12 +1218,15 @@ namespace CodeWalker.Project.Panels
                 var zonelistsnode = node.Nodes.Add("Ambient Zone Lists (" + zonelists.Count.ToString() + ")");
                 zonelistsnode.Name = "AmbientZoneLists";
                 zonelistsnode.Tag = rel;
+                LazyChildren(zonelistsnode, () =>
+                {
                 for (int i = 0; i < zonelists.Count; i++)
                 {
                     var zonelist = zonelists[i];
                     var tnode = zonelistsnode.Nodes.Add(zonelist.NameHash.ToString());
                     tnode.Tag = zonelist;
                 }
+                });
             }
 
             if (emitterlists.Count > 0)
@@ -1189,12 +1234,15 @@ namespace CodeWalker.Project.Panels
                 var emitterlistsnode = node.Nodes.Add("Static Emitter Lists (" + emitterlists.Count.ToString() + ")");
                 emitterlistsnode.Name = "StaticEmitterLists";
                 emitterlistsnode.Tag = rel;
+                LazyChildren(emitterlistsnode, () =>
+                {
                 for (int i = 0; i < emitterlists.Count; i++)
                 {
                     var emitterlist = emitterlists[i];
                     var tnode = emitterlistsnode.Nodes.Add(emitterlist.NameHash.ToString());
                     tnode.Tag = emitterlist;
                 }
+                });
             }
 
             if (interiors.Count > 0)
@@ -1202,12 +1250,15 @@ namespace CodeWalker.Project.Panels
                 var n = node.Nodes.Add("Interiors (" + interiors.Count.ToString() + ")");
                 n.Name = "Interiors";
                 n.Tag = rel;
+                LazyChildren(n, () =>
+                {
                 for (int i = 0; i < interiors.Count; i++)
                 {
                     var interior = interiors[i];
                     var tnode = n.Nodes.Add(interior.NameHash.ToString());
                     tnode.Tag = interior;
                 }
+                });
             }
 
             if (interiorrooms.Count > 0)
@@ -1215,12 +1266,15 @@ namespace CodeWalker.Project.Panels
                 var n = node.Nodes.Add("Interior Rooms (" + interiorrooms.Count.ToString() + ")");
                 n.Name = "InteriorRooms";
                 n.Tag = rel;
+                LazyChildren(n, () =>
+                {
                 for (int i = 0; i < interiorrooms.Count; i++)
                 {
                     var room = interiorrooms[i];
                     var tnode = n.Nodes.Add(room.NameHash.ToString());
                     tnode.Tag = room;
                 }
+                });
             }
 
 
@@ -1432,17 +1486,18 @@ namespace CodeWalker.Project.Panels
 
 
 
+        //The tree only has what the user has opened. A lookup (to rename a node after an edit, to remove one...) therefore finds nothing in
+        //a branch that was never opened - that is fine, opening it builds it from the current data. Only a lookup that is there to
+        //show an item (revealing > 0, see Reveal) builds the nodes on the way to it.
         private TreeNode GetChildTreeNode(TreeNode node, string name)
         {
             if (node == null) return null;
-            EnsureFilled(node);
+            if (revealing > 0) EnsureFilled(node);
+            else if (lazyFill.ContainsKey(node)) return null;
             var nodes = node.Nodes.Find(name, false);
             if ((nodes == null) || (nodes.Length != 1)) return null;
-            //A long file list (thousands of ymaps) that the user has not opened is not built just to find or select one item:
-            //adding that many tree nodes takes many seconds on the UI thread, and it was done on every first edit of a game entity.
-            //The item simply isn't shown in the tree until the list is opened; opening it builds it from the current data.
-            if (deferredCategories.Contains(nodes[0]) && lazyFill.ContainsKey(nodes[0])) return null;
-            EnsureFilled(nodes[0]);
+            if (revealing > 0) EnsureFilled(nodes[0]);
+            else if (lazyFill.ContainsKey(nodes[0])) return null;
             return nodes[0];
         }
         public TreeNode FindYmapTreeNode(YmapFile ymap)
@@ -1451,8 +1506,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ymapsnode = GetChildTreeNode(projnode, "Ymap");
             if (ymapsnode == null) return null;
-            var found = FindFileNode(ymapsnode, ymap, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(ymapsnode, ymap, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindEntityTreeNode(YmapEntityDef ent)
@@ -1565,8 +1620,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ytypsnode = GetChildTreeNode(projnode, "Ytyp");
             if (ytypsnode == null) return null;
-            var found = FindFileNode(ytypsnode, ytyp, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(ytypsnode, ytyp, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindArchetypeTreeNode(Archetype archetype)
@@ -1692,8 +1747,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ybnsnode = GetChildTreeNode(projnode, "Ybn");
             if (ybnsnode == null) return null;
-            var found = FindFileNode(ybnsnode, ybn, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(ybnsnode, ybn, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindCollisionBoundsTreeNode(Bounds b)
@@ -1732,8 +1787,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var yndsnode = GetChildTreeNode(projnode, "Ynd");
             if (yndsnode == null) return null;
-            var found = FindFileNode(yndsnode, ynd, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(yndsnode, ynd, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindPathNodeTreeNode(YndNode n)
@@ -1755,8 +1810,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var ynvsnode = GetChildTreeNode(projnode, "Ynv");
             if (ynvsnode == null) return null;
-            var found = FindFileNode(ynvsnode, ynv, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(ynvsnode, ynv, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindNavPolyTreeNode(YnvPoly p)
@@ -1804,8 +1859,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var trainsnode = GetChildTreeNode(projnode, "Trains");
             if (trainsnode == null) return null;
-            var found = FindFileNode(trainsnode, track, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(trainsnode, track, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindTrainNodeTreeNode(TrainTrackNode n)
@@ -1827,8 +1882,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var scenariosnode = GetChildTreeNode(projnode, "Scenarios");
             if (scenariosnode == null) return null;
-            var found = FindFileNode(scenariosnode, ymt, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(scenariosnode, ymt, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindScenarioNodeTreeNode(ScenarioNode p)
@@ -1850,8 +1905,8 @@ namespace CodeWalker.Project.Panels
             var projnode = ProjectTreeView.Nodes[0];
             var relsnode = GetChildTreeNode(projnode, "AudioRels");
             if (relsnode == null) return null;
-            var found = FindFileNode(relsnode, rel, true);
-            if (found != null) EnsureFilled(found);
+            var found = FindFileNode(relsnode, rel, revealing > 0);
+            if ((found != null) && (revealing > 0)) EnsureFilled(found);
             return found;
         }
         public TreeNode FindAudioAmbientZoneTreeNode(AudioPlacement zone)
@@ -1974,13 +2029,166 @@ namespace CodeWalker.Project.Panels
 
 
 
+        //---------------------------------------------------------------- reveal
+
+        //Runs a lookup that may build the nodes on the way to an item, then opens the path down to it.
+        private TreeNode Reveal(Func<TreeNode> find)
+        {
+            TreeNode n;
+            revealing++;
+            try
+            {
+                n = find();
+            }
+            finally
+            {
+                revealing--;
+            }
+            if (n != null) ExpandAncestors(n);
+            return n;
+        }
+        private void ExpandAncestors(TreeNode n)
+        {
+            ProjectTreeView.BeginUpdate();
+            try
+            {
+                for (var p = n.Parent; p != null; p = p.Parent)
+                {
+                    EnsureFilled(p);
+                    if (!p.IsExpanded) p.Expand();
+                }
+            }
+            finally
+            {
+                ProjectTreeView.EndUpdate();
+            }
+        }
+
+        /// <summary>
+        /// Opens the tree straight down to an item, building only the nodes on the way (nothing else gets created), and scrolls to it.
+        /// Works for files, entities, archetypes, MLO parts, collision bounds, nodes, points... Returns false when the project doesn't have the item.
+        /// select: also select it (this raises the selection event, like clicking on it).
+        /// </summary>
+        public bool RevealItem(object item, bool select = false)
+        {
+            if (item == null) return false;
+            TreeNode tn = Reveal(() => FindItemNode(item));
+            if (tn == null) return false;
+            if (select)
+            {
+                if (ProjectTreeView.SelectedNode == tn) OnItemSelected?.Invoke(item);
+                else ProjectTreeView.SelectedNode = tn;
+            }
+            tn.EnsureVisible();
+            return true;
+        }
+        private TreeNode FindItemNode(object item)
+        {
+            if (item is YmapEntityDef) return FindEntityTreeNode((YmapEntityDef)item);
+            if (item is GameFile) return FindFileTreeNode((GameFile)item);
+            if (item is Archetype) return FindArchetypeTreeNode((Archetype)item);
+            if (item is YmapCarGen) return FindCarGenTreeNode((YmapCarGen)item);
+            if (item is YmapLODLight) return FindLodLightTreeNode((YmapLODLight)item);
+            if (item is YmapBoxOccluder) return FindBoxOccluderTreeNode((YmapBoxOccluder)item);
+            if (item is YmapOccludeModel) return FindOccludeModelTreeNode((YmapOccludeModel)item);
+            if (item is YmapGrassInstanceBatch) return FindGrassTreeNode((YmapGrassInstanceBatch)item);
+            if (item is MCEntityDef) return FindMloEntityTreeNode((MCEntityDef)item);
+            if (item is MCMloRoomDef) return FindMloRoomTreeNode((MCMloRoomDef)item);
+            if (item is MCMloPortalDef) return FindMloPortalTreeNode((MCMloPortalDef)item);
+            if (item is MCMloEntitySet) return FindMloEntitySetTreeNode((MCMloEntitySet)item);
+            if (item is Bounds) return FindCollisionBoundsTreeNode((Bounds)item);
+            if (item is YndNode) return FindPathNodeTreeNode((YndNode)item);
+            if (item is TrainTrack) return FindTrainTrackTreeNode((TrainTrack)item);
+            if (item is TrainTrackNode) return FindTrainNodeTreeNode((TrainTrackNode)item);
+            if (item is ScenarioNode) return FindScenarioNodeTreeNode((ScenarioNode)item);
+            return null;
+        }
+
+        /// <summary>True when the project has this file (does not depend on what the tree has built).</summary>
+        public bool IsFileInProject(GameFile f)
+        {
+            var p = CurrentProjectFile;
+            if ((p == null) || (f == null)) return false;
+            if (f is YmapFile) return p.YmapFiles.Contains((YmapFile)f);
+            if (f is YtypFile) return p.YtypFiles.Contains((YtypFile)f);
+            if (f is YbnFile) return p.YbnFiles.Contains((YbnFile)f);
+            if (f is YndFile) return p.YndFiles.Contains((YndFile)f);
+            if (f is YnvFile) return p.YnvFiles.Contains((YnvFile)f);
+            return false;
+        }
+
+        //What is open in the tree is remembered across a rebuild by a path of keys, so the same nodes can be opened again
+        private sealed class TreeKey
+        {
+            public string Name;
+            public object Tag;
+            public string Text;
+            public int Index;
+        }
+        private List<List<TreeKey>> CaptureExpanded()
+        {
+            var res = new List<List<TreeKey>>();
+            if (ProjectTreeView.Nodes.Count == 0) return res;
+            CaptureExpandedRec(ProjectTreeView.Nodes[0], new List<TreeKey>(), res);
+            return res;
+        }
+        private void CaptureExpandedRec(TreeNode node, List<TreeKey> path, List<List<TreeKey>> res)
+        {
+            if (lazyFill.ContainsKey(node)) return; //never opened: nothing below it
+            for (int i = 0; i < node.Nodes.Count; i++)
+            {
+                var c = node.Nodes[i];
+                if (!c.IsExpanded) continue;
+                path.Add(new TreeKey { Name = c.Name, Tag = c.Tag, Text = c.Text, Index = i });
+                res.Add(new List<TreeKey>(path)); //a parent always comes before its children
+                CaptureExpandedRec(c, path, res);
+                path.RemoveAt(path.Count - 1);
+            }
+        }
+        private void RestoreExpanded(List<List<TreeKey>> paths)
+        {
+            if ((paths == null) || (ProjectTreeView.Nodes.Count == 0)) return;
+            foreach (var path in paths)
+            {
+                var n = ProjectTreeView.Nodes[0];
+                foreach (var key in path)
+                {
+                    EnsureFilled(n);
+                    n = MatchChild(n, key);
+                    if (n == null) break;
+                }
+                if ((n != null) && !n.IsExpanded)
+                {
+                    EnsureFilled(n);
+                    n.Expand();
+                }
+            }
+        }
+        private TreeNode MatchChild(TreeNode parent, TreeKey key)
+        {
+            TreeNode first = null;
+            for (int i = 0; i < parent.Nodes.Count; i++)
+            {
+                var c = parent.Nodes[i];
+                bool same;
+                if (!string.IsNullOrEmpty(key.Name)) same = (c.Name == key.Name);
+                else if (key.Tag != null) same = ReferenceEquals(c.Tag, key.Tag);
+                else same = (c.Text == key.Text);
+                if (!same) continue;
+                if (i == key.Index) return c; //several with the same name (pages of a long list): the same position wins
+                if (first == null) first = c;
+            }
+            return first;
+        }
+
+
         public void DeselectNode()
         {
             ProjectTreeView.SelectedNode = null;
         }
         public void TrySelectYmapTreeNode(YmapFile ymap)
         {
-            TreeNode ymapnode = FindYmapTreeNode(ymap);
+            TreeNode ymapnode = Reveal(() => FindYmapTreeNode(ymap));
             if (ymapnode != null)
             {
                 if (ProjectTreeView.SelectedNode == ymapnode)
@@ -1995,7 +2203,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectEntityTreeNode(YmapEntityDef ent)
         {
-            TreeNode entnode = FindEntityTreeNode(ent);
+            TreeNode entnode = Reveal(() => FindEntityTreeNode(ent));
             if (entnode != null)
             {
                 if (ProjectTreeView.SelectedNode == entnode)
@@ -2010,7 +2218,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectCarGenTreeNode(YmapCarGen cargen)
         {
-            TreeNode cargennode = FindCarGenTreeNode(cargen);
+            TreeNode cargennode = Reveal(() => FindCarGenTreeNode(cargen));
             if (cargennode != null)
             {
                 if (ProjectTreeView.SelectedNode == cargennode)
@@ -2025,7 +2233,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectLodLightTreeNode(YmapLODLight lodlight)
         {
-            TreeNode lodlightnode = FindLodLightTreeNode(lodlight);
+            TreeNode lodlightnode = Reveal(() => FindLodLightTreeNode(lodlight));
             if (lodlightnode != null)
             {
                 if (ProjectTreeView.SelectedNode == lodlightnode)
@@ -2040,7 +2248,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectBoxOccluderTreeNode(YmapBoxOccluder box)
         {
-            TreeNode boxnode = FindBoxOccluderTreeNode(box);
+            TreeNode boxnode = Reveal(() => FindBoxOccluderTreeNode(box));
             if (boxnode != null)
             {
                 if (ProjectTreeView.SelectedNode == boxnode)
@@ -2055,7 +2263,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectOccludeModelTreeNode(YmapOccludeModel model)
         {
-            TreeNode modelnode = FindOccludeModelTreeNode(model);
+            TreeNode modelnode = Reveal(() => FindOccludeModelTreeNode(model));
             if (modelnode != null)
             {
                 if (ProjectTreeView.SelectedNode == modelnode)
@@ -2070,7 +2278,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectOccludeModelTriangleTreeNode(YmapOccludeModelTriangle tri)
         {
-            TreeNode trinode = FindOccludeModelTriangleTreeNode(tri);
+            TreeNode trinode = Reveal(() => FindOccludeModelTriangleTreeNode(tri));
             if (trinode != null)
             {
                 if (ProjectTreeView.SelectedNode == trinode)
@@ -2087,7 +2295,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectGrassBatchTreeNode(YmapGrassInstanceBatch grassBatch)
         {
-            TreeNode grassNode = FindGrassTreeNode(grassBatch);
+            TreeNode grassNode = Reveal(() => FindGrassTreeNode(grassBatch));
             if (grassNode != null)
             {
                 if (ProjectTreeView.SelectedNode == grassNode)
@@ -2102,7 +2310,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectMloEntityTreeNode(MCEntityDef ent)
         {
-            TreeNode entnode = FindMloEntityTreeNode(ent);
+            TreeNode entnode = Reveal(() => FindMloEntityTreeNode(ent));
             if (entnode != null)
             {
                 if (ProjectTreeView.SelectedNode == entnode)
@@ -2117,7 +2325,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectMloRoomTreeNode(MCMloRoomDef room)
         {
-            TreeNode roomnode = FindMloRoomTreeNode(room);
+            TreeNode roomnode = Reveal(() => FindMloRoomTreeNode(room));
             if (roomnode != null)
             {
                 if (ProjectTreeView.SelectedNode == roomnode)
@@ -2132,7 +2340,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectMloPortalTreeNode(MCMloPortalDef portal)
         {
-            TreeNode portalnode = FindMloPortalTreeNode(portal);
+            TreeNode portalnode = Reveal(() => FindMloPortalTreeNode(portal));
             if (portalnode != null)
             {
                 if (ProjectTreeView.SelectedNode == portalnode)
@@ -2147,7 +2355,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectMloEntitySetTreeNode(MCMloEntitySet set)
         {
-            TreeNode setnode = FindMloEntitySetTreeNode(set);
+            TreeNode setnode = Reveal(() => FindMloEntitySetTreeNode(set));
             if (setnode != null)
             {
                 if (ProjectTreeView.SelectedNode == setnode)
@@ -2162,7 +2370,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectArchetypeTreeNode(Archetype archetype)
         {
-            TreeNode archetypenode = FindArchetypeTreeNode(archetype);
+            TreeNode archetypenode = Reveal(() => FindArchetypeTreeNode(archetype));
             if (archetypenode != null)
             {
                 if (ProjectTreeView.SelectedNode == archetypenode)
@@ -2186,7 +2394,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectFileTreeNode(GameFile f)
         {
-            var tnode = FindFileTreeNode(f);
+            var tnode = Reveal(() => FindFileTreeNode(f));
             if (tnode == null) return;
             if (ProjectTreeView.SelectedNode == tnode)
             {
@@ -2200,7 +2408,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectYbnTreeNode(YbnFile ybn)
         {
-            var tnode = FindYbnTreeNode(ybn);
+            var tnode = Reveal(() => FindYbnTreeNode(ybn));
             if (tnode == null) return;
             if (ProjectTreeView.SelectedNode == tnode)
             {
@@ -2214,10 +2422,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectCollisionBoundsTreeNode(Bounds bounds)
         {
-            TreeNode tnode = FindCollisionBoundsTreeNode(bounds);
+            TreeNode tnode = Reveal(() => FindCollisionBoundsTreeNode(bounds));
             if (tnode == null)
             {
-                tnode = FindYbnTreeNode(bounds?.GetRootYbn());
+                tnode = Reveal(() => FindYbnTreeNode(bounds?.GetRootYbn()));
             }
             if (tnode != null)
             {
@@ -2233,14 +2441,14 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectCollisionPolyTreeNode(BoundPolygon poly)
         {
-            TreeNode tnode = FindCollisionPolyTreeNode(poly);
+            TreeNode tnode = Reveal(() => FindCollisionPolyTreeNode(poly));
             if (tnode == null)
             {
-                tnode = FindCollisionBoundsTreeNode(poly?.Owner);
+                tnode = Reveal(() => FindCollisionBoundsTreeNode(poly?.Owner));
             }
             if (tnode == null)
             {
-                tnode = FindYbnTreeNode(poly?.Owner?.GetRootYbn());
+                tnode = Reveal(() => FindYbnTreeNode(poly?.Owner?.GetRootYbn()));
             }
             if (tnode != null)
             {
@@ -2256,14 +2464,14 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectCollisionVertexTreeNode(BoundVertex vert)
         {
-            TreeNode tnode = FindCollisionVertexTreeNode(vert);
+            TreeNode tnode = Reveal(() => FindCollisionVertexTreeNode(vert));
             if (tnode == null)
             {
-                tnode = FindCollisionBoundsTreeNode(vert?.Owner);
+                tnode = Reveal(() => FindCollisionBoundsTreeNode(vert?.Owner));
             }
             if (tnode == null)
             {
-                tnode = FindYbnTreeNode(vert?.Owner?.GetRootYbn());
+                tnode = Reveal(() => FindYbnTreeNode(vert?.Owner?.GetRootYbn()));
             }
             if (tnode != null)
             {
@@ -2279,10 +2487,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectPathNodeTreeNode(YndNode node)
         {
-            TreeNode tnode = FindPathNodeTreeNode(node);
+            TreeNode tnode = Reveal(() => FindPathNodeTreeNode(node));
             if (tnode == null)
             {
-                tnode = FindYndTreeNode(node?.Ynd);
+                tnode = Reveal(() => FindYndTreeNode(node?.Ynd));
             }
             if (tnode != null)
             {
@@ -2298,10 +2506,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectNavPolyTreeNode(YnvPoly poly)
         {
-            TreeNode tnode = FindNavPolyTreeNode(poly);
+            TreeNode tnode = Reveal(() => FindNavPolyTreeNode(poly));
             if (tnode == null)
             {
-                tnode = FindYnvTreeNode(poly?.Ynv);
+                tnode = Reveal(() => FindYnvTreeNode(poly?.Ynv));
             }
             if (tnode != null)
             {
@@ -2317,10 +2525,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectNavPointTreeNode(YnvPoint point)
         {
-            TreeNode tnode = FindNavPointTreeNode(point);
+            TreeNode tnode = Reveal(() => FindNavPointTreeNode(point));
             if (tnode == null)
             {
-                tnode = FindYnvTreeNode(point?.Ynv);
+                tnode = Reveal(() => FindYnvTreeNode(point?.Ynv));
             }
             if (tnode != null)
             {
@@ -2336,10 +2544,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectNavPortalTreeNode(YnvPortal portal)
         {
-            TreeNode tnode = FindNavPortalTreeNode(portal);
+            TreeNode tnode = Reveal(() => FindNavPortalTreeNode(portal));
             if (tnode == null)
             {
-                tnode = FindYnvTreeNode(portal?.Ynv);
+                tnode = Reveal(() => FindYnvTreeNode(portal?.Ynv));
             }
             if (tnode != null)
             {
@@ -2355,10 +2563,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectTrainNodeTreeNode(TrainTrackNode node)
         {
-            TreeNode tnode = FindTrainNodeTreeNode(node);
+            TreeNode tnode = Reveal(() => FindTrainNodeTreeNode(node));
             if (tnode == null)
             {
-                tnode = FindTrainTrackTreeNode(node?.Track);
+                tnode = Reveal(() => FindTrainTrackTreeNode(node?.Track));
             }
             if (tnode != null)
             {
@@ -2374,7 +2582,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectScenarioTreeNode(YmtFile scenario)
         {
-            TreeNode tnode = FindScenarioTreeNode(scenario);
+            TreeNode tnode = Reveal(() => FindScenarioTreeNode(scenario));
             if (tnode != null)
             {
                 if (ProjectTreeView.SelectedNode == tnode)
@@ -2389,10 +2597,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectScenarioNodeTreeNode(ScenarioNode node)
         {
-            TreeNode tnode = FindScenarioNodeTreeNode(node);
+            TreeNode tnode = Reveal(() => FindScenarioNodeTreeNode(node));
             if (tnode == null)
             {
-                tnode = FindScenarioTreeNode(node?.Ymt);
+                tnode = Reveal(() => FindScenarioTreeNode(node?.Ymt));
             }
             if (tnode != null)
             {
@@ -2408,7 +2616,7 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioRelTreeNode(RelFile rel)
         {
-            TreeNode tnode = FindAudioRelTreeNode(rel);
+            TreeNode tnode = Reveal(() => FindAudioRelTreeNode(rel));
             if (tnode != null)
             {
                 if (ProjectTreeView.SelectedNode == tnode)
@@ -2423,10 +2631,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioAmbientZoneTreeNode(AudioPlacement zone)
         {
-            TreeNode tnode = FindAudioAmbientZoneTreeNode(zone);
+            TreeNode tnode = Reveal(() => FindAudioAmbientZoneTreeNode(zone));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(zone?.RelFile);
+                tnode = Reveal(() => FindAudioRelTreeNode(zone?.RelFile));
             }
             if (tnode != null)
             {
@@ -2442,10 +2650,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioAmbientRuleTreeNode(AudioPlacement rule)
         {
-            TreeNode tnode = FindAudioAmbientRuleTreeNode(rule);
+            TreeNode tnode = Reveal(() => FindAudioAmbientRuleTreeNode(rule));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(rule?.RelFile);
+                tnode = Reveal(() => FindAudioRelTreeNode(rule?.RelFile));
             }
             if (tnode != null)
             {
@@ -2462,7 +2670,7 @@ namespace CodeWalker.Project.Panels
         public void TrySelectAudioAmbientRuleTreeNode(uint hash)
         {
             //variation for use by the button to select ambient rule from the ambient zone form
-            var tnode = FindAudioAmbientRuleTreeNode(hash);
+            var tnode = Reveal(() => FindAudioAmbientRuleTreeNode(hash));
             if (tnode != null)
             {
                 if (ProjectTreeView.SelectedNode == tnode)
@@ -2477,10 +2685,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioStaticEmitterTreeNode(AudioPlacement emitter)
         {
-            TreeNode tnode = FindAudioStaticEmitterTreeNode(emitter);
+            TreeNode tnode = Reveal(() => FindAudioStaticEmitterTreeNode(emitter));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(emitter?.RelFile);
+                tnode = Reveal(() => FindAudioRelTreeNode(emitter?.RelFile));
             }
             if (tnode != null)
             {
@@ -2496,10 +2704,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioAmbientZoneListTreeNode(Dat151AmbientZoneList list)
         {
-            TreeNode tnode = FindAudioAmbientZoneListTreeNode(list);
+            TreeNode tnode = Reveal(() => FindAudioAmbientZoneListTreeNode(list));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(list?.Rel);
+                tnode = Reveal(() => FindAudioRelTreeNode(list?.Rel));
             }
             if (tnode != null)
             {
@@ -2515,10 +2723,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioStaticEmitterListTreeNode(Dat151StaticEmitterList list)
         {
-            TreeNode tnode = FindAudioStaticEmitterListTreeNode(list);
+            TreeNode tnode = Reveal(() => FindAudioStaticEmitterListTreeNode(list));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(list?.Rel);
+                tnode = Reveal(() => FindAudioRelTreeNode(list?.Rel));
             }
             if (tnode != null)
             {
@@ -2534,10 +2742,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioInteriorTreeNode(Dat151InteriorSettings interior)
         {
-            TreeNode tnode = FindAudioInteriorTreeNode(interior);
+            TreeNode tnode = Reveal(() => FindAudioInteriorTreeNode(interior));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(interior?.Rel);
+                tnode = Reveal(() => FindAudioRelTreeNode(interior?.Rel));
             }
             if (tnode != null)
             {
@@ -2553,10 +2761,10 @@ namespace CodeWalker.Project.Panels
         }
         public void TrySelectAudioInteriorRoomTreeNode(Dat151InteriorRoom room)
         {
-            TreeNode tnode = FindAudioInteriorRoomTreeNode(room);
+            TreeNode tnode = Reveal(() => FindAudioInteriorRoomTreeNode(room));
             if (tnode == null)
             {
-                tnode = FindAudioRelTreeNode(room?.Rel);
+                tnode = Reveal(() => FindAudioRelTreeNode(room?.Rel));
             }
             if (tnode != null)
             {

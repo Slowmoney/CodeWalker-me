@@ -79,6 +79,26 @@ namespace CodeWalker.World
         }
 
 
+        /// <summary>A copy with just what the scene thread needs (position, matrices, frustum), safe to read while this camera moves on.</summary>
+        public Camera CloneForScene()
+        {
+            var c = new Camera(Smoothness, Sensitivity, FieldOfView);
+            lock (syncRoot)
+            {
+                c.Position = Position;
+                c.ViewMatrix = ViewMatrix;
+                c.ProjMatrix = ProjMatrix;
+                c.ViewProjMatrix = ViewProjMatrix;
+                c.IsOrthographic = IsOrthographic;
+                c.IsMapView = IsMapView;
+                c.OrthographicSize = OrthographicSize;
+                c.AspectRatio = AspectRatio;
+                for (int i = 0; i < ViewFrustum.Planes.Length; i++) c.ViewFrustum.Planes[i] = ViewFrustum.Planes[i];
+                c.ViewFrustum.Position = ViewFrustum.Position;
+            }
+            return c;
+        }
+
         public void SetMousePosition(int x, int y)
         {
             MouseX = (x / Width) * 2.0f - 1.0f;

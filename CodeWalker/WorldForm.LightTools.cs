@@ -20,6 +20,9 @@ namespace CodeWalker
         private CheckBox lightLeaksCheck;
         private CheckBox lightShapesCheck;
         private CheckBox lightOnlyCheck;
+        private CheckBox lightCullOffCheck;
+        private CheckBox optShapes, optOnly, optNoSun, optCullOff; //the same switches in Options > Lighting
+        private bool lightOptSync;
         private CheckBox lightNoSunCheck;
         private NumericUpDown lightFalloffBox;
         private NumericUpDown lightIntensityBox;
@@ -58,6 +61,9 @@ namespace CodeWalker
             lightNoSunCheck = new CheckBox { Text = "No sun (ambient and lamps only)", Left = 4, Top = y, Width = 200, Height = 20, AutoSize = false };
             lightNoSunCheck.CheckedChanged += (s, e) => { Renderer.nosun = lightNoSunCheck.Checked; };
             y += 24;
+            lightCullOffCheck = new CheckBox { Text = "Ignore culling planes (before / after)", Left = 4, Top = y, Width = 200, Height = 20, AutoSize = false };
+            lightCullOffCheck.CheckedChanged += (s, e) => { DeferredScene.IgnoreCullPlanes = lightCullOffCheck.Checked; };
+            y += 24;
             var noon = new Button { Text = "Noon", Left = 4, Top = y, Width = 62, Height = 24 };
             noon.Click += (s, e) => LightToolsSetTime(12 * 60);
             var dusk = new Button { Text = "Sunset", Left = 68, Top = y, Width = 62, Height = 24 };
@@ -83,13 +89,140 @@ namespace CodeWalker
             save.Click += (s, e) => LightToolsSave();
             y += 28;
             lightToolsLabel = new Label { Left = 4, Top = y, Width = 200, Height = 40, AutoEllipsis = false };
-            lightToolsPanel.Controls.AddRange(new Control[] { lightShapesCheck, lightLeaksCheck, lightOnlyCheck, lightNoSunCheck, noon, dusk, midnight, lf, lightFalloffBox, li, lightIntensityBox, ceiling, wall, clear, save, lightToolsLabel });
+            lightToolsPanel.Controls.AddRange(new Control[] { lightShapesCheck, lightLeaksCheck, lightOnlyCheck, lightNoSunCheck, lightCullOffCheck, noon, dusk, midnight, lf, lightFalloffBox, li, lightIntensityBox, ceiling, wall, clear, save, lightToolsLabel });
             lightToolsPanel.Height = y + 44;
 
             SelExtensionPropertyGrid.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             SelectionExtensionTabPage.Controls.Add(lightToolsPanel);
             SelectionExtensionTabPage.Resize += (s, e) => LightToolsLayout();
             LightToolsLayout();
+            InitLightOptions();
+        }
+
+        //The light debugging switches, also in Options > Lighting so they can be reached without a light selected. Each one is the same
+        //switch as its twin in the Ext tab: changing one changes the other.
+        private void InitLightOptions()
+        {
+            var page = OptionsLightingTabPage;
+            int y = 0;
+            foreach (Control c in page.Controls) y = Math.Max(y, c.Bottom);
+            y += 14;
+            var head = new Label { Text = "Light debugging", Left = 10, Top = y, AutoSize = true, Font = new System.Drawing.Font(page.Font, System.Drawing.FontStyle.Bold) };
+            y += 22;
+            Func<string, CheckBox> make = text =>
+            {
+                var cb = new CheckBox { Text = text, Left = 10, Top = y, Width = 180, Height = 32, AutoSize = false };
+                y += 34;
+                page.Controls.Add(cb);
+                return cb;
+            };
+            page.Controls.Add(head);
+            optCullOff = make("Ignore light culling planes (compare before / after)");
+            optNoSun = make("No sun (ambient and lamps only)");
+            optShapes = make("Shapes of the selected light: falloff, cone, culling plane");
+            optOnly = make("Only the selected light (select one in the Selection tab)");
+            optShapes.Checked = lightShapesCheck.Checked;
+            LightOptLink(optCullOff, lightCullOffCheck);
+            LightOptLink(optNoSun, lightNoSunCheck);
+            LightOptLink(optShapes, lightShapesCheck);
+            optOnly.CheckedChanged += (s, e) =>
+            {
+                if (lightOptSync) return;
+                if (optOnly.Checked && !lightToolsActive)
+                {
+                    //nothing to isolate yet
+                    lightOptSync = true; optOnly.Checked = false; lightOptSync = false;
+                    return;
+                }
+                lightOptSync = true; lightOnlyCheck.Checked = optOnly.Checked; lightOptSync = false;
+            };
+            lightOnlyCheck.CheckedChanged += (s, e) =>
+            {
+                if (lightOptSync) return;
+                lightOptSync = true; optOnly.Checked = lightOnlyCheck.Checked; lightOptSync = false;
+            };
+        }
+        private void LightOptLink(CheckBox a, CheckBox b)
+        {
+            a.CheckedChanged += (s, e) => { if (lightOptSync) return; lightOptSync = true; b.Checked = a.Checked; lightOptSync = false; };
+            b.CheckedChanged += (s, e) => { if (lightOptSync) return; lightOptSync = true; a.Checked = b.Checked; lightOptSync = false; };
+        }
+
+        /// <summary>For the MCP time_of_day tool (UI thread): changes the time of day, whether it runs, its speed and the weather, and reports them.</summary>
+        private Dictionary<string, object> TimeOfDayApply(CodeWalker.Mcp.McpArgs a)
+        {
+            var done = new List<string>();
+            if (a.GetDouble("hour").HasValue)
+            {
+                double h = a.GetDouble("hour").Value;
+                if (double.IsNaN(h) || double.IsInfinity(h)) throw new ArgumentException("hour must be a number between 0 and 24");
+                LightToolsSetTime((int)Math.Round(Math.Max(0, Math.Min(24, h)) * 60));
+                done.Add("hour set");
+            }
+            if (a.GetDouble("speed").HasValue)
+            {
+                //the trackbar maps value v (40..100) to 128 * (v/100)^8 minutes per second: invert it
+                double sp = Math.Max(0.0, a.GetDouble("speed").Value);
+                double tv = (sp <= 0) ? 0.0 : Math.Pow(Math.Min(sp, 128.0) / 128.0, 1.0 / 8.0);
+                TimeSpeedTrackBar.Value = Math.Max(TimeSpeedTrackBar.Minimum, Math.Min(TimeSpeedTrackBar.Maximum, (int)Math.Round(tv * 100.0)));
+                TimeSpeedTrackBar_Scroll(this, EventArgs.Empty);
+                done.Add("speed set");
+            }
+            if (a.GetBool("run").HasValue)
+            {
+                Renderer.timerunning = a.GetBool("run").Value;
+                TimeStartStopButton.Text = Renderer.timerunning ? "Stop" : "Start";
+                done.Add(Renderer.timerunning ? "time runs" : "time stopped");
+            }
+            var weathers = new List<string>();
+            foreach (var w in WeatherComboBox.Items) weathers.Add(w.ToString());
+            if (a.Has("weather"))
+            {
+                string want = a.GetString("weather");
+                int idx = WeatherComboBox.FindStringExact(want);
+                if (idx < 0) idx = WeatherComboBox.FindString(want);
+                if (idx < 0) throw new InvalidOperationException("Unknown weather '" + want + "'. Available: " + string.Join(", ", weathers));
+                WeatherComboBox.SelectedIndex = idx;
+                done.Add("weather set");
+            }
+            return new Dictionary<string, object>
+            {
+                { "done", done },
+                { "hour", Math.Round(Renderer.timeofday, 2) },
+                { "running", Renderer.timerunning },
+                { "minutesPerSecond", Math.Round(Renderer.timespeed, 3) },
+                { "weather", WeatherComboBox.Text },
+                { "weathers", weathers },
+            };
+        }
+
+        /// <summary>For the MCP light_view tool (UI thread): the state of the light debugging switches, and changes to them.</summary>
+        private Dictionary<string, object> LightViewApply(CodeWalker.Mcp.McpArgs a, CodeWalker.Project.ProjectLightRow row)
+        {
+            var done = new List<string>();
+            if (a.GetBool("cull").HasValue) { lightCullOffCheck.Checked = !a.GetBool("cull").Value; done.Add(lightCullOffCheck.Checked ? "culling planes ignored" : "culling planes on"); }
+            if (a.GetBool("no_sun").HasValue) { lightNoSunCheck.Checked = a.GetBool("no_sun").Value; done.Add("no_sun=" + lightNoSunCheck.Checked); }
+            if (row != null)
+            {
+                SelectDrawableLight(row.Entity, row.Archetype, row.Drawable, row.Light, row.World);
+                done.Add("went to the light");
+            }
+            if (a.GetBool("shapes").HasValue) { lightShapesCheck.Checked = a.GetBool("shapes").Value; done.Add("shapes=" + lightShapesCheck.Checked); }
+            if (a.GetBool("only").HasValue)
+            {
+                if (a.GetBool("only").Value && !lightToolsActive) throw new InvalidOperationException("No light is selected: give model and index (or select one) to isolate it");
+                lightOnlyCheck.Checked = a.GetBool("only").Value;
+                done.Add("only=" + lightOnlyCheck.Checked);
+            }
+            return new Dictionary<string, object>
+            {
+                { "done", done },
+                { "lightSelected", lightToolsActive },
+                { "onlyThisLight", lightOnlyCheck.Checked && lightToolsActive },
+                { "cullPlanesIgnored", DeferredScene.IgnoreCullPlanes },
+                { "noSun", Renderer.nosun },
+                { "shapes", lightShapesCheck.Checked },
+            };
         }
 
         private void LightToolsSetTime(int minute)

@@ -99,6 +99,65 @@ namespace CodeWalker
 
         //---------------------------------------------------------------- UI thread marshalling
 
+        /// <summary>
+        /// Runs a read-only query on the data loop instead of the UI thread, so a heavy request (ray casts, scans) doesn't freeze the editor.
+        /// The partition name keeps unrelated queries from waiting for each other; one partition runs its queries one at a time.
+        /// </summary>
+        private T McpData<T>(Func<T> f, int timeoutMs = 60000, string partition = "mcp")
+        {
+            var d = Data;
+            if (d == null) return McpUi(f, timeoutMs);
+            return d.Partition(partition).QueryWait(f, timeoutMs);
+        }
+
+        //What get_state / list_windows report is a snapshot the UI thread publishes: after every request that went through the UI thread, and
+        //when a reader finds it older than 250 ms. A request therefore never waits long for a busy UI: it gets the last snapshot, marked
+        //with its age, if the UI doesn't answer in 1.5 s.
+        private sealed class McpSnapshot { public Dictionary<string, object> State; public long Stamp; }
+        private volatile McpSnapshot mcpSnap;
+        private static readonly System.Diagnostics.Stopwatch mcpClock = System.Diagnostics.Stopwatch.StartNew();
+
+        private void McpPublishState() //UI thread
+        {
+            try { mcpSnap = new McpSnapshot { State = McpGetState(), Stamp = mcpClock.ElapsedMilliseconds }; }
+            catch { }
+        }
+
+        private Dictionary<string, object> McpStateCached()
+        {
+            var s = mcpSnap;
+            if ((s == null) || (mcpClock.ElapsedMilliseconds - s.Stamp > 250))
+            {
+                try { McpUi(() => true, 1500); } //the UI publishes a new snapshot when it has run this
+                catch (TimeoutException) { }
+                catch (InvalidOperationException) { }
+                s = mcpSnap;
+            }
+            if (s == null) throw new TimeoutException("The CodeWalker UI hasn't answered yet (a modal dialog may be open)");
+            var d = new Dictionary<string, object>(s.State);
+            long age = mcpClock.ElapsedMilliseconds - s.Stamp;
+            d["snapshotAgeMs"] = age;
+            if (age > 1500) d["stale"] = true; //the UI thread is busy or blocked: this is its last state
+            return d;
+        }
+
+        //Reads of the project's lists run on the calling (MCP) thread: the lists are only changed by the UI thread, so a read that overlaps a
+        //change throws and is simply done again.
+        private T McpProjectRead<T>(Func<CodeWalker.Project.ProjectFile, T> read)
+        {
+            for (int tries = 0; tries < 20; tries++)
+            {
+                var pf = ProjectForm;
+                if ((pf == null) || !pf.IsProjectLoaded) throw new InvalidOperationException("No project is open (use project_open first)");
+                try { return read(pf.CurrentProjectFile); }
+                catch (InvalidOperationException) { }
+                catch (ArgumentException) { }
+                catch (NullReferenceException) { } //the project was closed while reading
+                System.Threading.Thread.Sleep(3);
+            }
+            throw new InvalidOperationException("The project kept changing while it was read, try again");
+        }
+
         private T McpUi<T>(Func<T> f, int timeoutMs = 20000)
         {
             if (!IsHandleCreated || IsDisposed) throw new InvalidOperationException("CodeWalker window isn't available");
@@ -107,7 +166,7 @@ namespace CodeWalker
             var done = new ManualResetEventSlim(false);
             BeginInvoke(new Action(() =>
             {
-                try { result = f(); }
+                try { result = f(); McpPublishState(); }
                 catch (Exception ex) { err = ex; }
                 finally { done.Set(); }
             }));
@@ -180,11 +239,11 @@ namespace CodeWalker
 
             mcp.AddTool("get_state",
                 "Current state of CodeWalker: status bar text, view mode, camera (pivot, distance, heading, pitch, position), selected item, project summary (files, gtxd relationships) and the open windows.",
-                McpSchema.Obj(), a => McpToolResult.FromJson(McpUi(() => McpGetState())));
+                McpSchema.Obj(), a => McpToolResult.FromJson(McpStateCached()));
 
             mcp.AddTool("list_windows",
                 "List CodeWalker's open windows (World view, model windows, ...). The 'window' index/name can be passed to screenshot and set_camera.",
-                McpSchema.Obj(), a => McpToolResult.FromJson(McpUi(() => McpWindowsInfo())));
+                McpSchema.Obj(), a => McpToolResult.FromJson(McpStateCached()["windows"]));
 
             mcp.AddTool("screenshot",
                 "Take a screenshot. mode=view: just the rendered 3D scene of the window (copied from the render loop, works even if other windows cover it). " +
@@ -291,6 +350,28 @@ namespace CodeWalker
                     { "save", S("boolean", "Write the model file to disk (default false)") },
                 }, "model", "index"), a => McpSetLight(a));
 
+            mcp.AddTool("time_of_day",
+                "Time of day of the world view. hour (0-24, e.g. 13.5) sets it; run=true makes time pass (run=false stops it), speed sets how fast in game minutes per second (the app's own range is about 0.03 to 128); " +
+                "weather picks a weather type by name (see 'weathers' in the answer). With no arguments it only reports the current time, whether it runs, the speed and the weather.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "hour", S("number", "Hour of the day, 0-24 (12 = noon, 20 = sunset, 0 = midnight)") },
+                    { "run", S("boolean", "true: let time pass; false: stop it") },
+                    { "speed", S("number", "Game minutes per second while time runs") },
+                    { "weather", S("string", "Weather type name, e.g. EXTRASUNNY, CLEAR, OVERCAST, RAIN") },
+                }), a => McpTimeOfDay(a));
+
+            mcp.AddTool("light_view",
+                "Look at lights in the world view: model + index (as in list_lights; x, y, z pick the nearest placement) select that light and move the camera to it; only=true renders only that light " +
+                "(no sun, no ambient, no other lamps); cull=false switches every light's culling plane off (cull=true back on) to compare before / after; shapes shows the falloff sphere / cone / culling plane of the selected light; no_sun. " +
+                "Without model it only changes the switches. Returns the state of the switches.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "model", S("string", "Archetype / model name of the light's model") }, { "index", S("integer", "Light index in the model") },
+                    { "x", S("number", "Near X (picks the placement)") }, { "y", S("number", "Near Y") }, { "z", S("number", "Near Z") },
+                    { "hour", S("number", "Also set the time of day (0-24)") },
+                    { "only", S("boolean", "Only the selected light lights the scene") }, { "cull", S("boolean", "false: ignore culling planes of all lights; true: use them") },
+                    { "shapes", S("boolean", "Show the shape of the selected light") }, { "no_sun", S("boolean", "Sun off (ambient and lamps only)") },
+                }), a => McpLightView(a));
+
             mcp.AddTool("render_mode",
                 "Set the world view's Render mode, including the vertex lighting views ('Ambient: natural (R)', 'Ambient: artificial (G)', 'Ambient: result' = texture x ambient only, 'Black vertices' = vertices with R and G < 5 in magenta; they need deferred shading). " +
                 "Short names work: default, natural, artificial, ambient, black. Optionally also hour (0-24, sets the time of day) and no_sun (true: only ambient and lamps).",
@@ -333,7 +414,17 @@ namespace CodeWalker
             d["stats"] = StatsLabel.Text;
             d["viewMode"] = ViewModeComboBox.Text;
             d["camera"] = McpCameraInfo(this);
-            try { d["timeOfDay"] = Renderer.timeofday; } catch { }
+            try
+            {
+                float h = Renderer.timeofday;
+                int mins = (int)Math.Round(h * 60.0) % (24 * 60);
+                d["timeOfDay"] = Math.Round(h, 2); //hours, 0-24
+                d["time"] = new Dictionary<string, object> {
+                    { "hour", Math.Round(h, 2) }, { "clock", (mins / 60).ToString("00") + ":" + (mins % 60).ToString("00") },
+                    { "running", Renderer.timerunning }, { "minutesPerSecond", Math.Round(Renderer.timespeed, 3) }, { "weather", WeatherComboBox.Text },
+                }; //set it with the time_of_day tool
+            }
+            catch { }
 
             var sel = new Dictionary<string, object>();
             sel["name"] = SelectionNameTextBox.Text;
@@ -747,12 +838,11 @@ namespace CodeWalker
             List<YmapFile> ymaps = null;
             List<YtypFile> ytyps = null;
             CodeWalker.Project.ProjectFileSet files = null;
-            McpUi(() =>
+            McpProjectRead(pf =>
             {
-                if ((ProjectForm == null) || !ProjectForm.IsProjectLoaded) throw new InvalidOperationException("No project is open (use project_open first)");
-                ymaps = ProjectForm.CurrentProjectFile.YmapFiles.ToList();
-                ytyps = ProjectForm.CurrentProjectFile.YtypFiles.ToList();
-                files = CodeWalker.Project.ProjectFileSet.From(ProjectForm.CurrentProjectFile);
+                ymaps = pf.YmapFiles.ToList();
+                ytyps = pf.YtypFiles.ToList();
+                files = CodeWalker.Project.ProjectFileSet.From(pf);
                 return true;
             });
             //the checks only read the files: run them here, off the UI thread
@@ -797,11 +887,7 @@ namespace CodeWalker
 
         private List<YmapFile> McpProjectYmaps()
         {
-            return McpUi(() =>
-            {
-                if ((ProjectForm == null) || !ProjectForm.IsProjectLoaded) throw new InvalidOperationException("No project is open (use project_open first)");
-                return ProjectForm.CurrentProjectFile.YmapFiles.ToList();
-            });
+            return McpProjectRead(pf => pf.YmapFiles.ToList());
         }
 
         private static bool McpModelIs(Archetype arch, string model)
@@ -841,7 +927,7 @@ namespace CodeWalker
         {
             var ymaps = McpProjectYmaps();
             var cx = a.GetDouble("x"); var cy = a.GetDouble("y"); var cz = a.GetDouble("z");
-            Vector3 centre = (cx.HasValue && cy.HasValue && cz.HasValue) ? new Vector3((float)cx.Value, (float)cy.Value, (float)cz.Value) : McpUi(() => camera.Position);
+            Vector3 centre = (cx.HasValue && cy.HasValue && cz.HasValue) ? new Vector3((float)cx.Value, (float)cy.Value, (float)cz.Value) : camera.Position; //three floats: no need to ask the UI thread
             float radius = (float)(a.GetDouble("radius") ?? 100);
             string model = a.GetString("model");
             int pending;
@@ -879,7 +965,7 @@ namespace CodeWalker
                 if (a.Has("index")) { int idx = a.GetInt("index", 0); rows = rows.Where(r => r.Index == idx).ToList(); }
                 return rows;
             }
-            Vector3 centre = near ?? McpUi(() => camera.Position);
+            Vector3 centre = near ?? camera.Position;
             float radius = (float)(a.GetDouble("radius") ?? defaultRadius);
             return CodeWalker.Project.ProjectLightScan.CollectWait(ymaps, gameFileCache, centre, radius, null, out pending, 10);
         }
@@ -893,7 +979,7 @@ namespace CodeWalker
             foreach (var r in rows.OrderBy(r => r.Distance).Take(cap))
             {
                 var row = r;
-                var lr = McpUi(() => ComputeLightLeaks(row.Entity, row.Light), 120000);
+                var lr = McpData(() => ComputeLightLeaks(row.Entity, row.Light), 120000, "mcp-leaks"); //ray casts: off the UI thread
                 var d = McpLightInfo(row);
                 d["rays"] = lr.Rays; d["hitWithinFalloff"] = lr.Blocked; d["leaking"] = lr.Leaking; d["culled"] = lr.Culled; d["free"] = lr.Free; d["noHit"] = lr.NoHit;
                 d["leakFraction"] = (lr.Blocked > 0) ? Math.Round((double)lr.Leaking / lr.Blocked, 3) : 0.0;
@@ -902,6 +988,28 @@ namespace CodeWalker
                 res.Add(d);
             }
             return McpToolResult.FromJson(new Dictionary<string, object> { { "lights", rows.Count }, { "returned", res.Count }, { "modelsStillLoading", pending }, { "results", res } });
+        }
+
+        private McpToolResult McpTimeOfDay(McpArgs a)
+        {
+            return McpToolResult.FromJson(McpUi(() => TimeOfDayApply(a)));
+        }
+
+        private McpToolResult McpLightView(McpArgs a)
+        {
+            CodeWalker.Project.ProjectLightRow row = null;
+            if (a.Has("model"))
+            {
+                int pending;
+                var rows = McpSelectLights(a, 0, out pending);
+                if (rows.Count == 0) throw new InvalidOperationException("The model has no light with that index" + (pending > 0 ? " (its model is still loading, try again)" : ""));
+                row = rows[0];
+            }
+            return McpToolResult.FromJson(McpUi(() =>
+            {
+                if (a.GetDouble("hour").HasValue) TimeOfDayApply(a); //the same hour switch as the time_of_day tool
+                return LightViewApply(a, row);
+            }));
         }
 
         private McpToolResult McpSetLight(McpArgs a)

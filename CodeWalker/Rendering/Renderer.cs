@@ -1927,7 +1927,78 @@ namespace CodeWalker.Rendering
 
 
 
-        public void RenderWorld(Dictionary<MetaHash, YmapFile> renderworldVisibleYmapDict, IEnumerable<Entity> spaceEnts)
+        //The scene thread (SceneWorker) walks the LOD tree; the render loop draws what it found. See SceneWorker.
+        public SceneWorker Scene;
+        private readonly object lodLightUpdatesLock = new object();
+        private HashSet<YmapLODLights> pendingLodLightUpdates = new HashSet<YmapLODLights>();
+        private static readonly YmapEntityDef[] NoEntities = new YmapEntityDef[0];
+
+        /// <summary>True while models or textures are still being streamed in, so the visible set can still change without the camera moving.</summary>
+        public bool IsStreaming
+        {
+            get
+            {
+                try { return (renderableCache.TotalQueueLength + gameFileCache.QueueLength) > 0; }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>Changes whenever a setting that decides what is visible changes (the scene thread recalculates then).</summary>
+        public long SceneSettingsSignature()
+        {
+            unchecked
+            {
+                long h = 17;
+                h = h * 31 + (int)renderworldMaxLOD;
+                h = h * 31 + renderworldDetailDistMult.GetHashCode();
+                h = h * 31 + (MapViewEnabled ? 1 : 0);
+                h = h * 31 + MapViewDetail.GetHashCode();
+                h = h * 31 + (ShowScriptedYmaps ? 1 : 0);
+                h = h * 31 + (renderlodlights ? 1 : 0);
+                h = h * 31 + (renderlights ? 1 : 0);
+                h = h * 31 + (int)timeofday;
+                return h;
+            }
+        }
+
+        /// <summary>
+        /// Runs on the scene thread. Brings the LOD tree up to date with the visible ymaps (under the render lock, so it can't overlap a
+        /// frame or an edit), then walks it for the camera without the lock. Returns null when the lock couldn't be had in time.
+        /// </summary>
+        public SceneSnapshot ComputeScene(Camera cam, Func<Camera, Dictionary<MetaHash, YmapFile>> buildVisibleYmaps)
+        {
+            Dictionary<MetaHash, YmapFile> ymaps;
+            if (!Monitor.TryEnter(rendersyncroot, 100)) return null;
+            try
+            {
+                ymaps = buildVisibleYmaps(cam);
+                LodManager.MaxLOD = renderworldMaxLOD;
+                LodManager.LodDistMult = renderworldDetailDistMult;
+                LodManager.MapViewEnabled = MapViewEnabled;
+                LodManager.MapViewDist = cam.OrthographicSize / MapViewDetail;
+                LodManager.ShowScriptedYmaps = ShowScriptedYmaps;
+                LodManager.LODLightsEnabled = renderlodlights;
+                LodManager.HDLightsEnabled = renderlights;
+                LodManager.UpdateStructure(ymaps);
+            }
+            finally
+            {
+                Monitor.Exit(rendersyncroot);
+            }
+
+            LodManager.UpdateVisibility(cam);
+
+            lock (lodLightUpdatesLock)
+            {
+                foreach (var l in LodManager.UpdateLodLights) pendingLodLightUpdates.Add(l);
+            }
+            var ymapArr = new YmapFile[ymaps.Count];
+            ymaps.Values.CopyTo(ymapArr, 0);
+            return new SceneSnapshot { Leaves = LodManager.VisibleLeaves.ToArray(), Ymaps = ymapArr };
+        }
+
+        /// <summary>Draws the world from the scene thread's latest snapshot (null until the first one is ready).</summary>
+        public void RenderWorld(IEnumerable<Entity> spaceEnts, SceneSnapshot snap)
         {
             renderworldentities.Clear();
             renderworldrenderables.Clear();
@@ -1937,30 +2008,29 @@ namespace CodeWalker.Rendering
             RequiredParents.Clear();
             RenderEntities.Clear();
 
-            foreach (var ymap in renderworldVisibleYmapDict.Values)
+            //the scene thread already walked the LOD tree for the camera
+            if (snap != null)
             {
-                if (!RenderWorldYmapIsVisible(ymap)) continue;
-                VisibleYmaps.Add(ymap);
+                foreach (var ymap in snap.Ymaps)
+                {
+                    if (!RenderWorldYmapIsVisible(ymap)) continue;
+                    VisibleYmaps.Add(ymap);
+                }
             }
             RenderWorldAdjustMapViewCamera();
+            Scene?.PublishCamera(camera); //(map view moves the camera above)
 
-
-            LodManager.MaxLOD = renderworldMaxLOD;
-            LodManager.LodDistMult = renderworldDetailDistMult;
-            LodManager.MapViewEnabled = MapViewEnabled;
-            LodManager.MapViewDist = camera.OrthographicSize / MapViewDetail;
-            LodManager.ShowScriptedYmaps = ShowScriptedYmaps;
-            LodManager.LODLightsEnabled = renderlodlights;
-            LodManager.HDLightsEnabled = renderlights;
-            LodManager.Update(renderworldVisibleYmapDict, camera, currentElapsedTime);
-
-            foreach (var updatelodlights in LodManager.UpdateLodLights)
+            HashSet<YmapLODLights> lodUpdates;
+            lock (lodLightUpdatesLock)
+            {
+                lodUpdates = pendingLodLightUpdates;
+                pendingLodLightUpdates = new HashSet<YmapLODLights>();
+            }
+            foreach (var updatelodlights in lodUpdates)
             {
                 renderableCache.InvalidateImmediate(updatelodlights);
             }
-
-
-            var ents = LodManager.VisibleLeaves;
+            IList<YmapEntityDef> ents = (snap != null) ? snap.Leaves : NoEntities;
 
             for (int i = 0; i < ents.Count; i++)
             {
@@ -4620,9 +4690,13 @@ namespace CodeWalker.Rendering
 
         public void Update(Dictionary<MetaHash, YmapFile> ymaps, Camera camera, float elapsed)
         {
-            Camera = camera;
-            Position = camera.Position;
+            UpdateStructure(ymaps);
+            UpdateVisibility(camera);
+        }
 
+        /// <summary>Adds and removes whole ymaps in the LOD tree (links entities to their parents). Not for use while a frame is being drawn.</summary>
+        public void UpdateStructure(Dictionary<MetaHash, YmapFile> ymaps)
+        {
             foreach (var kvp in ymaps)
             {
                 var ymap = kvp.Value;
@@ -4715,6 +4789,14 @@ namespace CodeWalker.Rendering
                 }
             }
 
+
+        }
+
+        /// <summary>Walks the LOD tree for the camera and collects the visible leaves. Only reads the tree.</summary>
+        public void UpdateVisibility(Camera camera)
+        {
+            Camera = camera;
+            Position = camera.Position;
 
             VisibleLeaves.Clear();
             VisibleLights.Clear();

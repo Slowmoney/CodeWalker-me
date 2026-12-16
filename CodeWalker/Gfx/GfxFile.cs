@@ -196,6 +196,23 @@ namespace CodeWalker.Gfx
         public string FileName;   //external image
         public object Cache;
     }
+    public class GfxGlyph
+    {
+        public int Code;           //character code (Unicode)
+        public float Advance;      //in font units
+        public GfxShape Shape;     //the outline, filled with style 1
+    }
+    public class GfxFont : GfxCharacter
+    {
+        public string FontName;
+        public bool Bold, Italic, HasLayout;
+        public int EmSquare = 20480;   //font units per em
+        public float Ascent, Descent, Leading;
+        public int KerningPairs;
+        public List<GfxGlyph> Glyphs = new List<GfxGlyph>();
+        public Dictionary<int, GfxGlyph> ByCode = new Dictionary<int, GfxGlyph>();
+    }
+
     public class GfxEditText : GfxCharacter
     {
         public string Variable;
@@ -231,6 +248,14 @@ namespace CodeWalker.Gfx
         public List<List<GfxOp>> Frames = new List<List<GfxOp>>();
         public List<GfxOp> Current = new List<GfxOp>();
         public int ActionCount;
+        public Dictionary<string, int> Labels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   //frame label -> 0-based frame
+        public Dictionary<int, List<byte[]>> FrameScripts = new Dictionary<int, List<byte[]>>();                 //DoAction code of each frame
+        public void AddScript(byte[] code)
+        {
+            List<byte[]> l;
+            if (!FrameScripts.TryGetValue(Frames.Count, out l)) FrameScripts[Frames.Count] = l = new List<byte[]>();
+            l.Add(code);
+        }
         public int FrameCount { get { return Math.Max(1, Frames.Count); } }
         private List<GfxDisplayItem>[] cache;
 
@@ -307,6 +332,8 @@ namespace CodeWalker.Gfx
         public Dictionary<int, int> TagCounts = new Dictionary<int, int>();
         public List<string> Errors = new List<string>();
         public int ScriptCount;
+        public List<GfxScript> Scripts = new List<GfxScript>();   //the bytecode of every DoAction / DoInitAction, read on demand
+        private int curSprite = -1;
 
         public static GfxFile Load(byte[] data, string path = null)
         {
@@ -410,11 +437,17 @@ namespace CodeWalker.Gfx
                 case 28: { var depth = br.ReadU16(); tl.Current.Add(new GfxOp { Remove = true, Depth = depth }); break; }
                 case 12: case 59:
                     {
-                        if (type == 59) br.ReadU16();
+                        int owner = curSprite;
+                        if (type == 59) owner = br.ReadU16(); //DoInitAction: the sprite it initialises (the class of a "__Packages" sprite)
                         tl.ActionCount++; ScriptCount++;
                         ExtractStrings(br.Data, br.Pos, tend);
+                        var code = new byte[Math.Max(0, tend - br.Pos)];
+                        Buffer.BlockCopy(br.Data, br.Pos, code, 0, code.Length);
+                        Scripts.Add(new GfxScript { OwnerId = owner, Frame = tl.Frames.Count, IsInit = (type == 59), Code = code });
+                        if (type == 12) tl.AddScript(code);
                         break;
                     }
+                case 43: { var lbl = br.ReadString(); if (!tl.Labels.ContainsKey(lbl)) tl.Labels[lbl] = tl.Frames.Count; break; }
                 case 56:
                     {
                         int n = br.ReadU16();
@@ -447,7 +480,8 @@ namespace CodeWalker.Gfx
                 case 21: case 35: ParseJpeg(type, br, tend); break;
                 case 37: ParseEditText(br); break;
                 case 11: case 33: { var id = br.ReadU16(); var ch = new GfxCharacter { Id = id, Type = GfxCharType.StaticText, TagType = type, Bounds = br.ReadRect(), HasBounds = true, Details = "static text" }; AddChar(ch); break; }
-                case 10: case 48: case 75: { var id = br.ReadU16(); AddChar(new GfxCharacter { Id = id, Type = GfxCharType.Font, TagType = type, Details = "font" }); break; }
+                case 48: case 75: ParseFont(type, br); break;
+                case 10: { var id = br.ReadU16(); AddChar(new GfxCharacter { Id = id, Type = GfxCharType.Font, TagType = type, Details = "font (old style, no outlines read)" }); break; }
                 case 34: { var id = br.ReadU16(); AddChar(new GfxCharacter { Id = id, Type = GfxCharType.Button, TagType = type, Details = "button" }); break; }
                 case 14: { var id = br.ReadU16(); AddChar(new GfxCharacter { Id = id, Type = GfxCharType.Sound, TagType = type, Details = "sound" }); break; }
                 case 1000: ParseExporterInfo(br, tend); break;
@@ -541,11 +575,64 @@ namespace CodeWalker.Gfx
             AddChar(et);
         }
 
+        //DefineFont2 / DefineFont3: outlines of the glyphs, character codes, and (if there) metrics
+        private void ParseFont(int type, GfxBitReader br)
+        {
+            var f = new GfxFont { Id = br.ReadU16(), Type = GfxCharType.Font, TagType = type };
+            int flags = br.ReadU8();
+            br.ReadU8(); //language
+            int nameLen = br.ReadU8();
+            var nb = new byte[nameLen];
+            for (int i = 0; i < nameLen; i++) nb[i] = br.ReadU8();
+            f.FontName = Encoding.UTF8.GetString(nb).TrimEnd('\0');
+            int n = br.ReadU16();
+            bool wideOff = (flags & 8) != 0, wideCodes = ((flags & 4) != 0) || (type == 75);
+            f.Bold = (flags & 1) != 0; f.Italic = (flags & 2) != 0; f.HasLayout = (flags & 0x80) != 0;
+            f.EmSquare = (type == 75) ? 20480 : 1024;
+            int tableStart = br.Pos;
+            var offs = new uint[n];
+            for (int i = 0; i < n; i++) offs[i] = wideOff ? br.ReadU32() : br.ReadU16();
+            uint codeOff = wideOff ? br.ReadU32() : br.ReadU16();
+            int codePos = tableStart + (int)codeOff;
+            var cr = new GfxBitReader(br.Data, codePos, br.End);
+            for (int i = 0; i < n; i++)
+            {
+                var gl = new GfxGlyph { Code = wideCodes ? cr.ReadU16() : cr.ReadU8() };
+                var sh = new GfxShape { Type = GfxCharType.Shape, TagType = 2 };
+                sh.Fills.Add(new GfxFillStyle { Type = 0, Color = new GfxColor(255, 255, 255, 255) });
+                try { ReadShapeBody(new GfxBitReader(br.Data, tableStart + (int)offs[i], br.End), 2, sh); }
+                catch (Exception ex) { if (Errors.Count < 50) Errors.Add("font " + f.FontName + " glyph " + i + ": " + ex.Message); }
+                gl.Shape = sh;
+                f.Glyphs.Add(gl);
+                if (!f.ByCode.ContainsKey(gl.Code)) f.ByCode[gl.Code] = gl;
+            }
+            if (f.HasLayout)
+            {
+                try
+                {
+                    var lr = new GfxBitReader(br.Data, codePos + n * (wideCodes ? 2 : 1), br.End);
+                    f.Ascent = lr.ReadS16(); f.Descent = lr.ReadS16(); f.Leading = lr.ReadS16();
+                    for (int i = 0; i < n; i++) f.Glyphs[i].Advance = lr.ReadS16();
+                    for (int i = 0; i < n; i++) lr.ReadRect();
+                    f.KerningPairs = lr.ReadU16();
+                }
+                catch (Exception ex) { if (Errors.Count < 50) Errors.Add("font " + f.FontName + " metrics: " + ex.Message); }
+            }
+            int cols = 16, rows = (n + cols - 1) / cols + 2;
+            f.Bounds = new GfxRect { XMin = 0, YMin = 0, XMax = cols * 1400, YMax = rows * 1400 };
+            f.HasBounds = true;
+            f.Details = (string.IsNullOrEmpty(f.FontName) ? "font" : f.FontName) + (f.Bold ? " bold" : "") + (f.Italic ? " italic" : "") + ", " + n + " glyphs";
+            AddChar(f);
+        }
+
         private void ParseSprite(GfxBitReader br, int tend)
         {
             var sp = new GfxSprite { Id = br.ReadU16(), Type = GfxCharType.Sprite, TagType = 39 };
             int frames = br.ReadU16();
-            ParseTags(br, sp.Timeline, tend, true);
+            var prevSprite = curSprite;
+            curSprite = sp.Id;
+            try { ParseTags(br, sp.Timeline, tend, true); }
+            finally { curSprite = prevSprite; }
             sp.Timeline.Finish();
             sp.Details = sp.Timeline.FrameCount + " frame(s), " + sp.Timeline.Frames.Sum(f => f.Count) + " placements" + (sp.Timeline.ActionCount > 0 ? ", " + sp.Timeline.ActionCount + " script(s)" : "");
             AddChar(sp);
@@ -686,13 +773,9 @@ namespace CodeWalker.Gfx
             }
         }
 
-        private void ParseShape(int type, GfxBitReader br)
+        //the records of a shape (a character's, or a glyph of a font), from the fill / line bit counts to the end record
+        private void ReadShapeBody(GfxBitReader br, int type, GfxShape shape)
         {
-            var shape = new GfxShape { Id = br.ReadU16(), Type = GfxCharType.Shape, TagType = type };
-            shape.Bounds = br.ReadRect(); shape.HasBounds = true;
-            if (type == 83) { br.ReadRect(); br.ReadU8(); }
-            ReadStyles(br, type, shape);
-            br.Align();
             int fillBits = (int)br.ReadUB(4), lineBits = (int)br.ReadUB(4);
             int fillBase = 0, lineBase = 0;
             int x = 0, y = 0, fill0 = 0, fill1 = 0, line = 0;
@@ -749,6 +832,16 @@ namespace CodeWalker.Gfx
                     if (line != 0) Add(shape.LineEdges, lineBase + line - 1, e);
                 }
             }
+        }
+
+        private void ParseShape(int type, GfxBitReader br)
+        {
+            var shape = new GfxShape { Id = br.ReadU16(), Type = GfxCharType.Shape, TagType = type };
+            shape.Bounds = br.ReadRect(); shape.HasBounds = true;
+            if (type == 83) { br.ReadRect(); br.ReadU8(); }
+            ReadStyles(br, type, shape);
+            br.Align();
+            ReadShapeBody(br, type, shape);
             shape.Details = shape.Fills.Count + " fill(s), " + shape.Lines.Count + " line(s)";
             AddChar(shape);
         }

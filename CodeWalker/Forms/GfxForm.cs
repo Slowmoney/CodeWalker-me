@@ -27,6 +27,18 @@ namespace CodeWalker.Forms
         private ExploreForm ExpForm;
         private GfxFile File;
         private GfxRenderer Renderer;
+        private GfxMovie Movie;           //what is playing: the stage or the picked clip
+        private bool SyncingFrame;
+        private int OutputShown = -1;
+        private TextBox outputBox;
+        private TextBox codeBox;
+        private TextBox callBox;
+        private TabControl tabs;
+        private TabPage outputPage;
+        private TreeView objTree;
+        private TabPage objPage;
+        private class InspItem { public string Path; public object Value; }
+        private List<string> LoadLog = new List<string>();   //what the file did when it loaded (the main timeline's scripts)
         private string FileName;
 
         private Canvas canvas;
@@ -83,7 +95,8 @@ namespace CodeWalker.Forms
             textBoxesButton = new ToolStripButton("Text boxes") { CheckOnClick = true, Checked = true, ToolTipText = "Outline text fields and show their initial text" };
             textBoxesButton.CheckedChanged += (s, e) => { Renderer.ShowTextBoxes = textBoxesButton.Checked; canvas.Invalidate(); };
             nestedButton = new ToolStripButton("Animate clips") { CheckOnClick = true, Checked = true, ToolTipText = "Nested movie clips follow the frame slider; off = they stay on their first frame" };
-            nestedButton.CheckedChanged += (s, e) => { Renderer.AnimateNested = nestedButton.Checked; canvas.Invalidate(); };
+            nestedButton.CheckedChanged += (s, e) => { Renderer.AnimateNested = nestedButton.Checked; if (Movie != null) Movie.AnimateNested = nestedButton.Checked; canvas.Invalidate(); };
+            nestedButton.ToolTipText = "Nested movie clips play on their own timelines; off = they stay where their scripts put them";
             var save = new ToolStripButton("Save PNG...");
             save.Click += (s, e) => SavePng();
             tools.Items.AddRange(new ToolStripItem[] { fit, one, zin, zout, new ToolStripSeparator(), new ToolStripLabel("Background:"), bgCombo, new ToolStripSeparator(), textBoxesButton, nestedButton, new ToolStripSeparator(), save });
@@ -101,7 +114,12 @@ namespace CodeWalker.Forms
             playCheck = new CheckBox { Appearance = Appearance.Button, Text = "Play", Width = 60, Height = 26, Left = 6, Top = 5, TextAlign = ContentAlignment.MiddleCenter };
             playCheck.CheckedChanged += (s, e) => { timer.Enabled = playCheck.Checked; playCheck.Text = playCheck.Checked ? "Pause" : "Play"; };
             frameBar = new TrackBar { Left = 70, Top = 2, Height = 30, TickStyle = TickStyle.None, Minimum = 0, Maximum = 0, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Width = 400 };
-            frameBar.ValueChanged += (s, e) => { Frame = frameBar.Value; UpdateFrameLabel(); canvas.Invalidate(); };
+            frameBar.ValueChanged += (s, e) =>
+            {
+                Frame = frameBar.Value;
+                if (!SyncingFrame && (Movie != null)) { Movie.GotoRootFrame(Frame); ShowOutput(); }
+                UpdateFrameLabel(); canvas.Invalidate();
+            };
             frameLabel = new Label { Text = "Frame 1 / 1", AutoSize = false, Width = 110, Height = 26, Top = 9, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Right | AnchorStyles.Top };
             bottom.Controls.Add(playCheck);
             bottom.Controls.Add(frameBar);
@@ -135,9 +153,66 @@ namespace CodeWalker.Forms
             infoBox = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f) };
             var infoPage = new TabPage("Info");
             infoPage.Controls.Add(infoBox);
-            var tabs = new TabControl { Dock = DockStyle.Fill };
+            outputBox = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f) };
+            callBox = new TextBox { Dock = DockStyle.Fill };
+            var runButton = new Button { Text = "Call", Dock = DockStyle.Right, Width = 60 };
+            var callPanel = new Panel { Dock = DockStyle.Top, Height = 26 };
+            callPanel.Controls.Add(callBox);
+            callPanel.Controls.Add(runButton);
+            var callHint = new Label { Dock = DockStyle.Top, Height = 68, Text = "Call a function the way the game does, e.g.  _root.mc.method(\"text\", 1)  or  METHOD 1 2.\nSet a property:  _root.level_0._alpha = 100.  A bare name shows its value.\nThe calls the movie makes to the game (ExternalInterface.call) and trace() show up here." };
+            Action runCall = () =>
+            {
+                if (Movie == null) return;
+                Movie.Invoke(callBox.Text);
+                callBox.SelectAll();
+                ShowOutput(); canvas.Invalidate();
+                if (tabs.SelectedTab == objPage) BuildObjectTree();
+            };
+            runButton.Click += (s, e) => runCall();
+            callBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; runCall(); } };
+            codeBox = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f) };
+            var codeLabel = new Label { Dock = DockStyle.Top, Height = 18, Text = "Code of the selected item (the whole file for Stage):" };
+            var logLabel = new Label { Dock = DockStyle.Top, Height = 18, Text = "Log: what the movie sent to the game (-> game), trace(), your calls:" };
+            var codePanel = new Panel { Dock = DockStyle.Fill };
+            codePanel.Controls.Add(codeBox);
+            codePanel.Controls.Add(codeLabel);
+            var logPanel = new Panel { Dock = DockStyle.Fill };
+            logPanel.Controls.Add(outputBox);
+            logPanel.Controls.Add(logLabel);
+            var codeSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+            codeSplit.Panel1.Controls.Add(codePanel);
+            codeSplit.Panel2.Controls.Add(logPanel);
+            outputPage = new TabPage("Script");
+            outputPage.Controls.Add(codeSplit);
+            outputPage.Controls.Add(callPanel);
+            outputPage.Controls.Add(callHint);
+            outputPage.Layout += (s, e) => { try { if (codeSplit.Height > 200 && codeSplit.SplitterDistance > codeSplit.Height - 60) codeSplit.SplitterDistance = codeSplit.Height * 3 / 5; } catch { } };
+            tabs = new TabControl { Dock = DockStyle.Fill };
             tabs.TabPages.Add(charsPage);
             tabs.TabPages.Add(infoPage);
+            tabs.TabPages.Add(outputPage);
+
+            objTree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, Font = new Font("Consolas", 9f), ShowNodeToolTips = true };
+            objTree.BeforeExpand += (s, e) => PopulateNode(e.Node);
+            objTree.NodeMouseDoubleClick += (s, e) =>
+            {
+                var it = e.Node.Tag as InspItem;
+                if (it == null) return;
+                callBox.Text = it.Path;
+                tabs.SelectedTab = outputPage;
+                callBox.Focus(); callBox.SelectionStart = callBox.TextLength;
+            };
+            var objRefresh = new Button { Text = "Refresh", Dock = DockStyle.Left, Width = 70 };
+            objRefresh.Click += (s, e) => BuildObjectTree();
+            var objHint = new Label { Dock = DockStyle.Fill, Text = "  the live objects of the movie. Double-click: its path goes to the call box.", TextAlign = ContentAlignment.MiddleLeft };
+            var objTop = new Panel { Dock = DockStyle.Top, Height = 28 };
+            objTop.Controls.Add(objHint);
+            objTop.Controls.Add(objRefresh);
+            objPage = new TabPage("Objects");
+            objPage.Controls.Add(objTree);
+            objPage.Controls.Add(objTop);
+            tabs.TabPages.Add(objPage);
+            tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedTab == objPage) BuildObjectTree(); };
 
             split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
             split.Panel1.Controls.Add(tabs);
@@ -151,10 +226,23 @@ namespace CodeWalker.Forms
             timer = new System.Windows.Forms.Timer { Interval = 40 };
             timer.Tick += (s, e) =>
             {
-                if (frameBar.Maximum <= 0) return;
-                frameBar.Value = (frameBar.Value >= frameBar.Maximum) ? 0 : frameBar.Value + 1;
+                if (Movie == null)
+                {
+                    if (frameBar.Maximum <= 0) return;
+                    frameBar.Value = (frameBar.Value >= frameBar.Maximum) ? 0 : frameBar.Value + 1;
+                    return;
+                }
+                Movie.Step();
+                SyncingFrame = true;
+                try { frameBar.Value = Math.Max(0, Math.Min(frameBar.Maximum, Movie.Root.Frame)); }
+                finally { SyncingFrame = false; }
+                Frame = frameBar.Value;
+                UpdateFrameLabel();
+                ShowOutput();
+                canvas.Invalidate();
             };
             Load += (s, e) => { try { split.SplitterDistance = Math.Min(430, Math.Max(100, ClientSize.Width / 3)); } catch { } };
+            Shown += (s, e) => FitView();   //the first fit was made before the window had its size
             FormClosed += (s, e) => timer.Dispose();
         }
 
@@ -175,6 +263,8 @@ namespace CodeWalker.Forms
             }
             Renderer = new GfxRenderer(File) { ShowTextBoxes = textBoxesButton.Checked, AnimateNested = nestedButton.Checked };
             timer.Interval = Math.Max(16, Math.Min(200, (int)(1000f / Math.Max(1f, File.FrameRate))));
+            LoadLog = new List<string>();
+            try { LoadLog.AddRange(new GfxMovie(File, null).Output); } catch { }
             BuildInfo();
             PopulateList();
             SelectStartItem();
@@ -189,7 +279,7 @@ namespace CodeWalker.Forms
             sb.AppendLine("Stage:       " + (File.Stage.Width / 20f) + " x " + (File.Stage.Height / 20f) + " px   (" + File.Stage + ")");
             sb.AppendLine("Frame rate:  " + File.FrameRate + " fps, " + File.Root.FrameCount + " frame(s) on the main timeline");
             sb.AppendLine("Background:  " + (File.HasBackground ? "#" + File.Background.R.ToString("X2") + File.Background.G.ToString("X2") + File.Background.B.ToString("X2") : "(none)"));
-            sb.AppendLine("Scripts:     " + File.ScriptCount + " action block(s) - not executed by this viewer");
+            sb.AppendLine("Scripts:     " + File.ScriptCount + " action block(s) - the player runs them (see the Script tab), pseudo-code below");
             sb.AppendLine();
             var counts = new SortedDictionary<string, int>();
             foreach (var ch in File.Characters.Values)
@@ -221,6 +311,12 @@ namespace CodeWalker.Forms
                 sb.AppendLine("Exports (" + File.Exports.Count + "):");
                 foreach (var s in File.Exports) sb.AppendLine("  " + s);
             }
+            if (File.Scripts.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("ActionScript (" + File.Scripts.Count + " block(s)). Pseudo-code read from the bytecode; jumps are shown as goto @offset.");
+                foreach (var sc in File.Scripts) AppendScript(sb, sc);
+            }
             if (File.ScriptStrings.Count > 0)
             {
                 sb.AppendLine();
@@ -234,6 +330,43 @@ namespace CodeWalker.Forms
                 foreach (var s in File.Errors) sb.AppendLine("  " + s);
             }
             infoBox.Text = sb.ToString();
+        }
+
+        private string ScriptOwnerName(GfxScript sc)
+        {
+            if (sc.OwnerId < 0) return "main timeline";
+            GfxCharacter ch;
+            File.Characters.TryGetValue((ushort)sc.OwnerId, out ch);
+            return "sprite " + sc.OwnerId + ((ch != null) && !string.IsNullOrEmpty(ch.Name) ? " \"" + ch.Name + "\"" : "");
+        }
+
+        private void AppendScript(StringBuilder sb, GfxScript sc)
+        {
+            sb.AppendLine();
+            sb.AppendLine((sc.IsInit ? "[init code of " : "[frame " + (sc.Frame + 1) + " script of ") + ScriptOwnerName(sc) + ", " + (sc.Code != null ? sc.Code.Length : 0) + " bytes]");
+            var l = sc.GetListing();
+            if (l.Members.Count > 0)
+            {
+                sb.AppendLine("  Summary:");
+                foreach (var m in l.Members) sb.AppendLine("    " + m);
+                sb.AppendLine("  Code:");
+            }
+            foreach (var line in l.Lines) sb.AppendLine("    " + line);
+            if (l.Truncated) sb.AppendLine("    ... (cut: too long)");
+            if (l.Error != null) sb.AppendLine("    ... (could not read the rest: " + l.Error + ")");
+        }
+
+        private string ScriptPackageText(GfxCharacter ch)
+        {
+            int methods = 0, scripts = 0;
+            foreach (var sc in File.Scripts)
+            {
+                if (!sc.IsInit || (sc.OwnerId != ch.Id)) continue;
+                scripts++;
+                methods += sc.GetListing().MethodCount;
+            }
+            if (scripts == 0) return "ActionScript class (nothing to draw)";
+            return "ActionScript class: " + methods + " method(s), code is in the Info tab";
         }
 
         private bool RootHasContent()
@@ -281,7 +414,7 @@ namespace CodeWalker.Forms
             foreach (var id in ids)
             {
                 var ch = File.Characters[id];
-                var row = new[] { id.ToString(), ch.Type.ToString(), ch.Name ?? "", IsScriptPackage(ch) ? "ActionScript class (nothing to draw)" : (ch.Details ?? "") };
+                var row = new[] { id.ToString(), ch.Type.ToString(), ch.Name ?? "", IsScriptPackage(ch) ? ScriptPackageText(ch) : (ch.Details ?? "") };
                 if (namedOnlyCheck.Checked && string.IsNullOrEmpty(ch.Name)) continue;
                 if (filter.Length > 0)
                 {
@@ -291,10 +424,114 @@ namespace CodeWalker.Forms
                 }
                 var it = new ListViewItem(row);
                 it.Tag = ch;
-                if (ch.Type == GfxCharType.Font || ch.Type == GfxCharType.Sound || IsScriptPackage(ch)) it.ForeColor = SystemColors.GrayText;
+                if ((ch.Type == GfxCharType.Font && !(ch is GfxFont)) || ch.Type == GfxCharType.Sound || IsScriptPackage(ch)) it.ForeColor = SystemColors.GrayText;
                 list.Items.Add(it);
             }
             list.EndUpdate();
+        }
+
+        private static bool Expandable(object v)
+        {
+            var c = v as GfxClip;
+            if (c != null) return true;
+            var o = v as AsObject;
+            return (o != null) && (((o.Items != null) && (o.Items.Count > 0)) || (o.Props.Count > 0) || (o.Proto != null));
+        }
+
+        private static string Brief(object v)
+        {
+            var o = v as AsObject;
+            if ((o != null) && !(o is AsFunc)) return (o.Items != null) ? "Array [" + o.Items.Count + "]" : "Object {" + o.Props.Count + "}";
+            return GfxVm.Describe(v);
+        }
+
+        private TreeNode MakeInspNode(string key, string path, object value)
+        {
+            var n = new TreeNode(key + " = " + Brief(value)) { Tag = new InspItem { Path = path, Value = value } };
+            if (Expandable(value)) n.Nodes.Add(new TreeNode("...") { Tag = "dummy" });
+            return n;
+        }
+
+        private static string ChildPath(string parent, string key)
+        {
+            return key.StartsWith("[") ? parent + key : parent + "." + key;
+        }
+
+        private void PopulateNode(TreeNode node)
+        {
+            if ((node.Nodes.Count != 1) || !(node.Nodes[0].Tag is string)) return;
+            node.Nodes.Clear();
+            var it = node.Tag as InspItem;
+            if (it == null) return;
+            var c = it.Value as GfxClip;
+            if (c != null)
+            {
+                node.Nodes.Add(new TreeNode("frame " + (c.Frame + 1) + " / " + c.Timeline.FrameCount + (c.Playing ? "  playing" : "  stopped")));
+                node.Nodes.Add(new TreeNode("_visible = " + c.Visible + "   _alpha = " + ((c.AlphaSet ? c.Alpha : c.PlacedAlpha()) * 100.0)));
+                if (c.ClassCtor != null) node.Nodes.Add(new TreeNode("class = " + GfxVm.Describe(c.ClassCtor)));
+                foreach (var ch in c.Children.Values)
+                {
+                    var key = ch.Name ?? ("instance" + ch.Depth);
+                    node.Nodes.Add(MakeInspNode(key, ChildPath(it.Path, key), ch));
+                }
+                foreach (var kv in c.Vars) node.Nodes.Add(MakeInspNode(kv.Key, ChildPath(it.Path, kv.Key), kv.Value));
+                return;
+            }
+            var o = it.Value as AsObject;
+            if (o == null) return;
+            if (o.Items != null)
+                for (int i = 0; (i < o.Items.Count) && (i < 500); i++) node.Nodes.Add(MakeInspNode("[" + i + "]", it.Path + "[" + i + "]", o.Items[i]));
+            foreach (var kv in o.Props) if (kv.Key != "__constructor__") node.Nodes.Add(MakeInspNode(kv.Key, ChildPath(it.Path, kv.Key), kv.Value));
+            if (o.Proto != null) node.Nodes.Add(MakeInspNode("__proto__", it.Path + ".__proto__", o.Proto));
+        }
+
+        //the live objects: the clips with their variables, and _global (where the classes are)
+        private void BuildObjectTree()
+        {
+            objTree.BeginUpdate();
+            try
+            {
+                objTree.Nodes.Clear();
+                if (Movie == null) { objTree.Nodes.Add(new TreeNode("(nothing is running: pick the Stage or a clip in the Characters tab)")); return; }
+                var root = MakeInspNode("_root", "_root", Movie.Root);
+                objTree.Nodes.Add(root);
+                objTree.Nodes.Add(MakeInspNode("_global", "_global", Movie.Vm.Global));
+                root.Expand();
+            }
+            finally { objTree.EndUpdate(); }
+        }
+
+        //the scripts of the selected item (the stage: every script of the file)
+        private void ShowCode()
+        {
+            var sb = new StringBuilder();
+            int n = 0;
+            foreach (var sc in File.Scripts)
+            {
+                if ((Target != null) && (sc.OwnerId != Target.Id)) continue;
+                n++;
+                AppendScript(sb, sc);
+            }
+            if (n == 0) sb.AppendLine((Target == null) ? "(this file has no scripts)" : "(no script on this item; the scripts of the clips inside it are under their own rows)");
+            codeBox.Text = sb.ToString().TrimStart('\r', '\n');
+            codeBox.SelectionStart = 0; codeBox.SelectionLength = 0;
+        }
+
+        private void ShowOutput()
+        {
+            if ((Movie == null) || (OutputShown == Movie.OutputVersion)) return;
+            OutputShown = Movie.OutputVersion;
+            var lines = new List<string>();
+            if ((Target != null) && (LoadLog.Count > 0))
+            {
+                lines.Add("--- when the file loads (its main timeline) ---");
+                lines.AddRange(LoadLog);
+                lines.Add("--- this clip ---");
+            }
+            lines.AddRange(Movie.Output);
+            outputBox.Text = string.Join("\r\n", lines).Replace("\r\n", "\n").Replace("\n", "\r\n");
+            outputBox.SelectionStart = outputBox.TextLength;
+            outputBox.ScrollToCaret();
         }
 
         private void List_SelectedIndexChanged(object sender, EventArgs e)
@@ -303,10 +540,27 @@ namespace CodeWalker.Forms
             Target = list.SelectedItems[0].Tag as GfxCharacter;
             int frames = 1;
             var sp = Target as GfxSprite;
+            //play the stage or the picked clip: its scripts run, the clips on it get their own state
+            Movie = null;
+            if ((File != null) && ((Target == null) || (sp != null)))
+            {
+                try { Movie = new GfxMovie(File, sp, nestedButton.Checked); }
+                catch (Exception ex) { outputBox.Text = "Could not start the movie: " + ex.Message; }
+            }
+            OutputShown = -1;
+            ShowOutput();
+            ShowCode();
+            if ((tabs != null) && (tabs.SelectedTab == objPage)) BuildObjectTree();
+            if ((Target != null) && IsScriptPackage(Target)) tabs.SelectedTab = outputPage;   //a class has nothing to draw: its code is what to look at
             if (Target == null) frames = File.Root.FrameCount;
             else if (sp != null) frames = sp.Timeline.FrameCount;
-            frameBar.Maximum = Math.Max(0, frames - 1);
-            frameBar.Value = Math.Min(frameBar.Value, frameBar.Maximum);
+            SyncingFrame = true;
+            try
+            {
+                frameBar.Maximum = Math.Max(0, frames - 1);
+                frameBar.Value = Math.Min(Movie != null ? Movie.Root.Frame : frameBar.Value, frameBar.Maximum);
+            }
+            finally { SyncingFrame = false; }
             Frame = frameBar.Value;
             frameBar.Enabled = frames > 1;
             playCheck.Enabled = frames > 1 || Target == null || sp != null;
@@ -440,6 +694,7 @@ namespace CodeWalker.Forms
         private void RenderScene(Graphics g)
         {
             Renderer.PixelScale = Zoom / 20f;
+            Renderer.GlyphColor = (bgCombo.SelectedIndex == 1) || (bgCombo.SelectedIndex == 2) ? Color.FromArgb(30, 30, 34) : Color.FromArgb(235, 235, 235);
             if (Target == null)
             {
                 var st = File.Stage;
@@ -447,14 +702,14 @@ namespace CodeWalker.Forms
                 using (var br = new SolidBrush(fill)) g.FillRectangle(br, st.XMin, st.YMin, st.Width, st.Height);
                 var state = g.Save();
                 g.SetClip(new RectangleF(st.XMin, st.YMin, st.Width, st.Height));
-                Renderer.DrawStage(g, Frame);
+                if (Movie != null) Renderer.DrawMovie(g, Movie); else Renderer.DrawStage(g, Frame);
                 g.Restore(state);
                 using (var pen = new Pen(Color.FromArgb(120, 128, 128, 128), 1f / Renderer.PixelScale))
                     g.DrawRectangle(pen, st.XMin, st.YMin, st.Width, st.Height);
             }
             else
             {
-                Renderer.DrawCharacter(g, Target.Id, Frame);
+                if ((Movie != null) && (Target is GfxSprite)) Renderer.DrawMovie(g, Movie); else Renderer.DrawCharacter(g, Target.Id, Frame);
             }
         }
 

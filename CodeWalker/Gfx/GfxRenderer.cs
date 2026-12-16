@@ -15,6 +15,8 @@ namespace CodeWalker.Gfx
         public bool ShowTextBoxes = true;
         public float PixelScale = 1f;       //screen pixels per twip, used to keep hairlines visible
         public string LastStats;
+        public Color GlyphColor = Color.FromArgb(235, 235, 235);   //what a font is drawn in
+        private const string SampleText = "The quick brown fox jumps over the lazy dog 0123456789  Съешь ещё этих мягких булок";
 
         private int drawn;
         private const int MaxDepth = 24;
@@ -29,6 +31,14 @@ namespace CodeWalker.Gfx
             LastStats = drawn + " objects drawn";
         }
 
+        //draws a running movie: every clip at its own frame, hidden clips left out, alpha applied
+        public void DrawMovie(Graphics g, GfxMovie movie)
+        {
+            drawn = 0;
+            DrawTimeline(g, movie.Root.Timeline, movie.Root.Frame, null, 0, movie.Root);
+            LastStats = drawn + " objects drawn";
+        }
+
         public void DrawCharacter(Graphics g, ushort id, int frame)
         {
             drawn = 0;
@@ -37,7 +47,7 @@ namespace CodeWalker.Gfx
             LastStats = drawn + " objects drawn";
         }
 
-        private void DrawTimeline(Graphics g, GfxTimeline tl, int frame, GfxCxForm cx, int depth)
+        private void DrawTimeline(Graphics g, GfxTimeline tl, int frame, GfxCxForm cx, int depth, GfxClip clip = null)
         {
             if (depth > MaxDepth) return;
             var list = tl.GetDisplayList(frame);
@@ -52,13 +62,15 @@ namespace CodeWalker.Gfx
                 }
                 GfxCharacter ch;
                 if (!File.Characters.TryGetValue(item.CharId, out ch)) continue;
+                GfxClip inst = null;
+                if (clip != null) clip.Children.TryGetValue(item.Depth, out inst);
 
                 if (item.ClipDepth >= 0)
                 {
                     //this object is a mask for everything up to ClipDepth
                     using (var path = new GraphicsPath())
                     {
-                        CollectPaths(ch, frame, item.Matrix, path, 0);
+                        CollectPaths(ch, (inst != null) ? inst.Frame : frame, item.Matrix, path, 0);
                         if (path.PointCount > 0)
                         {
                             if (savedClip == null) savedClip = g.Clip.Clone();
@@ -69,17 +81,33 @@ namespace CodeWalker.Gfx
                     continue;
                 }
 
+                if ((inst != null) && !inst.Visible) continue;
                 var state = g.Save();
                 try
                 {
                     using (var m = ToMatrix(item.Matrix)) g.MultiplyTransform(m);
-                    var icx = item.Cx.IsIdentity ? cx : item.Cx.Concat(cx);
+                    var own = item.Cx;
+                    if ((inst != null) && inst.AlphaSet) { own = own.Clone(); own.AM = inst.Alpha; }   //_alpha set by a script replaces the placed one
+                    var icx = own.IsIdentity ? cx : own.Concat(cx);
                     int cf = frame;
-                    DrawChar(g, ch, cf, icx, depth);
+                    DrawChar(g, ch, cf, icx, depth, inst);
                 }
                 finally { g.Restore(state); }
             }
             if (savedClip != null) { g.Clip = savedClip; savedClip.Dispose(); }
+            if (clip != null)
+            {
+                //clips the script attached (attachMovie) are on top of what the timeline placed
+                foreach (var kv in clip.Children)
+                {
+                    var dc = kv.Value;
+                    GfxCharacter dch;
+                    if (!dc.Dynamic || !dc.Visible || !File.Characters.TryGetValue(dc.CharId, out dch)) continue;
+                    GfxCxForm dcx = cx;
+                    if (dc.Alpha != 1f) { dcx = new GfxCxForm { AM = dc.Alpha }; if (cx != null) dcx = dcx.Concat(cx); }
+                    DrawChar(g, dch, dc.Frame, dcx, depth, dc);
+                }
+            }
         }
 
         private static Matrix ToMatrix(GfxMatrix m)
@@ -87,7 +115,7 @@ namespace CodeWalker.Gfx
             return new Matrix(m.A, m.B, m.C, m.D, m.Tx, m.Ty);
         }
 
-        private void DrawChar(Graphics g, GfxCharacter ch, int frame, GfxCxForm cx, int depth)
+        private void DrawChar(Graphics g, GfxCharacter ch, int frame, GfxCxForm cx, int depth, GfxClip inst = null)
         {
             drawn++;
             var shape = ch as GfxShape;
@@ -95,16 +123,61 @@ namespace CodeWalker.Gfx
             var sprite = ch as GfxSprite;
             if (sprite != null)
             {
+                if (inst != null) { DrawTimeline(g, sprite.Timeline, inst.Frame, cx, depth + 1, inst); return; }
                 int f = AnimateNested ? (frame % sprite.Timeline.FrameCount) : 0;
                 DrawTimeline(g, sprite.Timeline, f, cx, depth + 1);
                 return;
             }
             var imp = ch as GfxImport;
             if (imp != null) { DrawImportPlaceholder(g, imp); return; }
+            var font = ch as GfxFont;
+            if (font != null) { DrawFontSheet(g, font); return; }
             var et = ch as GfxEditText;
             if ((et != null) && ShowTextBoxes) { DrawTextBox(g, et, cx); return; }
             var bmp = ch as GfxBitmap;
             if (bmp != null) { DrawBitmap(g, bmp); return; }
+        }
+
+        private void DrawGlyph(Graphics g, GfxGlyph gl, float ox, float oy, float scale, GfxCxForm cx)
+        {
+            var st = g.Save();
+            try
+            {
+                g.TranslateTransform(ox, oy);
+                g.ScaleTransform(scale, scale);
+                DrawShape(g, gl.Shape, cx);
+            }
+            finally { g.Restore(st); }
+        }
+
+        //a font: a line of sample text, then every glyph in a grid with its character code
+        private void DrawFontSheet(Graphics g, GfxFont font)
+        {
+            const int cols = 16;
+            const float cell = 1400f;
+            float s = 48f * 20f / font.EmSquare;   //48 px per em
+            var cx = new GfxCxForm { RM = 0, GM = 0, BM = 0, RA = GlyphColor.R, GA = GlyphColor.G, BA = GlyphColor.B };
+            float x = 200;
+            foreach (var c in SampleText)
+            {
+                GfxGlyph gl;
+                if (!font.ByCode.TryGetValue(c, out gl)) { x += 48f * 20f * 0.3f; continue; }
+                drawn++;
+                DrawGlyph(g, gl, x, 1000, s, cx);
+                x += (gl.Advance > 0 ? gl.Advance : font.EmSquare * 0.5f) * s;
+            }
+            using (var br = new SolidBrush(Color.FromArgb(150, GlyphColor)))
+            using (var lf = new Font("Segoe UI", 170f, FontStyle.Regular, GraphicsUnit.World))
+            {
+                for (int i = 0; i < font.Glyphs.Count; i++)
+                {
+                    float cx0 = (i % cols) * cell, cy0 = (i / cols + 2) * cell;
+                    var gl = font.Glyphs[i];
+                    drawn++;
+                    DrawGlyph(g, gl, cx0 + 200, cy0 + 1000, s, cx);
+                    g.DrawString(gl.Code.ToString("X4"), lf, br, cx0 + 100, cy0 + 1090);
+                }
+            }
         }
 
         private void DrawTextBox(Graphics g, GfxEditText et, GfxCxForm cx)

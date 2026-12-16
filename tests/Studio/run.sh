@@ -3,7 +3,7 @@
 O=${STUDIO_OUT:-/c/Temp/claude/studio-out}
 HERE=$(dirname "$0")
 N=$(basename "$1" .cs)
-P:/VisualStudio/2022/MSBuild/Current/Bin/Roslyn/csc.exe -nologo -out:$O/$N.exe \
+P:/VisualStudio/2022/MSBuild/Current/Bin/Roslyn/csc.exe -nologo -codepage:65001 -out:$O/$N.exe \
  -r:$O/CodeWalker.Core.dll -r:$O/CodeWalker.exe -r:$O/SharpDX.dll -r:$O/SharpDX.Mathematics.dll \
  -r:$O/SharpDX.Direct3D11.dll -r:$O/SharpDX.DXGI.dll -r:$O/SharpDX.D3DCompiler.dll -r:$O/SharpDX.Direct3D11.dll \
  -r:"C:/Program Files (x86)/Reference Assemblies/Microsoft/Framework/.NETFramework/v4.7.1/Facades/netstandard.dll" \

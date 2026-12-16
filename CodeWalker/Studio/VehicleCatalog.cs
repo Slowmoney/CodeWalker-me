@@ -60,6 +60,15 @@ namespace CodeWalker.Studio
             part.Post(Build, "studio-catalog-build");
         }
 
+        /// <summary>Replaces the list directly (used for hand-made lists, e.g. in tests, and later for non-game sources).</summary>
+        public void Publish(IReadOnlyList<VehicleEntry> list)
+        {
+            entries = list ?? Empty;
+            lock (sync) { scheduled = false; ready = true; }
+            var h = Updated;
+            if (h != null) h();
+        }
+
         private void Build()
         {
             var list = new List<VehicleEntry>();
@@ -85,10 +94,7 @@ namespace CodeWalker.Studio
             catch (Exception ex) { ErrorLog?.Invoke("VehicleCatalog: " + ex.Message); }
 
             list = list.GroupBy(e => e.Name).Select(g => g.First()).OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            entries = list;
-            lock (sync) { scheduled = false; ready = true; }
-            var h = Updated;
-            if (h != null) h();
+            Publish(list);
         }
 
         private static string Text(string key)

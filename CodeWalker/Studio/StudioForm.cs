@@ -51,6 +51,7 @@ namespace CodeWalker.Studio
         public Renderer Renderer { get; private set; }
         public StudioState State { get; } = new StudioState();
         public VehicleCatalog Catalog { get; private set; }
+        public BrowserPanel Browser { get; private set; }
         public VehicleModApplier Mods { get; private set; }
         public DockPanel DockHost { get; private set; }
 
@@ -112,6 +113,9 @@ namespace CodeWalker.Studio
             camera = Renderer.camera;
 
             Catalog = new VehicleCatalog(gfc);
+            Browser = new BrowserPanel(Catalog, Loop, n => SelectVehicle(n));
+            RegisterPanel(Browser, DockState.DockLeft);
+            DockHost.DockLeftPortion = 320;
             Mods = new VehicleModApplier(gfc, Renderer, s => SetStatus(s));
 
             renderSurface.MouseDown += RenderSurface_MouseDown;

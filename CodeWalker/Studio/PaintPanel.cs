@@ -128,8 +128,7 @@ namespace CodeWalker.Studio
 
         private void OnStateChanged(StudioState s, string name)
         {
-            if (IsDisposed || !IsHandleCreated) return;
-            BeginInvoke(new Action(RefreshSwatches));
+            form.PostUi(RefreshSwatches);
         }
 
         private void RefreshSwatches()

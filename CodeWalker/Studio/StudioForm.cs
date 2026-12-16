@@ -54,6 +54,28 @@ namespace CodeWalker.Studio
         public BrowserPanel Browser { get; private set; }
         public PaintPanel PaintPanel { get; private set; }
         public LiveryPanel LiveryPanel { get; private set; }
+        public ModsPanel ModsPanel { get; private set; }
+        public MetaPanel MetaPanel { get; private set; }
+
+        /// <summary>Raised on the UI thread after the chosen mods were pushed into the renderer (Mods.HiddenStockParts is up to date).</summary>
+        public event Action ModsApplied;
+        private int modsApplyQueued;
+
+        /// <summary>
+        /// Runs something on the UI thread. Panels use this instead of their own BeginInvoke: a panel that sits in a background tab has no
+        /// window handle yet, but it must still keep its data current for when it is shown.
+        /// </summary>
+        public void PostUi(Action a)
+        {
+            try
+            {
+                if (IsDisposed) return;
+                if (!IsHandleCreated) { a(); return; }
+                BeginInvoke(a);
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
 
         /// <summary>The game's colour table; null until the game cache is ready.</summary>
         public PaintPalette Palette
@@ -127,6 +149,7 @@ namespace CodeWalker.Studio
             Renderer.SelectionFlagsTestAll = true;
             camera = Renderer.camera;
 
+            Mods = new VehicleModApplier(gfc, Renderer, st => SetStatus(st));   //before the panels: they read it while they are built
             Catalog = new VehicleCatalog(gfc);
             Browser = new BrowserPanel(Catalog, Loop, n => SelectVehicle(n));
             RegisterPanel(Browser, DockState.DockLeft);
@@ -135,8 +158,12 @@ namespace CodeWalker.Studio
             RegisterPanel(PaintPanel, DockState.DockRight);
             LiveryPanel = new LiveryPanel(this);
             RegisterPanel(LiveryPanel, DockState.DockRight);
+            ModsPanel = new ModsPanel(this);
+            RegisterPanel(ModsPanel, DockState.DockRight);
+            MetaPanel = new MetaPanel(this);
+            RegisterPanel(MetaPanel, DockState.DockBottom);
             DockHost.DockRightPortion = 320;
-            Mods = new VehicleModApplier(gfc, Renderer, s => SetStatus(s));
+            State.Changed += (st, name) => { if (name == "ModSelection" || name == "HideStockBody") QueueApplyMods(); };
 
             renderSurface.MouseDown += RenderSurface_MouseDown;
             renderSurface.MouseUp += RenderSurface_MouseUp;
@@ -434,8 +461,42 @@ namespace CodeWalker.Studio
                 if (dr != null) MoveCameraToView(dr.BoundingCenter, dr.BoundingSphereRadius);
             }
             SetStatus(string.IsNullOrEmpty(v.DisplayName) ? v.Name : (v.DisplayMake + " " + v.DisplayName).Trim());
+            QueueApplyMods();       //hides the fragment's own mod parts until an option is chosen
             var h = VehicleLoaded;
             if (h != null) h(v);
+        }
+
+        /// <summary>
+        /// Pushes State.ModSelection / HideStockBody into the renderer. Runs on the UI thread (which owns the state), once per burst of changes;
+        /// the renderer part is a few dictionary writes under its lock.
+        /// </summary>
+        private void QueueApplyMods()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            if (Interlocked.Exchange(ref modsApplyQueued, 1) == 1) return;
+            try { BeginInvoke(new Action(ApplyModsNow)); }
+            catch { Interlocked.Exchange(ref modsApplyQueued, 0); }
+        }
+
+        private void ApplyModsNow()
+        {
+            Interlocked.Exchange(ref modsApplyQueued, 0);
+            var v = currentVehicle;
+            var current = Mods.Current;
+            if (v == null || current == null || IsDisposed) return;
+            try
+            {
+                foreach (var slot in current.Slots)
+                {
+                    int idx;
+                    Mods.Select(slot.Type, State.ModSelection.TryGetValue((int)slot.Type, out idx) ? idx : -1);
+                }
+                if (Mods.IsStockBodyHidden(v) != State.HideStockBody) Mods.SetHideStock(State.HideStockBody, v);
+                Mods.Apply(v);
+            }
+            catch (Exception ex) { SetStatus("Mods: " + ex.Message); }
+            var h = ModsApplied;
+            if (h != null) h();
         }
 
         private void Fail(string name, string why, int gen)

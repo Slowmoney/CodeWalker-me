@@ -44,7 +44,7 @@ namespace CodeWalker.Studio
             comboList.SelectedIndexChanged += (s, e) => { if (comboList.SelectedIndex >= 0) ApplyCombo(comboList.SelectedIndex); };
             liveryList.SelectedIndexChanged += (s, e) => { if (liveryList.SelectedIndex >= 0) SelectLivery(liveryList.SelectedIndex); };
 
-            onLoaded = v => { Compute(v); if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(SyncUi)); };
+            onLoaded = v => { Compute(v); form.PostUi(SyncUi); };
             form.VehicleLoaded += onLoaded;
             HandleCreated += (sd, ev) => SyncUi();   //a vehicle may have loaded before this panel had a window handle
             Compute(form.CurrentVehicle);

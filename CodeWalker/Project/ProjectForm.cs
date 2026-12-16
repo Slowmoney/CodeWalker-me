@@ -2324,7 +2324,10 @@ namespace CodeWalker.Project
                 case ".ymt":
                     var ymtdata = ProjectRpf.ReadAllBytes(file);
                     var ymt = new YmtFile();
-                    ymt.Load(ymtdata);
+                    if ((ymtdata.Length > 4) && (ymtdata[0] == 'R') && (ymtdata[1] == 'S') && (ymtdata[2] == 'C') && (ymtdata[3] == '7'))
+                        ymt.Load(ymtdata); //a resource file (openIV-compatible)
+                    else
+                        ymt.Load(ymtdata, new RpfBinaryFileEntry { Name = Path.GetFileName(file) }); //a plain file: raw PSO or RBF, like minimap.ymt of a map resource
                     ymt.RpfFileEntry.Name = Path.GetFileName(file);
                     ymt.FilePath = file;
                     ymt.Name = ymt.RpfFileEntry.Name;

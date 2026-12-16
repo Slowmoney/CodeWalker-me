@@ -10,9 +10,14 @@ namespace CodeWalker
     /// <summary>
     /// Diagnostic aid: finds out what the UI thread is doing when the window "hangs".
     /// A background thread watches a heartbeat that the UI thread gives from a timer and from every rendered frame.
-    /// When the UI thread has not answered for a while, the watchdog briefly suspends it, copies its call stack
-    /// and writes it to %LOCALAPPDATA%\CodeWalker\ui-stalls.log (a few samples per stall, so the progress is visible).
+    /// When the UI thread has not answered for a while, or frames are slow, it writes a line with the state of the process
+    /// (garbage collections, memory) to %LOCALAPPDATA%\CodeWalker\ui-stalls.log.
     /// It costs one timer tick every 250 ms and a sleeping thread; nothing is written unless the UI really stalls.
+    ///
+    /// It does NOT look at the stacks of the other threads by default: that needs Thread.Suspend, and a thread that is suspended
+    /// inside the graphics driver (the render thread is, most of the time) or while it holds a lock of the runtime deadlocks the whole
+    /// process (a window that cannot be restored, 0 % CPU): the watchdog itself was the cause of such a hang. Set the environment
+    /// variable CW_STALL_STACKS=1 to get the stacks anyway, knowing that.
     /// </summary>
     public static class UiWatchdog
     {
@@ -22,6 +27,9 @@ namespace CodeWalker
         private const double SlowFrameMs = 100.0; //frames slower than this on average (under 10 fps) count as "slow"
         private const int SlowSampleEveryMs = 300;
         private const int MaxSlowSamples = 40;
+
+        //Thread.Suspend is a risk (see above): only on request
+        private static readonly bool WithStacks = Environment.GetEnvironmentVariable("CW_STALL_STACKS") == "1";
 
         private static Thread uiThread;
         private static long beat;
@@ -95,6 +103,7 @@ namespace CodeWalker
 #pragma warning disable 618 //Thread.Suspend/Resume and StackTrace(Thread) are obsolete but are the only way to look at another thread's stack on .NET Framework
         private static string Capture(Thread th = null)
         {
+            if (!WithStacks) return null;
             th = th ?? uiThread;
             try
             {
@@ -114,6 +123,24 @@ namespace CodeWalker
             }
         }
 #pragma warning restore 618
+
+        //what can be told without touching the other threads
+        private static string Info()
+        {
+            try
+            {
+                long ws = Process.GetCurrentProcess().WorkingSet64 >> 20;
+                return "process: garbage collections " + GC.CollectionCount(0) + "/" + GC.CollectionCount(1) + "/" + GC.CollectionCount(2)
+                    + ", managed " + (GC.GetTotalMemory(false) >> 20) + " MB, working set " + ws + " MB, UI thread " + uiThread.ThreadState
+                    + ((frameThread != null) ? ", render thread " + frameThread.ThreadState : "") + "  (CW_STALL_STACKS=1 adds the stacks of the threads)";
+            }
+            catch (Exception ex) { return "(" + ex.Message + ")"; }
+        }
+
+        private static bool AppIsActive()
+        {
+            try { return Form.ActiveForm != null; } catch { return false; }
+        }
 
         private static void Loop(int gen)
         {
@@ -136,6 +163,14 @@ namespace CodeWalker
                     {
                         //The frames are drawn by their own render thread, so that is the stack that says why they are slow;
                         //the UI thread's stack is kept as well because it can be holding the render thread up (locks, the message pump).
+                        if (!WithStacks)
+                        {
+                            lastSample = Stopwatch.GetTimestamp();
+                            if (!AppIsActive()) continue; //an inactive window: the render loop sleeps 100 ms by design
+                            slowSamples++;
+                            Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  SLOW FRAMES, avg " + ((int)avgFrameMs) + " ms/frame  (sample " + slowSamples + ")", Info());
+                            continue;
+                        }
                         var rt = frameThread;
                         string rst = ((rt != null) && (rt != uiThread)) ? Capture(rt) : null;
                         string st = Capture();
@@ -159,8 +194,9 @@ namespace CodeWalker
 
                 string trace = Capture(); //the UI thread is resumed before anything is written
                 lastSample = Stopwatch.GetTimestamp();
-                if (IsIdleOrModal(trace)) { samples++; continue; }
+                if (WithStacks && IsIdleOrModal(trace)) { samples++; continue; }
                 samples++;
+                if (!WithStacks) trace = Info();
 
                 Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  UI thread silent for " + ((int)silentMs) + " ms  (sample " + samples + ")", trace);
             }

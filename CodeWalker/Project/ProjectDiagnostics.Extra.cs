@@ -12,6 +12,7 @@ namespace CodeWalker.Project
     {
         public List<YbnFile> Ybn = new List<YbnFile>();
         public List<YtdFile> Ytd = new List<YtdFile>();
+        public MloSources Mlo = new MloSources();   //the manifest and content.xml found next to the files (for the "mlo" checks)
 
         public static ProjectFileSet From(ProjectFile p)
         {
@@ -19,6 +20,11 @@ namespace CodeWalker.Project
             if (p == null) return s;
             s.Ybn = p.YbnFiles.ToList();
             s.Ytd = p.YtdFiles.ToList();
+            var paths = new List<string>();
+            paths.AddRange(p.YmapFiles.Select(f => f.FilePath));
+            paths.AddRange(p.YtypFiles.Select(f => f.FilePath));
+            paths.AddRange(p.YbnFiles.Select(f => f.FilePath));
+            try { s.Mlo = MloSources.Find(paths); } catch (Exception) { }
             return s;
         }
     }
@@ -63,21 +69,28 @@ namespace CodeWalker.Project
         private static Dictionary<Archetype, DrawableBase> LoadDrawables(IEnumerable<Archetype> archetypes, GameFileCache cache, Func<bool> cancelled, double maxSeconds = 25)
         {
             var res = new Dictionary<Archetype, DrawableBase>();
-            var todo = new List<Archetype>(archetypes.Where(a => a != null).Distinct());
-            var started = DateTime.UtcNow;
-            while (todo.Count > 0)
+            var all = new List<Archetype>(archetypes.Where(a => a != null).Distinct());
+            //Not all at once: every request takes the cache's lock and queues a load on the worker threads, and a few thousand of them at a time
+            //starve the render thread and the machine. A small batch, polled gently, keeps the map view smooth.
+            const int batch = 48;
+            for (int i = 0; i < all.Count; i += batch)
             {
-                var next = new List<Archetype>();
-                foreach (var a in todo)
+                var started = DateTime.UtcNow;   //the time limit is per batch
+                var todo = all.Skip(i).Take(batch).ToList();
+                while (todo.Count > 0)
                 {
-                    var d = cache.TryGetDrawable(a);
-                    if (d != null) res[a] = d; else next.Add(a);
+                    var next = new List<Archetype>();
+                    foreach (var a in todo)
+                    {
+                        var d = cache.TryGetDrawable(a);
+                        if (d != null) res[a] = d; else next.Add(a);
+                    }
+                    todo = next;
+                    if (todo.Count == 0) break;
+                    if ((cancelled != null) && cancelled()) return res;
+                    if ((DateTime.UtcNow - started).TotalSeconds > maxSeconds) return res;
+                    System.Threading.Thread.Sleep(40);
                 }
-                todo = next;
-                if (todo.Count == 0) break;
-                if ((cancelled != null) && cancelled()) break;
-                if ((DateTime.UtcNow - started).TotalSeconds > maxSeconds) break;
-                System.Threading.Thread.Sleep(15);
             }
             return res;
         }

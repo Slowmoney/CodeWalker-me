@@ -23,8 +23,10 @@ namespace CodeWalker.Project.Panels
         private readonly Label statusLabel;
         private readonly ListView list;
         private List<ProjectProblem> problems = new List<ProjectProblem>();
-        private CheckBox dupCheck, texCheck, collCheck, lightsCheck, boundsCheck;
+        private CheckBox dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, mloCheck;
         private int runId;
+        private string lastTimings = "";
+        private readonly Button exportButton;
         private int sortColumn = 0;
         private bool sortAscending = false;
 
@@ -37,6 +39,8 @@ namespace CodeWalker.Project.Panels
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(4, 3, 4, 0), WrapContents = true };
             runButton = new Button { Text = "Check the project", AutoSize = true };
             runButton.Click += (s, e) => Run();
+            exportButton = new Button { Text = "Export CSV...", AutoSize = true };
+            exportButton.Click += (s, e) => ExportCsv();
             lodCheck = new CheckBox { Text = "LOD hierarchy", Checked = true, AutoSize = true, Margin = new Padding(12, 6, 3, 3) };
             assetsCheck = new CheckBox { Text = "Missing assets", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
             errorsCheck = new CheckBox { Text = "Errors", Checked = true, AutoSize = true, Margin = new Padding(16, 6, 3, 3) };
@@ -50,7 +54,8 @@ namespace CodeWalker.Project.Panels
             collCheck = new CheckBox { Text = "Collision", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
             lightsCheck = new CheckBox { Text = "Lights", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
             boundsCheck = new CheckBox { Text = "Bounds", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-            top.Controls.AddRange(new Control[] { runButton, lodCheck, assetsCheck, dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, errorsCheck, warningsCheck, infoCheck });
+            mloCheck = new CheckBox { Text = "Interiors (MLO)", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            top.Controls.AddRange(new Control[] { runButton, exportButton, lodCheck, assetsCheck, dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, mloCheck, errorsCheck, warningsCheck, infoCheck });
 
             statusLabel = new Label { Dock = DockStyle.Bottom, Height = 20, Padding = new Padding(6, 3, 6, 0), AutoEllipsis = true, Text = "Press \"Check the project\"" };
 
@@ -91,6 +96,7 @@ namespace CodeWalker.Project.Panels
             if (collCheck.Checked) yield return "collision";
             if (lightsCheck.Checked) yield return "lights";
             if (boundsCheck.Checked) yield return "bounds";
+            if (mloCheck.Checked) yield return "mlo";
         }
 
         public void Run()
@@ -131,7 +137,8 @@ namespace CodeWalker.Project.Panels
                 }
                 catch (Exception) { System.Threading.Interlocked.Exchange(ref posted, 0); }
             };
-            Task.Run(() =>
+            //its own thread at a low priority: the check reads the same caches the renderer does, and it must never get in the way of the map view
+            var worker = new System.Threading.Thread(() =>
             {
                 List<ProjectProblem> res;
                 try
@@ -150,11 +157,59 @@ namespace CodeWalker.Project.Panels
                         runButton.Enabled = true;
                         if (id != runId) return;
                         problems = res;
+                        lastTimings = ProjectDiagnostics.LastTimings;
                         Fill();
                     }));
                 }
                 catch (Exception) { }
-            });
+            }) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "Problems check" };
+            worker.Start();
+        }
+
+        /// <summary>Writes the problems in the list (what the severity filters show, in the order of the list) to a CSV file that Excel opens</summary>
+        private void ExportCsv()
+        {
+            var rows = list.Items.Cast<ListViewItem>().Select(i => i.Tag as ProjectProblem).Where(p => p != null).ToList();
+            if (rows.Count == 0)
+            {
+                statusLabel.Text = "Nothing to export: run the check first";
+                return;
+            }
+            using (var dlg = new SaveFileDialog { Filter = "CSV file (*.csv)|*.csv", FileName = "problems.csv", DefaultExt = "csv", Title = "Export the problems" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var ci = System.Globalization.CultureInfo.CurrentCulture;
+                    string sep = ci.TextInfo.ListSeparator;
+                    if (string.IsNullOrEmpty(sep) || (sep.Length != 1)) sep = ";";
+                    Func<string, string> q = s =>
+                    {
+                        s = s ?? "";
+                        if ((s.Length > 0) && ("=+-@\t\r".IndexOf(s[0]) >= 0)) s = "'" + s;   //a cell that starts like a formula stays text
+                        return (s.IndexOfAny(new[] { sep[0], '"', '\r', '\n' }) >= 0) ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+                    };
+                    var sb = new System.Text.StringBuilder();
+                    sb.Append(string.Join(sep, "Severity", "Check", "File", "Name", "X", "Y", "Z", "Problem")).Append("\r\n");
+                    foreach (var p in rows)
+                    {
+                        string x = "", y = "", z = "";
+                        if (p.Position.HasValue)
+                        {
+                            x = p.Position.Value.X.ToString("0.###", ci);
+                            y = p.Position.Value.Y.ToString("0.###", ci);
+                            z = p.Position.Value.Z.ToString("0.###", ci);
+                        }
+                        sb.Append(string.Join(sep, q(p.Severity.ToString()), q(p.Check), q(p.File), q(p.Name), q(x), q(y), q(z), q(p.Text))).Append("\r\n");
+                    }
+                    System.IO.File.WriteAllText(dlg.FileName, sb.ToString(), new System.Text.UTF8Encoding(true));
+                    statusLabel.Text = "Exported " + rows.Count + " problem" + (rows.Count == 1 ? "" : "s") + " to " + dlg.FileName;
+                }
+                catch (Exception ex)
+                {
+                    statusLabel.Text = "Couldn't write the file: " + ex.Message;
+                }
+            }
         }
 
         private void Fill()
@@ -181,6 +236,7 @@ namespace CodeWalker.Project.Panels
             try
             {
                 list.Items.Clear();
+                var items = new List<ListViewItem>();
                 foreach (var p in sorted)
                 {
                     var it = new ListViewItem(p.Severity.ToString());
@@ -191,8 +247,9 @@ namespace CodeWalker.Project.Panels
                     it.SubItems.Add(p.Text ?? "");
                     it.Tag = p;
                     it.ForeColor = (p.Severity == ProblemSeverity.Error) ? Color.Firebrick : (p.Severity == ProblemSeverity.Warning) ? Color.DarkGoldenrod : Color.DimGray;
-                    list.Items.Add(it);
+                    items.Add(it);
                 }
+                list.Items.AddRange(items.ToArray());
             }
             finally
             {
@@ -201,7 +258,7 @@ namespace CodeWalker.Project.Panels
             int errs = problems.Count(p => p.Severity == ProblemSeverity.Error);
             int warns = problems.Count(p => p.Severity == ProblemSeverity.Warning);
             statusLabel.Text = problems.Count + " problem" + (problems.Count == 1 ? "" : "s") + ": " + errs + " error" + (errs == 1 ? "" : "s") + ", " + warns + " warning" + (warns == 1 ? "" : "s")
-                + ", " + (problems.Count - errs - warns) + " info.   Click a row to go there, Ctrl+C copies it.";
+                + ", " + (problems.Count - errs - warns) + " info" + ((lastTimings.Length > 0) ? " (checked in " + lastTimings + ")" : "") + ".   Click a row to go there, Ctrl+C copies it.";
         }
 
         private void GoToSelected()

@@ -36,7 +36,10 @@ namespace CodeWalker.Project
     /// </summary>
     public static partial class ProjectDiagnostics
     {
-        public static readonly string[] AllChecks = { "lod", "assets", "duplicates", "textures", "collision", "lights", "bounds" };
+        /// <summary>How long the last Run took, in total and per check ("12.3 s: lod 0.1, assets 9.0...")</summary>
+        public static volatile string LastTimings = "";
+
+        public static readonly string[] AllChecks = { "lod", "assets", "duplicates", "textures", "collision", "lights", "bounds", "mlo" };
 
         /// <summary>Runs the named checks (all of them when null). progress(text) reports what it is doing.</summary>
         public static List<ProjectProblem> Run(IEnumerable<YmapFile> ymaps, IEnumerable<YtypFile> ytyps, GameFileCache cache, IEnumerable<string> checks, Action<string> progress, Func<bool> cancelled, ProjectFileSet files = null)
@@ -47,42 +50,27 @@ namespace CodeWalker.Project
             var ytypList = ytyps?.ToList() ?? new List<YtypFile>();
             var res = new List<ProjectProblem>();
 
-            if (wanted.Contains("lod"))
-            {
-                progress?.Invoke("Checking the LOD hierarchy of " + ymapList.Count + " ymaps...");
-                res.AddRange(CheckLod(ymapList, h => FindParentYmap(h, cache)));
-            }
-            if (wanted.Contains("assets") && (cache != null) && cache.IsInited && !((cancelled != null) && cancelled()))
-            {
-                progress?.Invoke("Looking for missing archetypes, models and texture dictionaries...");
-                res.AddRange(CheckAssets(ymapList, ytypList, cache, progress, cancelled));
-            }
+            var sw = new System.Diagnostics.Stopwatch();
+            var total = System.Diagnostics.Stopwatch.StartNew();
+            var times = new List<string>();
             bool stop() { return (cancelled != null) && cancelled(); }
-            if (wanted.Contains("duplicates") && !stop())
+            void timed(string name, string what, Action work)
             {
-                progress?.Invoke("Looking for duplicate entities and z-fighting...");
-                res.AddRange(CheckDuplicates(ymapList, cache, progress, cancelled));
+                if (!wanted.Contains(name) || stop()) return;
+                progress?.Invoke(what);
+                sw.Restart();
+                work();
+                times.Add(name + " " + sw.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
             }
-            if (wanted.Contains("textures") && !stop())
-            {
-                progress?.Invoke("Checking textures and texture dictionaries...");
-                res.AddRange(CheckTextures(ytypList, files, cache, progress, cancelled));
-            }
-            if (wanted.Contains("collision") && !stop())
-            {
-                progress?.Invoke("Checking collision...");
-                res.AddRange(CheckCollision(ymapList, ytypList, files, cache, progress, cancelled));
-            }
-            if (wanted.Contains("lights") && !stop())
-            {
-                progress?.Invoke("Checking lights and vertex lighting...");
-                res.AddRange(CheckLights(ymapList, cache, progress, cancelled));
-            }
-            if (wanted.Contains("bounds") && !stop())
-            {
-                progress?.Invoke("Checking extents and bounding boxes...");
-                res.AddRange(CheckBounds(ymapList, ytypList, cache, progress, cancelled));
-            }
+            timed("lod", "Checking the LOD hierarchy of " + ymapList.Count + " ymaps...", () => res.AddRange(CheckLod(ymapList, h => FindParentYmap(h, cache))));
+            timed("assets", "Looking for missing archetypes, models and texture dictionaries...", () => { if ((cache != null) && cache.IsInited) res.AddRange(CheckAssets(ymapList, ytypList, cache, progress, cancelled)); });
+            timed("duplicates", "Looking for duplicate entities and z-fighting...", () => res.AddRange(CheckDuplicates(ymapList, cache, progress, cancelled)));
+            timed("textures", "Checking textures and texture dictionaries...", () => res.AddRange(CheckTextures(ytypList, files, cache, progress, cancelled)));
+            timed("collision", "Checking collision...", () => res.AddRange(CheckCollision(ymapList, ytypList, files, cache, progress, cancelled)));
+            timed("lights", "Checking lights and vertex lighting...", () => res.AddRange(CheckLights(ymapList, cache, progress, cancelled)));
+            timed("bounds", "Checking extents and bounding boxes...", () => res.AddRange(CheckBounds(ymapList, ytypList, cache, progress, cancelled)));
+            timed("mlo", "Checking interiors (MLO)...", () => res.AddRange(CheckMlo(ymapList, ytypList, files, cache, progress, cancelled)));
+            LastTimings = total.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s: " + string.Join(", ", times);
             return res;
         }
 

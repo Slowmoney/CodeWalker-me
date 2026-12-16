@@ -232,6 +232,22 @@ namespace CodeWalker.Studio
             }
         }
 
+        /// <summary>Puts every slot back to stock and applies it.</summary>
+        public void Reset(Vehicle vehicle)
+        {
+            if (Current == null) return;
+            foreach (var slot in Current.Slots) slot.Selected = null;
+            Apply(vehicle);
+        }
+
+        /// <summary>Re-links every option to its part after the fragment was reloaded, then applies.</summary>
+        public void Relink(Vehicle vehicle)
+        {
+            if (Current == null) return;
+            Current.RelinkParts(vehicle);
+            Apply(vehicle);
+        }
+
         public bool IsStockBodyHidden(Vehicle vehicle)
         {
             return (vehicle != null) &&

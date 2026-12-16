@@ -223,6 +223,7 @@ namespace CodeWalker.Studio
         private readonly Entity camEntity = new Entity();
         private volatile Vehicle vehicle;
         private volatile bool open;
+        private Thread contentThread;
         private volatile bool worldReady;
         private volatile bool rendererReady;
 
@@ -407,19 +408,22 @@ namespace CodeWalker.Studio
             renderer.renderfragwindows = false;
 
             open = true;
-            new Thread(() =>
+            contentThread = new Thread(() =>
             {
                 while (open)    //GPU resources for loaded drawables
                 {
                     bool pending = renderer.ContentThreadProc();
                     if (!pending) Thread.Sleep(1);
                 }
-            }) { IsBackground = true, Name = "StudioThumbnailContent" }.Start();
+            }) { IsBackground = true, Name = "StudioThumbnailContent" };
+            contentThread.Start();
         }
 
         public void CleanupScene()
         {
             open = false;
+            var ct = contentThread;     //the device must not go away while this thread is creating a GPU resource
+            if (ct != null && ct != Thread.CurrentThread) ct.Join(5000);
             bool locked = Monitor.TryEnter(renderer.RenderSyncRoot, 3000);
             try { renderer.DeviceDestroyed(); }
             finally { if (locked) Monitor.Exit(renderer.RenderSyncRoot); }

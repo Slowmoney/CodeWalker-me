@@ -80,6 +80,11 @@ namespace CodeWalker.Studio
         /// <summary>Raised on the UI thread after the chosen mods were pushed into the renderer (Mods.HiddenStockParts is up to date).</summary>
         public event Action ModsApplied;
         private int modsApplyQueued;
+        private int framesRendered;
+        private Thread contentThread;
+
+        /// <summary>How many frames the 3D view has drawn (0 until the first paint).</summary>
+        public int FramesRendered { get { return framesRendered; } }
 
         /// <summary>
         /// Runs something on the UI thread. Panels use this instead of their own BeginInvoke: a panel that sits in a background tab has no
@@ -293,6 +298,18 @@ namespace CodeWalker.Studio
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CodeWalker", "studio-layout.xml"); }
         }
 
+        /// <summary>Where the window keeps its layout; null = the STUDIO_LAYOUT environment variable, else <see cref="DefaultLayoutPath"/>. Tests point it elsewhere so they never touch the user's file.</summary>
+        public static string LayoutPath { get; set; }
+        private static string LayoutFile
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(LayoutPath)) return LayoutPath;
+                var env = Environment.GetEnvironmentVariable("STUDIO_LAYOUT");
+                return string.IsNullOrEmpty(env) ? DefaultLayoutPath : env;
+            }
+        }
+
         public bool SaveLayout(string path)
         {
             try
@@ -311,7 +328,10 @@ namespace CodeWalker.Studio
             {
                 if (!File.Exists(path)) return false;
                 DockHost.LoadFromXml(path, key => { StudioPanel p; return panels.TryGetValue(key, out p) ? p : null; });
-                return viewPanel.DockState != DockState.Unknown && !viewPanel.IsHidden;
+                if (viewPanel.DockState == DockState.Unknown || viewPanel.IsHidden) return false;
+                //a panel the file doesn't know (saved by an older build, or before the panels were docked) gets its default place; panels the user closed stay closed
+                foreach (var p in panels.Values) if (p.DockState == DockState.Unknown) p.Show(DockHost, defaultStates[p.Key]);
+                return true;
             }
             catch (Exception ex)
             {
@@ -330,7 +350,7 @@ namespace CodeWalker.Studio
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            if (!LoadLayout(DefaultLayoutPath)) ResetLayout();
+            if (!LoadLayout(LayoutFile)) ResetLayout();
             renderSurface.CreateControl();
             if (!Renderer.Init())
             {
@@ -346,12 +366,13 @@ namespace CodeWalker.Studio
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!e.Cancel) SaveLayout(DefaultLayoutPath);
+            if (!e.Cancel) SaveLayout(LayoutFile);
             base.OnFormClosing(e);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            DropPendingSelect();
             formOpen = false;
             Interlocked.Increment(ref loadGeneration);   //any load still running drops its result
             try { Thumbs?.Dispose(); } catch { }
@@ -386,20 +407,24 @@ namespace CodeWalker.Studio
             Renderer.shaders.deferred = false;
 
             formOpen = true;
-            new Thread(() =>
+            contentThread = new Thread(() =>
             {
                 while (formOpen && !IsDisposed)    //renderable content (GPU resources for loaded drawables)
                 {
                     bool pending = Renderer.ContentThreadProc();
                     if (!pending) Thread.Sleep(1);
                 }
-            }) { IsBackground = true, Name = "StudioRendererContent" }.Start();
+            }) { IsBackground = true, Name = "StudioRendererContent" };
+            contentThread.Start();
             frameTimer.Start();
         }
 
         public void CleanupScene()
         {
             formOpen = false;     //frames that start from now on do nothing
+            //the content thread may be in the middle of creating a GPU resource: the device must not go away under it
+            var ct = contentThread;
+            if (ct != null && ct != Thread.CurrentThread) ct.Join(5000);
             bool locked = Monitor.TryEnter(Renderer.RenderSyncRoot, 3000);   //let a frame that is mid-way finish before its device goes away
             try { Renderer.DeviceDestroyed(); }
             finally { if (locked) Monitor.Exit(Renderer.RenderSyncRoot); }
@@ -426,6 +451,7 @@ namespace CodeWalker.Studio
                 Renderer.RenderQueued();
                 Renderer.RenderFinalPass();
                 Renderer.EndRender();
+                Interlocked.Increment(ref framesRendered);
             }
             finally { Monitor.Exit(Renderer.RenderSyncRoot); }
         }
@@ -470,7 +496,8 @@ namespace CodeWalker.Studio
         {
             if (string.IsNullOrWhiteSpace(name)) return;
             name = name.Trim().ToLowerInvariant();
-            if (Gfc.IsInited && Gfc.VehiclesInitDict != null && !Gfc.VehiclesInitDict.ContainsKey(JenkHash.GenHash(name)))
+            if (!Gfc.IsInited) { SelectWhenCacheReady(name); return; }
+            if (Gfc.VehiclesInitDict != null && !Gfc.VehiclesInitDict.ContainsKey(JenkHash.GenHash(name)))
             {
                 //a name that isn't a vehicle must not touch anything: changing State.VehicleName would wipe the variant of the car that is shown
                 JenkIndex.Ensure(name);
@@ -481,6 +508,39 @@ namespace CodeWalker.Studio
             int gen = Interlocked.Increment(ref loadGeneration);
             SetStatus("Loading " + name + "...");
             Loop.Partition("studio-load").Post(() => LoadVehicleJob(name, gen), "studio-load");
+        }
+
+        //The game cache is still loading: remember the choice (the latest one wins) and make it when the cache announces it is ready.
+        private string pendingSelect;
+        private Action pendingInitHandler;
+
+        private void SelectWhenCacheReady(string name)
+        {
+            lock (this)
+            {
+                pendingSelect = name;
+                if (pendingInitHandler == null)
+                {
+                    pendingInitHandler = () =>
+                    {
+                        string n;
+                        lock (this) { n = pendingSelect; pendingSelect = null; Gfc.Inited -= pendingInitHandler; pendingInitHandler = null; }
+                        if (n != null) PostUi(() => { if (!IsDisposed) SelectVehicle(n); });
+                    };
+                    Gfc.Inited += pendingInitHandler;
+                }
+            }
+            SetStatus("Waiting for the game files, then " + name + " opens...");
+            if (Gfc.IsInited) { var h = pendingInitHandler; if (h != null) h(); }   //it finished between the check and the subscription
+        }
+
+        private void DropPendingSelect()
+        {
+            lock (this)
+            {
+                pendingSelect = null;
+                if (pendingInitHandler != null) { Gfc.Inited -= pendingInitHandler; pendingInitHandler = null; }
+            }
         }
 
         private void LoadVehicleJob(string name, int gen)

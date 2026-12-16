@@ -30,8 +30,14 @@ namespace CodeWalker.Studio
         private readonly Action catalogUpdated;
         private const string AllClasses = "(все классы)";
 
-        /// <summary>Gives the row a picture (Task 12); null or a null result shows a placeholder.</summary>
+        /// <summary>
+        /// Gives a row its picture, or null (a grey placeholder is drawn). It is called only for rows on screen, and must not block: a provider
+        /// that has no picture yet should queue the work and return null, then <see cref="InvalidateRows"/> is called when it is ready.
+        /// </summary>
         public Func<string, Image> ThumbnailProvider { get; set; }
+
+        /// <summary>Redraws the list (a picture arrived).</summary>
+        public void InvalidateRows() { if (!closed && !IsDisposed) list.Invalidate(); }
 
         public BrowserPanel(VehicleCatalog catalog, DataLoop loop, Action<string> onSelect) : base("browser", "Vehicles")
         {
@@ -166,9 +172,9 @@ namespace CodeWalker.Studio
             var v = visible[e.Index];
             e.DrawBackground();
             var g = e.Graphics;
+            if (e.Index == list.TopIndex) PrefetchVisible();
             var thumb = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 4, 64, e.Bounds.Height - 8);
-            Image img = null;
-            try { img = ThumbnailProvider?.Invoke(v.Name); } catch { }
+            Image img = Thumb(v.Name);
             if (img != null) g.DrawImage(img, thumb);
             else using (var b = new SolidBrush(Color.FromArgb(235, 235, 238))) g.FillRectangle(b, thumb);
 
@@ -180,6 +186,20 @@ namespace CodeWalker.Studio
             }
             g.DrawString((string.IsNullOrEmpty(v.Make) ? "" : v.Make + " · ") + v.Name, e.Font, sub, e.Bounds.X + 74, e.Bounds.Y + 26);
             e.DrawFocusRectangle();
+        }
+
+        private Image Thumb(string name)
+        {
+            try { return ThumbnailProvider?.Invoke(name); } catch { return null; }
+        }
+
+        /// <summary>Asks for the pictures of all rows on screen, bottom first: the provider works newest-first, so the top row ends up first.</summary>
+        private void PrefetchVisible()
+        {
+            if (ThumbnailProvider == null) return;
+            int first = list.TopIndex;
+            int last = Math.Min(visible.Count - 1, first + list.ClientSize.Height / Math.Max(1, list.ItemHeight));
+            for (int i = last; i >= first; i--) Thumb(visible[i].Name);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)

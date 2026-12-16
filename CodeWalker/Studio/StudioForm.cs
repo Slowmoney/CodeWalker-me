@@ -52,6 +52,12 @@ namespace CodeWalker.Studio
         public StudioState State { get; } = new StudioState();
         public VehicleCatalog Catalog { get; private set; }
         public BrowserPanel Browser { get; private set; }
+        public ThumbnailService Thumbs { get; private set; }
+
+        public static string ThumbnailDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodeWalker", "studio-thumbs"); }
+        }
         public PaintPanel PaintPanel { get; private set; }
         public LiveryPanel LiveryPanel { get; private set; }
         public ModsPanel ModsPanel { get; private set; }
@@ -175,6 +181,9 @@ namespace CodeWalker.Studio
             Catalog = new VehicleCatalog(gfc);
             Browser = new BrowserPanel(Catalog, Loop, n => SelectVehicle(n));
             RegisterPanel(Browser, DockState.DockLeft);
+            Thumbs = new ThumbnailService(gfc, loop, ThumbnailDir, ThumbnailService.BuildKey(gfc.GetGTAFolder()));
+            Browser.ThumbnailProvider = n => { var img = Thumbs.TryGet(n); if (img == null) Thumbs.Request(n); return img; };
+            Thumbs.Ready += n => PostUi(Browser.InvalidateRows);
             DockHost.DockLeftPortion = 320;
             PaintPanel = new PaintPanel(this);
             RegisterPanel(PaintPanel, DockState.DockRight);
@@ -345,6 +354,7 @@ namespace CodeWalker.Studio
         {
             formOpen = false;
             Interlocked.Increment(ref loadGeneration);   //any load still running drops its result
+            try { Thumbs?.Dispose(); } catch { }
             base.OnFormClosed(e);
         }
 

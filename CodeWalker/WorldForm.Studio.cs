@@ -17,6 +17,9 @@ namespace CodeWalker
             ToolsMenu.Items.Insert(ToolsMenu.Items.IndexOf(ToolsMenuRPFExplorer) + 1, item);
         }
 
+        /// <summary>The open Studio window, or null.</summary>
+        public StudioForm StudioWindow { get { var f = studioForm; return (f != null && !f.IsDisposed) ? f : null; } }
+
         public void ShowStudio()
         {
             if ((studioForm != null) && !studioForm.IsDisposed)

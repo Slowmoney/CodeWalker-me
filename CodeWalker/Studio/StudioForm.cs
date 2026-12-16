@@ -470,6 +470,13 @@ namespace CodeWalker.Studio
         {
             if (string.IsNullOrWhiteSpace(name)) return;
             name = name.Trim().ToLowerInvariant();
+            if (Gfc.IsInited && Gfc.VehiclesInitDict != null && !Gfc.VehiclesInitDict.ContainsKey(JenkHash.GenHash(name)))
+            {
+                //a name that isn't a vehicle must not touch anything: changing State.VehicleName would wipe the variant of the car that is shown
+                JenkIndex.Ensure(name);
+                Fail(name, "unknown vehicle", loadGeneration);
+                return;
+            }
             State.VehicleName = name;
             int gen = Interlocked.Increment(ref loadGeneration);
             SetStatus("Loading " + name + "...");

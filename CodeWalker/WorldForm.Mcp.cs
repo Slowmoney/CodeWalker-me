@@ -75,6 +75,7 @@ namespace CodeWalker
                     "(read_xml, list_archetypes, list_entities, ytd_info, ydr_info, find_archetype, txd_chain, resolve_textures). " +
                     "Camera: the camera orbits a pivot point; heading is compass degrees (0 = +Y north, 90 = +X east), pitch negative looks down.";
                 McpRegisterTools();
+                CodeWalker.Studio.StudioMcp.Register(mcp, () => StudioWindow, () => { ShowStudio(); return StudioWindow; }, f => McpUi<object>(f));
             }
             string err;
             if (mcp.IsRunning) return;

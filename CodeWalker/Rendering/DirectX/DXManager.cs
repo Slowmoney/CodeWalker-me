@@ -19,6 +19,8 @@ namespace CodeWalker.Rendering
     public class DXManager
     {
         private DXForm dxform;
+        //the control the swap chain is bound to: the host's render control when it has one, else the form itself
+        private Control Surface { get { return (dxform as IDXHost)?.RenderControl ?? dxform.Form; } }
 
         public Device device { get; private set; }
         public DeviceContext context { get; private set; }
@@ -39,6 +41,8 @@ namespace CodeWalker.Rendering
         private ViewportF Viewport;
         private bool autoStartLoop = false;
 
+        private static Control SurfaceOf(DXForm f) { return (f as IDXHost)?.RenderControl ?? f.Form; }
+
         public bool Init(DXForm form, bool autostart = true)
         {
             dxform = form;
@@ -54,11 +58,11 @@ namespace CodeWalker.Rendering
                     Flags = SwapChainFlags.None,
                     IsWindowed = true,
                     ModeDescription = new ModeDescription(
-                        form.Form.ClientSize.Width,
-                        form.Form.ClientSize.Height,
+                        SurfaceOf(form).ClientSize.Width,
+                        SurfaceOf(form).ClientSize.Height,
                         new Rational(0, 0),
                         Format.R8G8B8A8_UNorm),
-                    OutputHandle = form.Form.Handle,
+                    OutputHandle = SurfaceOf(form).Handle,
                     SampleDescription = new SampleDescription(multisamplecount, multisamplequality),
                     SwapEffect = SwapEffect.Discard,
                     Usage = Usage.RenderTargetOutput
@@ -110,7 +114,7 @@ namespace CodeWalker.Rendering
 
 
                 var factory = swapchain.GetParent<Factory>(); //ignore windows events...
-                factory.MakeWindowAssociation(form.Form.Handle, WindowAssociationFlags.IgnoreAll);
+                factory.MakeWindowAssociation(SurfaceOf(form).Handle, WindowAssociationFlags.IgnoreAll);
 
 
 
@@ -124,7 +128,7 @@ namespace CodeWalker.Rendering
 
                 dxform.Form.Load += Dxform_Load;
                 dxform.Form.FormClosing += Dxform_FormClosing;
-                dxform.Form.ClientSizeChanged += Dxform_ClientSizeChanged;
+                Surface.ClientSizeChanged += Dxform_ClientSizeChanged;
                 dxform.Form.ResizeBegin += DxForm_ResizeBegin;
                 dxform.Form.ResizeEnd += DxForm_ResizeEnd;
 
@@ -210,8 +214,8 @@ namespace CodeWalker.Rendering
             if (Resizing) return;
             Monitor.Enter(syncroot);
 
-            int width = dxform.Form.ClientSize.Width;
-            int height = dxform.Form.ClientSize.Height;
+            int width = Surface.ClientSize.Width;
+            int height = Surface.ClientSize.Height;
 
             if (targetview != null) targetview.Dispose();
             if (backbuffer != null) backbuffer.Dispose();
@@ -252,13 +256,13 @@ namespace CodeWalker.Rendering
         }
         private void DxForm_ResizeBegin(object sender, EventArgs e)
         {
-            beginSize = dxform.Form.ClientSize;
+            beginSize = Surface.ClientSize;
             Resizing = true;
         }
         private void DxForm_ResizeEnd(object sender, EventArgs e)
         {
             Resizing = false;
-            if (dxform.Form.ClientSize != beginSize)
+            if (Surface.ClientSize != beginSize)
             {
                 Resize();
             }
@@ -305,7 +309,7 @@ namespace CodeWalker.Rendering
                 try
                 {
                     context.OutputMerger.SetRenderTargets(depthview, targetview);
-                    context.Rasterizer.SetViewport(0, 0, dxform.Form.ClientSize.Width, dxform.Form.ClientSize.Height);
+                    context.Rasterizer.SetViewport(0, 0, Surface.ClientSize.Width, Surface.ClientSize.Height);
                 }
                 catch (Exception ex)
                 {

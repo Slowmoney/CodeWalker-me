@@ -31,7 +31,8 @@ namespace CodeWalker.World
         public Quaternion Rotation { get; set; } = Quaternion.Identity;
 
 
-        public void Init(string name, GameFileCache gfc, bool hidef = true)
+        /// <param name="cancel">Polled while waiting for the model to load; when it returns true the wait ends and Yft stays null.</param>
+        public void Init(string name, GameFileCache gfc, bool hidef = true, Func<bool> cancel = null)
         {
             Name = name;
             var modelnamel = name.ToLowerInvariant();
@@ -51,6 +52,7 @@ namespace CodeWalker.World
                 Yft = gfc.GetYft(ModelHash);
                 while ((Yft != null) && (!Yft.Loaded))
                 {
+                    if ((cancel != null) && cancel()) { Yft = null; return; }
                     Thread.Sleep(1);//kinda hacky
                     Yft = gfc.GetYft(ModelHash);
                 }
@@ -65,6 +67,7 @@ namespace CodeWalker.World
                     ConvRoofDict = gfc.GetYcd(ycdhash);
                     while ((ConvRoofDict != null) && (!ConvRoofDict.Loaded))
                     {
+                        if ((cancel != null) && cancel()) { ConvRoofDict = null; break; }
                         Thread.Sleep(1);//kinda hacky
                         ConvRoofDict = gfc.GetYcd(ycdhash);
                     }

@@ -281,6 +281,7 @@ namespace CodeWalker
             ShowSelectedExtensionTab(false);
             InitLightTools();
             InitGtaMapOptions();
+            InitStudioMenu();
 
             toolspanellastwidth = ToolsPanel.Width * 2; //default expanded size
 

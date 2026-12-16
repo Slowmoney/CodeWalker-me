@@ -27,6 +27,84 @@ namespace CodeWalker.Project
         public List<string> ContentPaths = new List<string>();
         public Dictionary<uint, string> RequestedYtyps = new Dictionary<uint, string>();   //DLC_ITYP_REQUEST: ytyp name hash -> content.xml
         public List<MloProxyOrder> ProxyOrders = new List<MloProxyOrder>();
+        public HashSet<uint> TimecycleMods = new HashSet<uint>();   //the modifiers of the TIMECYCLEMOD_FILE files of the DLC (and timecycle_mods*.xml next to the project)
+
+        private void ReadTimecycle(string path)
+        {
+            try { ReadTimecycleDoc(XDocument.Load(path)); }
+            catch (Exception) { }
+        }
+
+        private void ReadTimecycleDoc(XDocument doc)
+        {
+            foreach (var m in doc.Descendants("modifier"))
+            {
+                var nm = m.Attribute("name")?.Value;
+                if (!string.IsNullOrWhiteSpace(nm)) TimecycleMods.Add(JenkHash.GenHash(nm.Trim().ToLowerInvariant()));
+            }
+        }
+
+        private static XDocument ParseBytes(byte[] data)
+        {
+            using (var ms = new MemoryStream(data)) return XDocument.Load(ms);
+        }
+
+        /// <summary>
+        /// What the project's own archives hold: a DLC is made of archives (dlc.rpf with content.xml, the nested ones with _manifest.ymf, the timecycle files...),
+        /// and the game reads all of it. The project's files are inside them, so they are looked into too.
+        /// </summary>
+        public void AddFromRpfs(IEnumerable<string> projectPaths)
+        {
+            var rpfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in projectPaths)
+            {
+                string rpf, inner;
+                if (!string.IsNullOrEmpty(p) && ProjectRpf.TrySplit(p, out rpf, out inner)) rpfs.Add(rpf);
+            }
+            foreach (var rpf in rpfs)
+            {
+                List<string> found;
+                try
+                {
+                    found = ProjectRpf.EnumerateFiles(rpf, n =>
+                        n.Equals("_manifest.ymf", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".meta", StringComparison.OrdinalIgnoreCase));
+                }
+                catch (Exception) { continue; }
+                var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   //this archive's files by name (the order files are looked for next to content.xml)
+                foreach (var vp in found)
+                {
+                    string name = Path.GetFileName(vp);
+                    if (!byName.ContainsKey(name)) byName[name] = vp;
+                    if (name.Equals("_manifest.ymf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            var ymf = new YmfFile();
+                            ymf.Load(ProjectRpf.ReadAllBytes(vp), null);
+                            if (ymf.Pso != null) { Manifests.Add(ymf); ManifestPaths.Add(vp); }
+                        }
+                        catch (Exception) { }
+                    }
+                    else if (name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && ((vp.IndexOf("\\timecycle\\", StringComparison.OrdinalIgnoreCase) >= 0) || name.StartsWith("timecycle_mods", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        try { ReadTimecycleDoc(ParseBytes(ProjectRpf.ReadAllBytes(vp))); } catch (Exception) { }
+                    }
+                }
+                foreach (var vp in found.Where(v => Path.GetFileName(v).Equals("content.xml", StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        ReadContentDoc(ParseBytes(ProjectRpf.ReadAllBytes(vp)), vp, name =>
+                        {
+                            string fp;
+                            if (!byName.TryGetValue(name, out fp)) return null;
+                            try { return Tuple.Create(fp, ParseBytes(ProjectRpf.ReadAllBytes(fp))); } catch (Exception) { return null; }
+                        });
+                    }
+                    catch (Exception) { }
+                }
+            }
+        }
 
         public static MloSources Find(IEnumerable<string> filePaths)
         {
@@ -63,12 +141,30 @@ namespace CodeWalker.Project
                 }
                 catch (Exception) { }
             }
+            foreach (var d in dirs)
+            {
+                try { foreach (var f in Directory.GetFiles(d, "timecycle_mods*.xml")) s.ReadTimecycle(f); } catch (Exception) { }
+            }
             return s;
         }
 
         private void ReadContent(string path, List<string> dirs)
         {
-            var doc = XDocument.Load(path);
+            ReadContentDoc(XDocument.Load(path), path, name =>
+            {
+                foreach (var d in dirs)
+                {
+                    var p = System.IO.Path.Combine(d, name);
+                    if (!File.Exists(p)) continue;
+                    try { return Tuple.Create(p, XDocument.Load(p)); } catch (Exception) { return null; }
+                }
+                return null;
+            });
+        }
+
+        //find(file name) gives the path and the parsed document of a file that content.xml names (null: not found)
+        private void ReadContentDoc(XDocument doc, string path, Func<string, Tuple<string, XDocument>> find)
+        {
             ContentPaths.Add(path);
             foreach (var item in doc.Descendants("Item"))
             {
@@ -83,25 +179,25 @@ namespace CodeWalker.Project
                     var h = JenkHash.GenHash(System.IO.Path.GetFileNameWithoutExtension(shortName).ToLowerInvariant());
                     RequestedYtyps[h] = path;
                 }
+                else if (ft == "TIMECYCLEMOD_FILE")
+                {
+                    var f = find(shortName);
+                    if (f != null) ReadTimecycleDoc(f.Item2);
+                }
                 else if (ft == "INTERIOR_PROXY_ORDER_FILE")
                 {
-                    foreach (var d in dirs)
+                    var f = find(shortName);
+                    if (f == null) continue;
+                    try
                     {
-                        var p = System.IO.Path.Combine(d, shortName);
-                        if (!File.Exists(p)) continue;
-                        try
-                        {
-                            var po = new MloProxyOrder { Path = p };
-                            var od = XDocument.Load(p);
-                            var sf = od.Descendants("startFrom").FirstOrDefault();
-                            int v;
-                            if ((sf != null) && int.TryParse(sf.Attribute("value")?.Value ?? sf.Value, out v)) po.StartFrom = v;
-                            foreach (var it in od.Descendants("Item")) if (!string.IsNullOrWhiteSpace(it.Value)) po.Names.Add(it.Value.Trim());
-                            ProxyOrders.Add(po);
-                        }
-                        catch (Exception) { }
-                        break;
+                        var po = new MloProxyOrder { Path = f.Item1 };
+                        var sf = f.Item2.Descendants("startFrom").FirstOrDefault();
+                        int v;
+                        if ((sf != null) && int.TryParse(sf.Attribute("value")?.Value ?? sf.Value, out v)) po.StartFrom = v;
+                        foreach (var it in f.Item2.Descendants("Item")) if (!string.IsNullOrWhiteSpace(it.Value)) po.Names.Add(it.Value.Trim());
+                        ProxyOrders.Add(po);
                     }
+                    catch (Exception) { }
                 }
             }
         }

@@ -266,56 +266,113 @@ namespace CodeWalker.Project
             }
 
             var missing = new Dictionary<string, MissingAsset>(StringComparer.OrdinalIgnoreCase);
-            int done = 0;
-            foreach (var key in order)
+
+            void process(string key, GameFile model)
             {
-                if ((cancelled != null) && cancelled()) break;
                 var inf = info[key];
                 var users = groups[key];
                 try
                 {
-                    GameFile model = WaitFor(() => GetModel(cache, inf.Item1, inf.Item2), cancelled);
-                    if (model != null)
+                    var chain = ModelTextureResolver.GetTxdChain(inf.Item3, cache);
+                    var ytds = new List<YtdFile>();
+                    foreach (var h in chain)
                     {
-                        var chain = ModelTextureResolver.GetTxdChain(inf.Item3, cache);
-                        var ytds = new List<YtdFile>();
-                        foreach (var h in chain)
+                        YtdFile y = null;
+                        if (cache.HasProjectFile(h, GameFileType.Ytd) || (cache.GetYtdEntry(h) != null)) y = (YtdFile)WaitFor(() => cache.GetYtd(h), cancelled);
+                        ytds.Add(y);
+                    }
+                    foreach (var tx in ModelTextureResolver.Resolve(model, chain, ytds, cache))
+                    {
+                        if (!tx.Missing) continue;
+                        MissingAsset m;
+                        if (!missing.TryGetValue(tx.Name, out m))
                         {
-                            YtdFile y = null;
-                            if (cache.HasProjectFile(h, GameFileType.Ytd) || (cache.GetYtdEntry(h) != null)) y = (YtdFile)WaitFor(() => cache.GetYtd(h), cancelled);
-                            ytds.Add(y);
-                        }
-                        foreach (var tx in ModelTextureResolver.Resolve(model, chain, ytds, cache))
-                        {
-                            if (!tx.Missing) continue;
-                            MissingAsset m;
-                            if (!missing.TryGetValue(tx.Name, out m))
+                            m = new MissingAsset
                             {
-                                m = new MissingAsset
-                                {
-                                    Kind = MissingKind.Texture,
-                                    Hash = JenkHash.GenHash((tx.Name ?? "").ToLowerInvariant()),
-                                    Name = tx.Name,
-                                    FileName = tx.Name,
-                                    Target = users[0],
-                                };
-                                missing[tx.Name] = m;
-                            }
-                            m.UseCount++;
-                            if (m.UsedBy.Count < 4) m.UsedBy.Add(users[0].Name + (chain.Count > 0 ? " [" + ModelTextureResolver.HashName(chain[0]) + ".ytd]" : ""));
+                                Kind = MissingKind.Texture,
+                                Hash = JenkHash.GenHash((tx.Name ?? "").ToLowerInvariant()),
+                                Name = tx.Name,
+                                FileName = tx.Name,
+                                Target = users[0],
+                            };
+                            missing[tx.Name] = m;
                         }
+                        m.UseCount++;
+                        if (m.UsedBy.Count < 4) m.UsedBy.Add(users[0].Name + (chain.Count > 0 ? " [" + ModelTextureResolver.HashName(chain[0]) + ".ytd]" : ""));
                     }
                 }
                 catch (Exception)
                 {
                     //a model that doesn't parse is a problem of its own: skip it
                 }
-                done++;
-                progress?.Invoke(done, order.Count);
             }
+
+            PrefetchTxdChains(info.Values.Select(v => v.Item3), cache, cancelled);
+            LoadInOrder(order, key => GetModel(cache, info[key].Item1, info[key].Item2), process, d => progress?.Invoke(d, order.Count), cancelled);
             var res = missing.Values.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
             foreach (var m in res) m.Detail = Describe(m, "model", "", "s");
             return res;
+        }
+
+        /// <summary>
+        /// Gets the files one after another, in order, but with a window of them requested ahead. The cache's worker threads load them in parallel, so asking
+        /// for a file, waiting for it and only then asking for the next leaves every worker but one idle (and every wait is a poll).
+        /// get() returns the file (null: there is none), process() is called for the ones that arrived, in the order of the list;
+        /// a file that takes over 20 s is skipped. progress(done) is called after each one.
+        /// </summary>
+        internal static void LoadInOrder<T>(IList<T> items, Func<T, GameFile> get, Action<T, GameFile> process, Action<int> progress, Func<bool> cancelled, int window = 32)
+        {
+            var active = new List<KeyValuePair<T, DateTime>>(); //the item, when it was first asked for
+            int next = 0, done = 0;
+            while ((next < items.Count) || (active.Count > 0))
+            {
+                if ((cancelled != null) && cancelled()) break;
+                while ((active.Count < window) && (next < items.Count)) active.Add(new KeyValuePair<T, DateTime>(items[next++], DateTime.UtcNow));
+
+                bool progressed = false;
+                while (active.Count > 0)
+                {
+                    var head = active[0];
+                    GameFile f = null;
+                    try { f = get(head.Key); } catch (Exception) { }
+                    bool give = (f == null) || ((DateTime.UtcNow - head.Value).TotalSeconds > 20); //not there at all, or taking too long
+                    if (!give && !ModelTextureResolver.Ready(f)) break; //still loading: the others in the window keep loading meanwhile
+                    active.RemoveAt(0);
+                    if (!give)
+                    {
+                        try { process(head.Key, f); } catch (Exception) { } //a file that doesn't parse is a problem of its own: skip it
+                    }
+                    progress?.Invoke(++done);
+                    progressed = true;
+                }
+                if (active.Count == 0) continue;
+                //keep every request of the window alive (the cache only queues a few loads at a time, the rest has to ask again)
+                for (int i = 1; i < active.Count; i++)
+                {
+                    try { get(active[i].Key); } catch (Exception) { }
+                }
+                if (!progressed) System.Threading.Thread.Sleep(2);
+            }
+        }
+
+        /// <summary>
+        /// Asks the cache for the texture dictionaries that the models use (and their parents) a window at a time, so that they load in parallel.
+        /// Left to the models, each one is only asked for when the first model that needs it is looked at, and then waited for alone:
+        /// with a few hundred big dictionaries that was most of the time of the whole check.
+        /// </summary>
+        internal static void PrefetchTxdChains(IEnumerable<uint> txds, GameFileCache cache, Func<bool> cancelled)
+        {
+            var seen = new HashSet<uint>();
+            var list = new List<uint>();
+            foreach (var txd in txds)
+            {
+                foreach (var h in ModelTextureResolver.GetTxdChain(txd, cache))
+                {
+                    if (!seen.Add(h)) continue;
+                    if (cache.HasProjectFile(h, GameFileType.Ytd) || (cache.GetYtdEntry(h) != null)) list.Add(h);
+                }
+            }
+            LoadInOrder(list, h => cache.GetYtd(h), (h, f) => { }, null, cancelled, 16);
         }
 
         internal static GameFile GetModel(GameFileCache cache, GameFileType type, uint hash)

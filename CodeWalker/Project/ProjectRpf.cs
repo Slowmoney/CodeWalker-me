@@ -162,6 +162,31 @@ namespace CodeWalker.Project
             }
         }
 
+        /// <summary>
+        /// The data as a valid deflate stream made of "stored" (not compressed) blocks. The loaders want the same layout as a loose resource file (RSC7 header
+        /// and deflated data) and inflate it straight away, so deflating it properly only to inflate it again was most of the cost of reading from an archive.
+        /// </summary>
+        private static byte[] Stored(byte[] data)
+        {
+            const int block = 65535;
+            int blocks = Math.Max(1, (data.Length + block - 1) / block);
+            var res = new byte[data.Length + blocks * 5];
+            int o = 0;
+            for (int i = 0, pos = 0; i < blocks; i++)
+            {
+                int len = Math.Min(block, data.Length - pos);
+                res[o++] = (byte)((i == blocks - 1) ? 1 : 0);   //BFINAL, BTYPE 00 (stored)
+                res[o++] = (byte)(len & 0xFF);
+                res[o++] = (byte)(len >> 8);
+                res[o++] = (byte)(~len & 0xFF);
+                res[o++] = (byte)((~len >> 8) & 0xFF);
+                Buffer.BlockCopy(data, pos, res, o, len);
+                o += len;
+                pos += len;
+            }
+            return res;
+        }
+
         public static byte[] ReadAllBytes(string path)
         {
             if (File.Exists(path)) return File.ReadAllBytes(path);
@@ -183,7 +208,7 @@ namespace CodeWalker.Project
             if (res != null)
             {
                 //give it the same layout as a loose resource file: RSC7 header + compressed data
-                data = ResourceBuilder.AddResourceHeader(res, ResourceBuilder.Compress(data));
+                data = ResourceBuilder.AddResourceHeader(res, Stored(data));
             }
             return data;
         }

@@ -23,7 +23,7 @@ namespace CodeWalker.Project.Panels
         private readonly Label statusLabel;
         private readonly ListView list;
         private List<ProjectProblem> problems = new List<ProjectProblem>();
-        private CheckBox dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, mloCheck;
+        private CheckBox dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, mloCheck, yddCheck, lodMeshCheck;
         private int runId;
         private string lastTimings = "";
         private readonly Button exportButton;
@@ -36,7 +36,7 @@ namespace CodeWalker.Project.Panels
             Text = "Problems";
             ClientSize = new Size(900, 420);
 
-            var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(4, 3, 4, 0), WrapContents = true };
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 84, Padding = new Padding(4, 3, 4, 0), WrapContents = true };
             runButton = new Button { Text = "Check the project", AutoSize = true };
             runButton.Click += (s, e) => Run();
             exportButton = new Button { Text = "Export CSV...", AutoSize = true };
@@ -55,9 +55,11 @@ namespace CodeWalker.Project.Panels
             lightsCheck = new CheckBox { Text = "Lights", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
             boundsCheck = new CheckBox { Text = "Bounds", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
             mloCheck = new CheckBox { Text = "Interiors (MLO)", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-            top.Controls.AddRange(new Control[] { runButton, exportButton, lodCheck, assetsCheck, dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, mloCheck, errorsCheck, warningsCheck, infoCheck });
+            yddCheck = new CheckBox { Text = "Drawable dictionaries", Checked = true, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            lodMeshCheck = new CheckBox { Text = "LOD geometry (slow)", Checked = false, AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+            top.Controls.AddRange(new Control[] { runButton, exportButton, lodCheck, assetsCheck, dupCheck, texCheck, collCheck, lightsCheck, boundsCheck, mloCheck, yddCheck, lodMeshCheck, errorsCheck, warningsCheck, infoCheck });
 
-            statusLabel = new Label { Dock = DockStyle.Bottom, Height = 20, Padding = new Padding(6, 3, 6, 0), AutoEllipsis = true, Text = "Press \"Check the project\"" };
+            statusLabel = new Label { Dock = DockStyle.Bottom, Height = 20, Padding = new Padding(6, 3, 6, 0), AutoEllipsis = true, Text = "Tick what to check, then press \"Check the project\". Nothing runs until then." };
 
             list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, GridLines = true };
             list.Columns.Add("Severity", 70);
@@ -97,6 +99,8 @@ namespace CodeWalker.Project.Panels
             if (lightsCheck.Checked) yield return "lights";
             if (boundsCheck.Checked) yield return "bounds";
             if (mloCheck.Checked) yield return "mlo";
+            if (yddCheck.Checked) yield return "ydd";
+            if (lodMeshCheck.Checked) yield return "lodmesh";
         }
 
         public void Run()

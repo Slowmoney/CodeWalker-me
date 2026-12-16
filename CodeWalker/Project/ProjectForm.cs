@@ -124,7 +124,7 @@ namespace CodeWalker.Project
             InitializeComponent();
 
             var viewProblemsMenu = new ToolStripMenuItem("Problems") { Name = "ViewProblemsMenu" };
-            viewProblemsMenu.Click += (s, e) => ShowProblemsPanel(true);
+            viewProblemsMenu.Click += (s, e) => ShowProblemsPanel(false); //only opens it: what to check is picked first, "Check the project" starts it
             ViewMenu.DropDownItems.Add(viewProblemsMenu);
             var viewLightsMenu = new ToolStripMenuItem("Lights") { Name = "ViewLightsMenu" };
             viewLightsMenu.Click += (s, e) => ShowLightsPanel();

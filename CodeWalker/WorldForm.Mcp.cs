@@ -310,7 +310,7 @@ namespace CodeWalker
                 "'textures' (gtxd cycles / missing parents, ytd over 16 MB, no mips, non power of two, alpha shader on a texture without alpha), 'collision' (ybn count, ybn materials missing from materials.dat, ybn nothing stands in, large models with no collision), " +
                 "'lights' (never-on lights, a culling plane that cuts the light itself, likely leaks, black vertex colours with no light near) and 'bounds' (ymap extents that don't cover the entities, archetype bounding box smaller than the model). Optionally restrict to a place with x, y, z and radius.",
                 McpSchema.Obj(new Dictionary<string, object> {
-                    { "checks", new Dictionary<string, object> { { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } }, { "description", "Which checks to run: lod, assets, duplicates, textures, collision, lights, bounds (default: all)" } } },
+                    { "checks", new Dictionary<string, object> { { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } }, { "description", "Which checks to run: lod, assets, duplicates, textures, collision, lights, bounds, mlo, ydd, lodmesh (default: all but lodmesh, which is slow)" } } },
                     { "x", S("number", "Centre of the area (GTA coordinates), with y, z and radius") },
                     { "y", S("number", "") },
                     { "z", S("number", "") },

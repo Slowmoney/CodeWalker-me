@@ -12,6 +12,11 @@ namespace CodeWalker.Project
     {
         public List<YbnFile> Ybn = new List<YbnFile>();
         public List<YtdFile> Ytd = new List<YtdFile>();
+        public List<YddFile> Ydd = new List<YddFile>();
+        public List<YdrFile> Ydr = new List<YdrFile>();
+        public List<YftFile> Yft = new List<YftFile>();
+        public List<string> Paths = new List<string>();   //the paths of all the project's files: the gfx movies of the interiors are looked for next to them
+        public List<GfxSource> Gfx;                       //the int<hash>.gfx movies found (null: not looked for yet)
         public MloSources Mlo = new MloSources();   //the manifest and content.xml found next to the files (for the "mlo" checks)
 
         public static ProjectFileSet From(ProjectFile p)
@@ -20,11 +25,16 @@ namespace CodeWalker.Project
             if (p == null) return s;
             s.Ybn = p.YbnFiles.ToList();
             s.Ytd = p.YtdFiles.ToList();
+            s.Ydd = p.YddFiles.ToList();
+            s.Ydr = p.YdrFiles.ToList();
+            s.Yft = p.YftFiles.ToList();
             var paths = new List<string>();
             paths.AddRange(p.YmapFiles.Select(f => f.FilePath));
             paths.AddRange(p.YtypFiles.Select(f => f.FilePath));
             paths.AddRange(p.YbnFiles.Select(f => f.FilePath));
             try { s.Mlo = MloSources.Find(paths); } catch (Exception) { }
+            try { s.Mlo.AddFromRpfs(paths); } catch (Exception) { }
+            s.Paths = paths.Concat(p.YdrFiles.Select(f => f.FilePath)).Concat(p.YddFiles.Select(f => f.FilePath)).Concat(p.YftFiles.Select(f => f.FilePath)).Concat(p.YtdFiles.Select(f => f.FilePath)).Where(x => !string.IsNullOrEmpty(x)).ToList();
             return s;
         }
     }
@@ -69,30 +79,43 @@ namespace CodeWalker.Project
         private static Dictionary<Archetype, DrawableBase> LoadDrawables(IEnumerable<Archetype> archetypes, GameFileCache cache, Func<bool> cancelled, double maxSeconds = 25)
         {
             var res = new Dictionary<Archetype, DrawableBase>();
-            var all = new List<Archetype>(archetypes.Where(a => a != null).Distinct());
+            //(an archetype whose model doesn't exist anywhere never loads, and the cache answers "not yet" for that just as for one that is still loading: waiting
+            //for it would burn the whole time limit, for a window of them at once)
+            var all = new List<Archetype>(archetypes.Where(a => (a != null) && ModelExists(a, cache)).Distinct());
             //Not all at once: every request takes the cache's lock and queues a load on the worker threads, and a few thousand of them at a time
-            //starve the render thread and the machine. A small batch, polled gently, keeps the map view smooth.
-            const int batch = 48;
-            for (int i = 0; i < all.Count; i += batch)
+            //starve the render thread and the machine. A window of them is asked for, polled gently, and a finished one makes room for the next
+            //(batches that wait for their slowest model left the workers idle).
+            const int window = 64;
+            var active = new List<KeyValuePair<Archetype, DateTime>>();
+            int next = 0;
+            while ((next < all.Count) || (active.Count > 0))
             {
-                var started = DateTime.UtcNow;   //the time limit is per batch
-                var todo = all.Skip(i).Take(batch).ToList();
-                while (todo.Count > 0)
+                if ((cancelled != null) && cancelled()) return res;
+                while ((active.Count < window) && (next < all.Count)) active.Add(new KeyValuePair<Archetype, DateTime>(all[next++], DateTime.UtcNow));
+                bool progressed = false;
+                for (int i = 0; i < active.Count; i++)
                 {
-                    var next = new List<Archetype>();
-                    foreach (var a in todo)
-                    {
-                        var d = cache.TryGetDrawable(a);
-                        if (d != null) res[a] = d; else next.Add(a);
-                    }
-                    todo = next;
-                    if (todo.Count == 0) break;
-                    if ((cancelled != null) && cancelled()) return res;
-                    if ((DateTime.UtcNow - started).TotalSeconds > maxSeconds) return res;
-                    System.Threading.Thread.Sleep(40);
+                    var d = cache.TryGetDrawable(active[i].Key);
+                    if (d != null) res[active[i].Key] = d;
+                    else if ((DateTime.UtcNow - active[i].Value).TotalSeconds <= maxSeconds) continue; //still loading
+                    active.RemoveAt(i--);
+                    progressed = true;
                 }
+                if (!progressed) System.Threading.Thread.Sleep(15);
             }
             return res;
+        }
+
+        /// <summary>Whether a file for the archetype's drawable exists at all (in the project or the game): the same places TryGetDrawable looks in</summary>
+        private static bool ModelExists(Archetype a, GameFileCache cache)
+        {
+            uint h = a.Hash;
+            if (a.DrawableDict != 0)
+            {
+                if (cache.HasProjectFile(a.DrawableDict, GameFileType.Ydd) || (cache.GetYddEntry(a.DrawableDict) != null)) return true;
+            }
+            if (cache.HasProjectFile(h, GameFileType.Ydr) || (cache.GetYdrEntry(h) != null)) return true;
+            return cache.HasProjectFile(h, GameFileType.Yft) || (cache.GetYftEntry(h) != null);
         }
 
         private static DrawableModel[] HighModels(DrawableBase d)
@@ -422,22 +445,22 @@ namespace CodeWalker.Project
             //-- project ytds: size, mips, power of two
             foreach (var y in files.Ytd)
             {
-                if ((cancelled != null) && cancelled()) return res;
                 string fname = ShortName(y);
                 long size = 0;
                 try { if (!string.IsNullOrEmpty(y.FilePath) && File.Exists(y.FilePath)) size = new FileInfo(y.FilePath).Length; } catch { }
                 if (size == 0) size = y.RpfFileEntry?.GetFileSize() ?? 0;
                 if (size > 16L * 1024 * 1024)
                     res.Add(new ProjectProblem { Check = "textures.size", Severity = ProblemSeverity.Warning, File = fname, Name = fname, Target = y, Text = "the texture dictionary is " + (size / 1048576) + " MB: over 16 MB it streams badly" });
-                var dict = y.TextureDict;
-                if (dict == null)
-                {
-                    uint h = JenkHash.GenHash(Path.GetFileNameWithoutExtension(fname).ToLowerInvariant());
-                    var loaded = (YtdFile)MissingAssetScanner.WaitFor(() => cache.GetYtd(h), cancelled);
-                    dict = loaded?.TextureDict;
-                }
-                var texs = dict?.Textures?.data_items;
-                if (texs == null) continue;
+            }
+            MissingAssetScanner.LoadInOrder(files.Ytd, y =>
+            {
+                if (y.TextureDict != null) return y; //already parsed
+                return cache.GetYtd(JenkHash.GenHash(Path.GetFileNameWithoutExtension(ShortName(y)).ToLowerInvariant()));
+            }, (y, loaded) =>
+            {
+                string fname = ShortName(y);
+                var texs = (loaded as YtdFile)?.TextureDict?.Textures?.data_items;
+                if (texs == null) return;
                 foreach (var t in texs)
                 {
                     if (t == null) continue;
@@ -446,21 +469,25 @@ namespace CodeWalker.Project
                     if ((t.Levels <= 1) && (Math.Max(t.Width, t.Height) > 4))
                         res.Add(new ProjectProblem { Check = "textures.mips", Severity = ProblemSeverity.Info, File = fname, Name = t.Name, Target = y, Text = "no mipmaps (" + t.Width + "x" + t.Height + "): it shimmers and blurs badly at a distance" });
                 }
-            }
+            }, null, cancelled);
 
             //-- shaders with alpha on textures without alpha
             var done = new HashSet<string>();
-            int n = 0;
+            var work = new List<Tuple<GameFileType, uint, uint, Archetype>>();
             foreach (var a in archetypes)
             {
-                if ((cancelled != null) && cancelled()) break;
                 GameFileType type; uint mhash, txd;
                 if (!TryProjectModel(a, cache, out type, out mhash, out txd)) continue;
                 if (!done.Add(type + ":" + mhash + ":" + txd)) continue;
-                if ((++n % 25) == 1) progress?.Invoke("Shader alpha: model " + n);
-                var model = MissingAssetScanner.WaitFor(() => MissingAssetScanner.GetModel(cache, type, mhash), cancelled);
-                if (model == null) continue;
-                var chain = ModelTextureResolver.GetTxdChain(txd, cache);
+                work.Add(Tuple.Create(type, mhash, txd, a));
+            }
+            MissingAssetScanner.PrefetchTxdChains(work.Select(w => w.Item3), cache, cancelled);
+            int n = 0;
+            MissingAssetScanner.LoadInOrder(work, w => MissingAssetScanner.GetModel(cache, w.Item1, w.Item2), (w, model) =>
+            {
+                var a = w.Item4;
+                if ((++n % 25) == 1) progress?.Invoke("Shader alpha: model " + n + " / " + work.Count);
+                var chain = ModelTextureResolver.GetTxdChain(w.Item3, cache);
                 var ytds = new List<YtdFile>();
                 foreach (var h in chain)
                 {
@@ -479,7 +506,7 @@ namespace CodeWalker.Project
                         Text = "shader " + t.Shader + " needs alpha but the texture is " + t.Tex.Format.ToString().Replace("D3DFMT_", "") + " (no alpha channel): black or solid squares in the game",
                     });
                 }
-            }
+            }, null, cancelled);
             return res;
         }
 
@@ -516,6 +543,21 @@ namespace CodeWalker.Project
             }
 
             var boxes = new List<Tuple<Vector3, Vector3>>();
+            //the collision of an interior has nothing of the map around it to belong to: the ones the manifest lists, and the ones named like an MLO
+            var interiorYbn = new HashSet<uint>();
+            if (files.Mlo != null)
+                foreach (var m in files.Mlo.Manifests)
+                {
+                    if (m.Interiors == null) continue;
+                    foreach (var i in m.Interiors)
+                    {
+                        interiorYbn.Add((uint)i.Interior.Name);
+                        if (i.Bounds != null) foreach (var x in i.Bounds) interiorYbn.Add(x.Hash);
+                    }
+                }
+            if (ytyps != null)
+                foreach (var yt in ytyps)
+                    if (yt?.AllArchetypes != null) foreach (var a in yt.AllArchetypes) if (a is MloArchetype) interiorYbn.Add(a.Hash.Hash);
             bool matsKnown = (BoundsMaterialTypes.Materials != null) && (BoundsMaterialTypes.Materials.Count > 0);
             foreach (var y in files.Ybn)
             {
@@ -551,7 +593,7 @@ namespace CodeWalker.Project
                         foreach (var e in l)
                             if ((e.Position.X >= mn.X) && (e.Position.X <= mx.X) && (e.Position.Y >= mn.Y) && (e.Position.Y <= mx.Y) && (e.Position.Z >= mn.Z) && (e.Position.Z <= mx.Z)) { any = true; break; }
                     }
-                if (!any && (ents.Count > 0))
+                if (!any && (ents.Count > 0) && !interiorYbn.Contains(JenkHash.GenHash(Path.GetFileNameWithoutExtension(fname).ToLowerInvariant())))
                     res.Add(new ProjectProblem { Check = "collision.orphan", Severity = ProblemSeverity.Info, File = fname, Name = fname, Target = y, Position = (b.BoxMin + b.BoxMax) * 0.5f, Text = "no entity of the project is in this collision's area (fine if it patches the game's map)" });
             }
 
@@ -559,7 +601,8 @@ namespace CodeWalker.Project
             if ((cache != null) && cache.IsInited)
             {
                 var archs = ytyps.Where(y => y.AllArchetypes != null).SelectMany(y => y.AllArchetypes).Where(a => a != null).ToList();
-                var drawables = LoadDrawables(archs.Where(a => ents.Any(e => e.Archetype == a)), cache, cancelled, 10);
+                var used = new HashSet<Archetype>(ents.Where(e => e.Archetype != null).Select(e => e.Archetype));
+                var drawables = LoadDrawables(archs.Where(a => used.Contains(a)), cache, cancelled, 10);
                 var noBound = new HashSet<Archetype>();
                 foreach (var kv in drawables)
                 {

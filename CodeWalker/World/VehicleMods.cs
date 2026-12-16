@@ -60,6 +60,9 @@ namespace CodeWalker.World
         /// <summary>True when the geometry came from a separate .yft rather than the fragment.</summary>
         public bool IsExternal { get; set; }
 
+        /// <summary>Stock bones/parts (carcols turnOffBones) this option replaces when it is fitted.</summary>
+        public List<string> TurnOffBones { get; set; } = new List<string>();
+
         public override string ToString()
         {
             return string.IsNullOrEmpty(Label) ? (ModelName ?? "(none)") : Label;
@@ -409,6 +412,7 @@ namespace CodeWalker.World
                         Bone = mod.bone,
                         BoneName = bonename,
                         Drawable = drawable,
+                        TurnOffBones = (mod.turnOffBones ?? new CVehicleMod_3635907608[0]).Select(x => x.ToString()).ToList(),
                     };
 
                     if (drawable != null)

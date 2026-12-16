@@ -84,6 +84,7 @@ namespace CodeWalker
         VehicleMods CurrentMods = null;
         List<ComboBox> ModComboBoxes = new List<ComboBox>();
         bool applyingMods = false;
+        CodeWalker.Studio.VehicleModApplier ModApplier = null;
 
 
 
@@ -97,6 +98,8 @@ namespace CodeWalker
             timecycle = Renderer.timecycle;
             weather = Renderer.weather;
             clouds = Renderer.clouds;
+
+            ModApplier = new CodeWalker.Studio.VehicleModApplier(GameFileCache, Renderer, LogError);
 
             initedOk = Renderer.Init();
 
@@ -758,17 +761,8 @@ namespace CodeWalker
             ModsPanel.Controls.Clear();
             CurrentMods = null;
 
-            //drop any mod parts left over from the previous vehicle.
-            lock (Renderer.RenderSyncRoot)
-            {
-                Renderer.VehicleExtraParts.Clear();
-                Renderer.VehiclePartBones.Clear(); //bone attachments are per vehicle
-                Renderer.SelectionDrawableDrawFlags.Clear();
-
-                //the hidden-geometry set is per vehicle, so it can't carry over either.
-                Renderer.VehicleHiddenGeometries.Clear();
-                Renderer.VehicleHiddenGeometriesOwner = 0;
-            }
+            //drop any mod parts left over from the previous vehicle (renderer state is per vehicle).
+            ModApplier.Load(null);
             UpdateHideStockButtonText();
 
             var vehicle = SelectedVehicle;
@@ -785,7 +779,7 @@ namespace CodeWalker
             try
             {
                 //The loader must be supplied BEFORE Build, because that's when parts are resolved.
-                mods = VehicleMods.Build(vehicle, GameFileCache, LoadModPartDrawable);
+                mods = ModApplier.Load(vehicle);
             }
             catch (Exception ex)
             {
@@ -951,114 +945,7 @@ namespace CodeWalker
         /// </summary>
         private void ApplyModSelection()
         {
-            var mods = CurrentMods;
-            if (mods == null) return;
-
-            lock (Renderer.RenderSyncRoot)
-            {
-                //hide every part that IS in the fragment, then re-enable the chosen ones.
-                foreach (var part in mods.PartsByName.Values)
-                {
-                    Renderer.SelectionDrawableDrawFlags[part] = false;
-                }
-
-                //selected parts that live in the fragment are switched on.
-                //selected parts that live in separate files are collected as extras instead.
-                var infrag = new HashSet<DrawableBase>(mods.PartsByName.Values);
-                var extras = new List<DrawableBase>();
-
-                foreach (var slot in mods.Slots)
-                {
-                    var opt = slot.Selected;
-                    if ((opt == null) || (opt.Drawable == null)) continue;
-
-                    if (infrag.Contains(opt.Drawable) && !opt.IsExternal)
-                    {
-                        Renderer.SelectionDrawableDrawFlags[opt.Drawable] = true;
-                    }
-                    else
-                    {
-                        extras.Add(opt.Drawable); //external .yft part, drawn alongside the vehicle
-
-                        //Parts bound to a real bone (bumper_f, exhaust_3, ...) are authored around
-                        //their own origin and need the car's bone matrix to land correctly. Parts
-                        //bound to chassis are already in vehicle space, so no entry is stored.
-                        if (opt.NeedsBoneTransform && !string.IsNullOrEmpty(opt.BoneName))
-                        {
-                            Renderer.VehiclePartBones[opt.Drawable] = opt.BoneName;
-                        }
-                        else
-                        {
-                            Renderer.VehiclePartBones.Remove(opt.Drawable);
-                        }
-                    }
-                }
-
-                var key = (uint)(SelectedVehicle?.NameHash ?? 0);
-                if (extras.Count > 0)
-                {
-                    Renderer.VehicleExtraParts[key] = extras;
-                }
-                else
-                {
-                    Renderer.VehicleExtraParts.Remove(key);
-                }
-            }
-        }
-
-        //cache of mod part drawables, so re-opening a vehicle doesn't re-parse them.
-        Dictionary<uint, DrawableBase> ModPartCache = new Dictionary<uint, DrawableBase>();
-
-        /// <summary>
-        /// Loads a vehicle mod part from the game's yft index.
-        ///
-        /// Base-game cars store each mod part as a separate .yft file whose name matches the
-        /// carcols modelName (e.g. "yose_wing_a.yft").
-        ///
-        /// The file is read directly rather than through GameFileCache.GetYft. That path
-        /// enqueues the file for the background content thread, which loads only ONE item per
-        /// frame and drops any request older than 0.5s - so resolving 60+ parts that way mostly
-        /// timed out and every option came back with no geometry.
-        /// </summary>
-        private DrawableBase LoadModPartDrawable(uint hash, string name)
-        {
-            DrawableBase cached;
-            if (ModPartCache.TryGetValue(hash, out cached)) return cached;
-
-            try
-            {
-                var entry = GameFileCache.GetYftEntry(hash);
-                if (entry == null)
-                {
-                    //fall back to hashing the resolved name, in case casing differs.
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        entry = GameFileCache.GetYftEntry(JenkHash.GenHash(name));
-                    }
-                }
-                if (entry == null) return null;
-
-                var data = entry.File.ExtractFile(entry);
-                if (data == null) return null;
-
-                var yft = RpfFile.GetFile<YftFile>(entry, data);
-                var drawable = yft?.Fragment?.Drawable;
-                if (drawable != null)
-                {
-                    ModPartCache[hash] = drawable;
-                }
-                return drawable;
-            }
-            catch (Exception ex)
-            {
-                LogError("Mod part load failed (" + name + "): " + ex.Message);
-                return null;
-            }
-        }
-
-        private void ClearModPartCache()
-        {
-            ModPartCache.Clear();
+            ModApplier.Apply(SelectedVehicle);
         }
 
         /// <summary>
@@ -1079,47 +966,14 @@ namespace CodeWalker
                 UpdateStatus("No vehicle selected");
                 return;
             }
-
-            var drawable = vehicle.Yft.Fragment?.Drawable;
-            if (drawable == null)
+            if (vehicle.Yft.Fragment?.Drawable == null)
             {
                 UpdateStatus("Vehicle has no body drawable");
                 return;
             }
 
-            lock (Renderer.RenderSyncRoot)
-            {
-                bool currentlyHidden = (Renderer.VehicleHiddenGeometriesOwner == (uint)vehicle.NameHash) &&
-                                       (Renderer.VehicleHiddenGeometries.Count > 0);
-
-                Renderer.VehicleHiddenGeometries.Clear();
-
-                if (currentlyHidden)
-                {
-                    Renderer.VehicleHiddenGeometriesOwner = 0;
-                }
-                else
-                {
-                    //hide every geometry of the body shell, across all its LOD models.
-                    if (drawable.AllModels != null)
-                    {
-                        foreach (var model in drawable.AllModels)
-                        {
-                            if (model?.Geometries == null) continue;
-                            foreach (var geom in model.Geometries)
-                            {
-                                if (geom != null)
-                                {
-                                    Renderer.VehicleHiddenGeometries.Add(geom);
-                                }
-                            }
-                        }
-                    }
-                    Renderer.VehicleHiddenGeometriesOwner = (uint)vehicle.NameHash;
-                }
-
-                UpdateHideStockButtonText();
-            }
+            ModApplier.SetHideStock(!ModApplier.IsStockBodyHidden(vehicle), vehicle);
+            UpdateHideStockButtonText();
 
             UpdateStatus(Renderer.VehicleHiddenGeometries.Count > 0
                 ? "Stock body hidden (" + Renderer.VehicleHiddenGeometries.Count + " geometries)"

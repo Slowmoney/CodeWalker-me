@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 using CodeWalker.Studio;
 
@@ -29,7 +31,16 @@ namespace CodeWalker
                 return;
             }
             studioForm = new StudioForm(gameFileCache, Data);
+            studioForm.ProjectVehicleSource = ProjectVehicleNames;
             studioForm.Show(this);
+        }
+
+        /// <summary>The vehicles of the open project (a pack opened in Project form), for the Studio list.</summary>
+        private IEnumerable<string> ProjectVehicleNames()
+        {
+            var pf = ProjectForm?.CurrentProjectFile;
+            if (pf == null) return new string[0];
+            return ProjectVehicles.Names(pf.YftFiles.ToList()).ToList();
         }
     }
 }

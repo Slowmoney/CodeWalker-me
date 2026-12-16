@@ -75,6 +75,24 @@ namespace CodeWalker.Studio
 
         private string PathOf(string name) { return Path.Combine(cacheDir, name + "." + key + ".png"); }
 
+        /// <summary>Names whose pictures are kept in memory only (a model from the open project changes without gta5.exe changing).</summary>
+        public Func<string, bool> MemoryOnly;
+
+        private bool IsMemoryOnly(string name) { var f = MemoryOnly; return (f != null) && f(name); }
+
+        /// <summary>Drops the pictures of these names (memory and the "failed" mark) so that they are made again when asked for.</summary>
+        public void Forget(IEnumerable<string> names)
+        {
+            if (names == null) return;
+            foreach (var n in names)
+            {
+                var name = (n ?? "").ToLowerInvariant();
+                Image img;
+                if (memory.TryRemove(name, out img)) img.Dispose();
+                lock (sync) { failed.Remove(name); missingOnDisk.Remove(name); }
+            }
+        }
+
         /// <summary>The picture if it is in memory or on disk; null otherwise (then <see cref="Request"/> it). Never renders.</summary>
         public Image TryGet(string name)
         {
@@ -82,6 +100,7 @@ namespace CodeWalker.Studio
             name = name.ToLowerInvariant();
             Image img;
             if (memory.TryGetValue(name, out img)) return img;
+            if (IsMemoryOnly(name)) return null;
             lock (sync) { if (missingOnDisk.Contains(name)) return null; }
             try
             {
@@ -172,21 +191,23 @@ namespace CodeWalker.Studio
             var v = new Vehicle();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Func<bool> giveUp = () => disposed || clock.Elapsed.TotalSeconds > 30;      //closed, or the model never loads
-            v.Init(name, gfc, true, giveUp);
-            if ((v.InitData != null) && (v.Yft == null) && !giveUp()) v.Init(name, gfc, false, giveUp);
+            VehicleLoader.Init(v, name, gfc, true, giveUp);
             if (disposed) return;
-            if ((v.InitData == null) || (v.Yft == null)) { Fail(name, (v.InitData == null) ? "unknown vehicle" : "no model file"); return; }
+            if (v.Yft == null) { Fail(name, (v.InitData == null) ? "unknown vehicle" : "no model file"); return; }
 
             using (var bmp = h.Draw(v, () => disposed))
             {
                 if (disposed) return;
                 if (bmp == null) { Fail(name, "nothing was drawn"); return; }
-                Directory.CreateDirectory(cacheDir);
-                var path = PathOf(name);
-                var tmp = path + ".tmp";
-                bmp.Save(tmp, ImageFormat.Png);
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(tmp, path);
+                if (!IsMemoryOnly(name))
+                {
+                    Directory.CreateDirectory(cacheDir);
+                    var path = PathOf(name);
+                    var tmp = path + ".tmp";
+                    bmp.Save(tmp, ImageFormat.Png);
+                    if (File.Exists(path)) File.Delete(path);
+                    File.Move(tmp, path);
+                }
                 memory[name] = new Bitmap(bmp);
             }
             Interlocked.Increment(ref rendersDone);

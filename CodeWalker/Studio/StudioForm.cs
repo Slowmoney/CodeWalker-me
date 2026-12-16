@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -51,6 +52,22 @@ namespace CodeWalker.Studio
         public Renderer Renderer { get; private set; }
         public StudioState State { get; } = new StudioState();
         public VehicleCatalog Catalog { get; private set; }
+
+        /// <summary>Model names of the vehicles in the open project (set by the main window; null = no project source).</summary>
+        public Func<IEnumerable<string>> ProjectVehicleSource
+        {
+            get { return Catalog.ProjectSource; }
+            set { Catalog.ProjectSource = value; RefreshProjectVehicles(); }
+        }
+
+        /// <summary>Adds / drops the project's vehicles in the list; pictures of project models are made again when they changed.</summary>
+        public void RefreshProjectVehicles()
+        {
+            var before = Catalog.Entries.Where(e => e.Source == "project").Select(e => e.Name).ToList();
+            if (!Catalog.RefreshProject()) return;
+            var now = Catalog.Entries.Where(e => e.Source == "project").Select(e => e.Name);
+            Thumbs?.Forget(before.Concat(now));
+        }
         public BrowserPanel Browser { get; private set; }
         public ThumbnailService Thumbs { get; private set; }
 
@@ -189,6 +206,8 @@ namespace CodeWalker.Studio
             Thumbs = new ThumbnailService(gfc, loop, ThumbnailDir, ThumbnailService.BuildKey(gfc.GetGTAFolder()));
             Browser.ThumbnailProvider = n => { var img = Thumbs.TryGet(n); if (img == null) Thumbs.Request(n); return img; };
             Thumbs.Ready += n => PostUi(Browser.InvalidateRows);
+            Thumbs.MemoryOnly = n => Catalog.IsProject(n);
+            Activated += (s, e) => RefreshProjectVehicles();    //the project may have changed while another window was in front
             DockHost.DockLeftPortion = 320;
             PaintPanel = new PaintPanel(this);
             RegisterPanel(PaintPanel, DockState.DockRight);
@@ -533,7 +552,7 @@ namespace CodeWalker.Studio
             if (string.IsNullOrWhiteSpace(name)) return;
             name = name.Trim().ToLowerInvariant();
             if (!Gfc.IsInited) { SelectWhenCacheReady(name); return; }
-            if (Gfc.VehiclesInitDict != null && !Gfc.VehiclesInitDict.ContainsKey(JenkHash.GenHash(name)))
+            if (Gfc.VehiclesInitDict != null && !Gfc.VehiclesInitDict.ContainsKey(JenkHash.GenHash(name)) && !VehicleLoader.HasProjectModel(Gfc, name))
             {
                 //a name that isn't a vehicle must not touch anything: changing State.VehicleName would wipe the variant of the car that is shown
                 JenkIndex.Ensure(name);
@@ -587,10 +606,9 @@ namespace CodeWalker.Studio
                 bool hi = State.HighDetail;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 Func<bool> giveUp = () => gen != loadGeneration || !formOpen || clock.Elapsed.TotalSeconds > 30;    //superseded, closed, or the model never loads
-                v.Init(name, Gfc, hi, giveUp);
-                if ((v.InitData != null) && (v.Yft == null) && hi && !giveUp()) v.Init(name, Gfc, false, giveUp);   //no _hi model: use the normal one
+                VehicleLoader.Init(v, name, Gfc, hi, giveUp);          //a game vehicle, or a model that only the project has
                 if (gen != loadGeneration) return;
-                if ((v.InitData == null) || (v.Yft == null))
+                if (v.Yft == null)
                 {
                     Fail(name, (v.InitData == null) ? "unknown vehicle" : (clock.Elapsed.TotalSeconds > 30 ? "the model did not load in time" : "no model file"), gen);
                     return;
@@ -687,7 +705,7 @@ namespace CodeWalker.Studio
         private void ReloadForLod()
         {
             var v = currentVehicle;
-            if (v == null || v.InitData == null || string.IsNullOrEmpty(State.VehicleName)) return;   //a bare .yft has only the one detail level
+            if (v == null || (v.InitData == null && !VehicleLoader.IsProject(v)) || string.IsNullOrEmpty(State.VehicleName)) return;   //a bare .yft has only the one detail level
             SelectVehicle(State.VehicleName);
         }
 

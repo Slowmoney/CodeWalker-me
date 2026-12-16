@@ -11,7 +11,7 @@ namespace CodeWalker.Studio
         public string Make;          //display make ("Truffade"), falls back to the raw key
         public string DisplayName;   //display name ("Adder"), falls back to gameName
         public string VehicleClass;  //"VC_SUPER" etc, may be empty
-        public string Source;        //"game" for now: VehiclesInitDict doesn't record which archive an entry came from
+        public string Source;        //"game" (VehiclesInitDict doesn't record which archive an entry came from) or "project" (a .yft of the open project)
     }
 
     /// <summary>
@@ -34,6 +34,11 @@ namespace CodeWalker.Studio
         public IReadOnlyList<VehicleEntry> Entries { get { return entries; } }
         public bool Ready { get { return ready; } }
         public Action<string> ErrorLog;
+
+        /// <summary>Model names of the vehicles in the open project (a pack opened in Project form). Read on the caller's thread by <see cref="RefreshProject"/>.</summary>
+        public Func<IEnumerable<string>> ProjectSource;
+        private IReadOnlyList<VehicleEntry> gameEntries = Empty;
+        private string[] projectNames = new string[0];
         /// <summary>Raised (on a data loop thread) each time a new snapshot is published.</summary>
         public event Action Updated;
 
@@ -63,10 +68,54 @@ namespace CodeWalker.Studio
         /// <summary>Replaces the list directly (used for hand-made lists, e.g. in tests, and later for non-game sources).</summary>
         public void Publish(IReadOnlyList<VehicleEntry> list)
         {
-            entries = list ?? Empty;
-            lock (sync) { scheduled = false; ready = true; }
+            lock (sync)
+            {
+                gameEntries = list ?? Empty;
+                entries = Combine();
+                scheduled = false; ready = true;
+            }
             var h = Updated;
             if (h != null) h();
+        }
+
+        /// <summary>
+        /// Re-reads <see cref="ProjectSource"/> and adds the project's vehicles to the list (a name the game already has is not listed twice).
+        /// Cheap; call it when the window comes to the front. Returns true when the project's vehicles changed. Raises Updated then.
+        /// </summary>
+        public bool RefreshProject()
+        {
+            var src = ProjectSource;
+            if (src == null) return false;
+            string[] names;
+            try { names = (src() ?? new string[0]).Where(n => !string.IsNullOrEmpty(n)).Select(n => n.ToLowerInvariant()).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(); }
+            catch (Exception ex) { ErrorLog?.Invoke("Project vehicles: " + ex.Message); return false; }
+            lock (sync)
+            {
+                if (names.SequenceEqual(projectNames)) return false;
+                projectNames = names;
+                if (!ready) return true;            //the first Publish takes them in
+                entries = Combine();
+            }
+            var h = Updated;
+            if (h != null) h();
+            return true;
+        }
+
+        /// <summary>True when this model name is one of the open project's vehicles.</summary>
+        public bool IsProject(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            lock (sync) return Array.IndexOf(projectNames, name.ToLowerInvariant()) >= 0;
+        }
+
+        private IReadOnlyList<VehicleEntry> Combine()      //call under sync
+        {
+            if (projectNames.Length == 0) return gameEntries;
+            var have = new HashSet<string>(gameEntries.Select(e => e.Name), StringComparer.OrdinalIgnoreCase);
+            var all = gameEntries.ToList();
+            foreach (var n in projectNames)
+                if (!have.Contains(n)) all.Add(new VehicleEntry { Name = n, Make = "(проект)", DisplayName = n, VehicleClass = "", Source = "project" });
+            return all.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         private void Build()

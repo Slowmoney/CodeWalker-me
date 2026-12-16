@@ -300,6 +300,7 @@ namespace CodeWalker.Rendering
             dxman.ClearRenderTarget(context);
 
             shaders.BeginFrame(context, currentRealTime, currentElapsedTime);
+            if (shaders.Basic != null) shaders.Basic.Paint = Paint;
 
             shaders.EnsureShaderTextures(gameFileCache, renderableCache);
 
@@ -3932,6 +3933,9 @@ namespace CodeWalker.Rendering
         /// bansh2_bumf2's raw bounds, which Rockstar had already pre-baked. Parts absent from
         /// this dictionary are drawn with just the vehicle's entity transform.
         /// </summary>
+        /// <summary>Vehicle paint preview applied to paint/interior/dash shaders while Enabled (Studio).</summary>
+        public VehiclePaint Paint = new VehiclePaint();
+
         public Dictionary<DrawableBase, string> VehiclePartBones = new Dictionary<DrawableBase, string>();
 
         /// <summary>

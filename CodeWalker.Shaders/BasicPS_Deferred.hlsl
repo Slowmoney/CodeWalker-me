@@ -51,6 +51,10 @@ PS_OUTPUT main(VS_OUTPUT input)
     {
         c.rgb *= input.Tint.rgb;
     }
+    if (PaintColor.w > 0)
+    {
+        c.rgb *= PaintColor.rgb;
+    }
     if ((IsDecal == 1) || (IsDecal >= 3))
     {
         c.a *= input.Colour0.a;

@@ -47,6 +47,10 @@ float4 main(VS_OUTPUT input) : SV_TARGET
     {
         c.rgb *= input.Tint.rgb;
     }
+    if (PaintColor.w > 0)
+    {
+        c.rgb *= PaintColor.rgb;
+    }
     if (IsDecal == 1)
     {
         c.a *= input.Colour0.a;

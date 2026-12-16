@@ -76,6 +76,7 @@ namespace CodeWalker.Rendering
         public float wetnessMultiplier;
         public uint SpecOnly;
         public Vector4 TextureAlphaMask;
+        public Vector4 PaintColor;
     }
     public struct BasicShaderInstGlobalMatrix
     {
@@ -601,6 +602,31 @@ namespace CodeWalker.Rendering
             VSModelVars.SetVSCBuffer(context, 3);
         }
 
+        /// <summary>Vehicle paint preview: set by the Renderer each frame (null / Enabled=false = stock look).</summary>
+        public VehiclePaint Paint;
+
+        private static readonly HashSet<uint> PaintShaderHashes = Hashes("vehicle_paint1", "vehicle_paint2", "vehicle_paint3", "vehicle_paint3_lvr", "vehicle_paint4", "vehicle_paint4_emissive", "vehicle_paint4_enveff", "vehicle_paint5_enveff", "vehicle_paint6", "vehicle_paint7", "vehicle_paint7_enveff", "vehicle_paint8", "vehicle_paint9");
+        private static readonly HashSet<uint> InteriorShaderHashes = Hashes("vehicle_interior", "vehicle_interior2");
+        private static readonly HashSet<uint> DashShaderHashes = Hashes("vehicle_dash_emissive", "vehicle_dash_emissive_opaque");
+        private static HashSet<uint> Hashes(params string[] names)
+        {
+            var set = new HashSet<uint>();
+            foreach (var n in names) set.Add(JenkHash.GenHash(n + ".sps"));
+            return set;
+        }
+
+        private Vector4 PaintFor(uint shaderFileHash)
+        {
+            var p = Paint;
+            if ((p == null) || !p.Enabled) return Vector4.Zero;
+            Color4 c;
+            if (PaintShaderHashes.Contains(shaderFileHash)) c = p.Primary;
+            else if (InteriorShaderHashes.Contains(shaderFileHash)) c = p.Interior;
+            else if (DashShaderHashes.Contains(shaderFileHash)) c = p.Dash;
+            else return Vector4.Zero;
+            return (c.Alpha > 0) ? new Vector4(c.Red, c.Green, c.Blue, 1.0f) : Vector4.Zero;
+        }
+
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
         {
             RenderableTexture texture = null;
@@ -785,6 +811,7 @@ namespace CodeWalker.Rendering
             PSGeomVars.Vars.wetnessMultiplier = geom.wetnessMultiplier;
             PSGeomVars.Vars.SpecOnly = geom.SpecOnly ? 1u : 0u;
             PSGeomVars.Vars.TextureAlphaMask = textureAlphaMask;
+            PSGeomVars.Vars.PaintColor = PaintFor(shaderFile.Hash);
             PSGeomVars.Update(context);
             PSGeomVars.SetPSCBuffer(context, 2);
 

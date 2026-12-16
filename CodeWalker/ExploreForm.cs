@@ -191,22 +191,10 @@ namespace CodeWalker
 
             Task.Run(() =>
             {
-                try
-                {
-                    if (GTA5Keys.PC_AES_KEY == null) //already loaded when another window of this process did it (takes ~10s)
-                    {
-                        GTA5Keys.LoadFromPath(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9, Settings.Default.Key);
-                    }
-                }
-                catch
-                {
-                    UpdateStatus("Unable to load gta5.exe!");
-                    return;
-                }
-
+                //The folder tree is only a listing of the game folder: it needs neither the game keys nor any archive.
                 RefreshMainTreeView();
 
-                UpdateStatus("Ready. Archives are read when you expand them; the file cache loads when it is first needed.");
+                UpdateStatus("Ready. Nothing is read until you open it: archives when you expand them, the keys and the file cache when first needed.");
 
                 //the file cache is no longer loaded here, see GetFileCache() / FileCacheReady()
 
@@ -232,10 +220,37 @@ namespace CodeWalker
             });
         }
 
+        //---- game keys (found by searching gta5.exe, a few seconds): only when an archive has to be read
+
+        private readonly object keysSync = new object();
+        private bool KeysReady { get { return GTA5Keys.PC_AES_KEY != null; } } //also true when another window of this process loaded them
+
+        //returns false when the keys couldn't be loaded; safe to call from any thread
+        private bool EnsureKeys()
+        {
+            if (KeysReady) return true;
+            lock (keysSync)
+            {
+                if (KeysReady) return true;
+                try
+                {
+                    UpdateStatus("Reading the game keys from gta5.exe (first time only)...");
+                    GTA5Keys.LoadFromPath(GTAFolder.CurrentGTAFolder, GTAFolder.IsGen9, Settings.Default.Key);
+                }
+                catch
+                {
+                    UpdateStatus("Unable to load gta5.exe!");
+                    return false;
+                }
+                return KeysReady;
+            }
+        }
+
         private void InitFileCache()
         {
             Task.Run(() =>
             {
+                if (!EnsureKeys()) return;
                 lock (FileCacheSyncRoot)
                 {
                     if (!FileCache.IsInited)
@@ -978,6 +993,7 @@ namespace CodeWalker
         {
             var rpf = f?.RpfFile;
             if (rpf == null) return;
+            if (!EnsureKeys()) return;
             lock (rpf)
             {
                 if (f.ScanAttempted) return;
@@ -1098,6 +1114,18 @@ namespace CodeWalker
         private void MainTreeView_BeforeExpand(object sender, TreeViewCancelEventArgs e)
         {
             var f = e.Node?.Tag as MainTreeFolder;
+            if ((f != null) && f.Unscanned && !KeysReady)
+            {
+                e.Cancel = true; //the UI must not wait for the keys
+                var node = e.Node;
+                Cursor = Cursors.WaitCursor;
+                Task.Run(() => EnsureKeys()).ContinueWith(t =>
+                {
+                    try { BeginInvoke(new Action(() => { Cursor = Cursors.Default; if (KeysReady) node.Expand(); })); }
+                    catch { }
+                });
+                return;
+            }
             if ((f != null) && f.Unscanned) EnsureFolderScanned(f);
         }
 

@@ -1,0 +1,73 @@
+name: build
+
+# Every push / pull request: build and keep the result as a workflow artifact.
+# Pushing a tag like v1.0.0 (or running the workflow by hand with a tag name): the build is also published as a GitHub release.
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create (for example v1.2.3). Leave empty to only build.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write # needed by the release step only
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Restore and build (Release)
+        shell: pwsh
+        run: msbuild CodeWalker/CodeWalker.csproj -restore -p:Configuration=Release -m -nologo -v:minimal
+
+      - name: Name the package
+        id: pkg
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = ''
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $tag = $env:GITHUB_REF_NAME }
+          elseif ($env:INPUT_TAG -ne '') { $tag = $env:INPUT_TAG }
+          $name = if ($tag -ne '') { "CodeWalker-$tag" } else { "CodeWalker-$($env:GITHUB_SHA.Substring(0, 7))" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Package
+        shell: pwsh
+        run: |
+          # the exe with the compiled shaders, icons and the pdb files (crash and freeze logs show line numbers only with them)
+          $out = 'CodeWalker/bin/Release/net48'
+          if (-not (Test-Path "$out/CodeWalker.exe")) { throw "CodeWalker.exe was not built" }
+          if (-not (Test-Path "$out/Shaders")) { throw "the compiled shaders were not copied next to the exe" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "$out/*" -DestinationPath "dist/${{ steps.pkg.outputs.name }}.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: steps.pkg.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.pkg.outputs.tag }}
+          files: dist/*.zip
+          generate_release_notes: true

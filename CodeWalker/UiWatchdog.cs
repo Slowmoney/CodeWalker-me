@@ -75,11 +75,13 @@ namespace CodeWalker
         }
 
         //called once per rendered frame: also tracks the average time between frames, to catch "slow but not frozen" periods
+        private static volatile Thread frameThread; //the thread that draws the frames (DXManager.RenderLoop), not the UI thread
         private static long lastFrame;
         private static long avgFrameTicks; //exponential moving average of the frame interval
         public static void FrameBeat()
         {
             if (!started) return;
+            frameThread = Thread.CurrentThread;
             long now = Stopwatch.GetTimestamp();
             long last = Interlocked.Exchange(ref lastFrame, now);
             Interlocked.Exchange(ref beat, now);
@@ -91,18 +93,19 @@ namespace CodeWalker
         }
 
 #pragma warning disable 618 //Thread.Suspend/Resume and StackTrace(Thread) are obsolete but are the only way to look at another thread's stack on .NET Framework
-        private static string Capture()
+        private static string Capture(Thread th = null)
         {
+            th = th ?? uiThread;
             try
             {
-                uiThread.Suspend();
+                th.Suspend();
                 try
                 {
-                    return new StackTrace(uiThread, true).ToString();
+                    return new StackTrace(th, true).ToString();
                 }
                 finally
                 {
-                    uiThread.Resume();
+                    th.Resume();
                 }
             }
             catch (Exception ex)
@@ -131,11 +134,16 @@ namespace CodeWalker
                     //not frozen, but rendering slowly: sample where the UI thread spends its time
                     if (slowSamples < MaxSlowSamples && ((now - lastSample) * 1000.0 / Stopwatch.Frequency >= SlowSampleEveryMs))
                     {
+                        //The frames are drawn by their own render thread, so that is the stack that says why they are slow;
+                        //the UI thread's stack is kept as well because it can be holding the render thread up (locks, the message pump).
+                        var rt = frameThread;
+                        string rst = ((rt != null) && (rt != uiThread)) ? Capture(rt) : null;
                         string st = Capture();
                         lastSample = Stopwatch.GetTimestamp();
-                        if (IsIdleOrModal(st)) continue; //not a slow frame: the window is idle or a dialog is open (frames just aren't being drawn)
+                        if (IsIdleOrModal(st) && ((rst == null) || IsRenderWaiting(rst))) continue; //inactive window (the render loop sleeps 100 ms by design) or a dialog
                         slowSamples++;
-                        Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  SLOW FRAMES, avg " + ((int)avgFrameMs) + " ms/frame  (sample " + slowSamples + ")", st);
+                        Write("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  SLOW FRAMES, avg " + ((int)avgFrameMs) + " ms/frame  (sample " + slowSamples + ")",
+                            (rst != null) ? "[render thread]\r\n" + rst + "\r\n[UI thread]\r\n" + st : st);
                     }
                     continue;
                 }
@@ -167,6 +175,15 @@ namespace CodeWalker
             string top = (eol > 0) ? trace.Substring(0, eol) : trace;
             if (top.Contains("WaitMessage") || top.Contains("GetMessageW") || top.Contains("MsgWaitForMultipleObjects")) return true;
             return trace.Contains("FileDialogNative.IFileDialog.Show") || trace.Contains("SafeNativeMethods.MessageBox(") || trace.Contains("Form.ShowDialog(");
+        }
+
+        //the render thread is only waiting for the next frame (vsync in Present, or its sleep when the window is inactive)
+        private static bool IsRenderWaiting(string trace)
+        {
+            if (string.IsNullOrEmpty(trace)) return true;
+            int eol = trace.IndexOf('\n');
+            string top = (eol > 0) ? trace.Substring(0, eol) : trace;
+            return top.Contains("Thread.Sleep") || top.Contains("SleepInternal") || top.Contains("Present(") || top.Contains("WaitHandle") || top.Contains("WaitOne");
         }
 
         private const long MaxLogBytes = 1024 * 1024; //the previous log is kept as ui-stalls.old.log

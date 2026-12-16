@@ -80,18 +80,32 @@ namespace CodeWalker
 
 
 
+        //XInputGetState is slow for a slot with no controller (it showed up in the frame-time samples), and IsConnected + GetState
+        //called it twice per frame. One call per frame while connected; while not connected, look again once a second.
+        private long xbNextConnectCheck;
         public void Update()
         {
 
-            var s = Settings.Default;
-
-            xbenable = (xbcontroller != null) && (xbcontroller.IsConnected);
             xblx = 0; xbly = 0; xbrx = 0; xbry = 0; xblt = 0; xbrt = 0; //input axes
+
+            State xbnew = default(State);
+            bool connected = false;
+            if (xbcontroller != null)
+            {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (xbenable || (now >= xbNextConnectCheck))
+                {
+                    connected = xbcontroller.GetState(out xbnew);
+                    if (!connected) xbNextConnectCheck = now + System.Diagnostics.Stopwatch.Frequency;
+                }
+            }
+            xbenable = connected;
 
             if (xbenable)
             {
+                var s = Settings.Default;
                 xbcontrollerstateprev = xbcontrollerstate;
-                xbcontrollerstate = xbcontroller.GetState();
+                xbcontrollerstate = xbnew;
                 xbmainaxesprev = xbmainaxes;
                 xbtrigsprev = xbtrigs;
                 xbmainaxes = ControllerMainAxes();

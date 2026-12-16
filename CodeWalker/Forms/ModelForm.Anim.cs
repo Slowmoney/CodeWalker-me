@@ -384,26 +384,31 @@ namespace CodeWalker.Forms
                 var dir = GetModelDiskFolder();
                 if (dir != null) ofd.InitialDirectory = dir;
                 if (ofd.ShowDialog(this) != DialogResult.OK) return;
-                try
+                LoadSkeletonFromFile(ofd.FileName);
+            }
+        }
+
+        public void LoadSkeletonFromFile(string path)
+        {
+            try
+            {
+                YftFile yft;
+                if (path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
                 {
-                    YftFile yft;
-                    if (ofd.FileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
-                    {
-                        yft = XmlYft.GetYft(File.ReadAllText(ofd.FileName), Path.GetDirectoryName(ofd.FileName));
-                    }
-                    else
-                    {
-                        yft = LoadResourceFromDisk<YftFile>(ofd.FileName);
-                    }
-                    if (!AttachSkeleton(yft, Path.GetFileName(ofd.FileName)))
-                    {
-                        MessageBox.Show(this, "This file has no skeleton.", "YFT skeleton");
-                    }
+                    yft = XmlYft.GetYft(File.ReadAllText(path), Path.GetDirectoryName(path));
                 }
-                catch (Exception ex)
+                else
                 {
-                    MessageBox.Show(this, "Couldn't load fragment:\n" + ex.Message, "YFT skeleton");
+                    yft = LoadResourceFromDisk<YftFile>(path);
                 }
+                if (!AttachSkeleton(yft, Path.GetFileName(path)))
+                {
+                    MessageBox.Show(this, "This file has no skeleton.", "YFT skeleton");
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Couldn't load fragment:\n" + ex.Message, "YFT skeleton");
             }
         }
 

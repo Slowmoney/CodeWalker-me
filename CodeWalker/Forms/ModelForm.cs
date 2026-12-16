@@ -1822,17 +1822,59 @@ namespace CodeWalker.Forms
             return result.ToArray();
         }
 
+        /// <summary>Dropped clip dictionaries (.ycd and .ycd.xml), descending into dropped folders.</summary>
+        private string[] GetDroppedYcdFiles(DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return null;
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if ((paths == null) || (paths.Length == 0)) return null;
+
+            Func<string, bool> isYcd = f => f.EndsWith(".ycd", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".ycd.xml", StringComparison.OrdinalIgnoreCase);
+            var result = new List<string>();
+            foreach (var path in paths)
+            {
+                try
+                {
+                    if (Directory.Exists(path)) result.AddRange(Directory.GetFiles(path, "*.ycd*", SearchOption.AllDirectories).Where(isYcd));
+                    else if (isYcd(path)) result.Add(path);
+                }
+                catch { }
+            }
+            return result.ToArray();
+        }
+
+        /// <summary>The first dropped fragment (.yft or .yft.xml); it supplies the skeleton for skinned models.</summary>
+        private string GetDroppedYftFile(DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return null;
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (paths == null) return null;
+            return paths.FirstOrDefault(f => f.EndsWith(".yft", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yft.xml", StringComparison.OrdinalIgnoreCase));
+        }
+
         private void ModelForm_DragEnter(object sender, DragEventArgs e)
         {
             var files = GetDroppedYtdFiles(e);
             var any = (files != null) && (files.Length > 0);
+            var ycds = any ? null : GetDroppedYcdFiles(e);
+            var anyYcd = (ycds != null) && (ycds.Length > 0);
 
-            e.Effect = any ? DragDropEffects.Copy : DragDropEffects.None;
+            var yftPath = (any || anyYcd) ? null : GetDroppedYftFile(e);
+
+            e.Effect = (any || anyYcd || (yftPath != null)) ? DragDropEffects.Copy : DragDropEffects.None;
 
             if (any)
             {
                 //show a hint that the window accepts the drop.
                 SetTexDictStatus("Drop to load " + files.Length + " texture dict(s)...");
+            }
+            else if (anyYcd)
+            {
+                SetTexDictStatus("Drop to load the clip dictionary " + Path.GetFileName(ycds[0]) + "...");
+            }
+            else if (yftPath != null)
+            {
+                SetTexDictStatus("Drop to take the skeleton from " + Path.GetFileName(yftPath) + "...");
             }
         }
 
@@ -1866,6 +1908,10 @@ namespace CodeWalker.Forms
             if ((files == null) || (files.Length == 0))
             {
                 UpdateExternalTexDictStatus();
+                var ycds = GetDroppedYcdFiles(e);
+                if ((ycds != null) && (ycds.Length > 0)) { LoadYcdFromFile(ycds[0]); return; } //one dictionary plays at a time: the first dropped one
+                var yft = GetDroppedYftFile(e);
+                if (yft != null) LoadSkeletonFromFile(yft);
                 return;
             }
 

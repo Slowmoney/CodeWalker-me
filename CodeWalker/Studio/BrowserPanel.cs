@@ -76,6 +76,9 @@ namespace CodeWalker.Studio
         //------------------------------------------------------------------ state
 
         public int VisibleCount { get { return visible.Count; } }
+
+        /// <summary>Puts the keyboard in the search box.</summary>
+        public void FocusSearch() { searchBox.Select(); searchBox.Focus(); }
         public string StatusMessage { get { return info.Visible ? info.Text : ""; } }
         public double LastFilterMs { get { return lastFilterMs; } }
         public string SelectedName { get { var i = list.SelectedIndex; return (i >= 0 && i < visible.Count) ? visible[i].Name : null; } }

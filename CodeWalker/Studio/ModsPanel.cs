@@ -194,7 +194,7 @@ namespace CodeWalker.Studio
         {
             if (IsDisposed) return;
             hiddenLines.Clear();
-            hiddenLines.AddRange(form.Mods.HiddenStockParts);
+            hiddenLines.AddRange(form.Mods.HiddenStockParts.Select(n => n + VehicleParts.StockPartNote(form.CurrentVehicle, n)));
             hiddenList.Items.Clear();
             foreach (var l in hiddenLines) hiddenList.Items.Add(l);
         }

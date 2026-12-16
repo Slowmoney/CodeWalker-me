@@ -25,6 +25,16 @@ namespace CodeWalker.Studio
 
         public const string BodyName = "(body)";
 
+        /// <summary>
+        /// What the 3D view does with a stock part the mod kit turns off: parts with their own geometry (wheels...) are hidden in the preview,
+        /// the rest is drawn as one body and stays visible even though the game hides it.
+        /// </summary>
+        public static string StockPartNote(Vehicle vehicle, string partName)
+        {
+            bool separate = List(vehicle).Any(p => !p.IsBody && string.Equals(p.Name, partName, StringComparison.OrdinalIgnoreCase));
+            return separate ? " — в превью скрыта" : " — в превью не скрыта (часть общего кузова)";
+        }
+
         public static bool IsWheelTag(ushort tag) { return WheelTags.Contains(tag); }
 
         /// <summary>The stock parts of a vehicle in fragment order. Empty for a vehicle that isn't loaded.</summary>

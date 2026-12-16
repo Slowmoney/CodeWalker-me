@@ -54,6 +54,7 @@ namespace CodeWalker.Studio
         public event Action<string, string> Failed;
 
         public bool HostStarted { get { return host != null; } }
+        public int HostFramesRendered { get { var h = host; return h == null ? 0 : h.FramesRendered; } }
         public int RendersDone { get { return rendersDone; } }
 
         /// <summary>Short text that changes when gta5.exe does (its size and last write time); never throws.</summary>
@@ -169,8 +170,10 @@ namespace CodeWalker.Studio
             if (h == null) return;
 
             var v = new Vehicle();
-            v.Init(name, gfc, true);
-            if ((v.InitData != null) && (v.Yft == null)) v.Init(name, gfc, false);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Func<bool> giveUp = () => disposed || clock.Elapsed.TotalSeconds > 30;      //closed, or the model never loads
+            v.Init(name, gfc, true, giveUp);
+            if ((v.InitData != null) && (v.Yft == null) && !giveUp()) v.Init(name, gfc, false, giveUp);
             if (disposed) return;
             if ((v.InitData == null) || (v.Yft == null)) { Fail(name, (v.InitData == null) ? "unknown vehicle" : "no model file"); return; }
 
@@ -241,7 +244,7 @@ namespace CodeWalker.Studio
             Controls.Add(surface);
             renderer = new Renderer(this, gfc);
             camera = renderer.camera;
-            mods = new VehicleModApplier(gfc, renderer);
+            mods = new VehicleModApplier(gfc, renderer) { LoadExternalParts = false };
         }
 
         /// <summary>Starts the host thread and waits until its renderer runs. Null when that fails.</summary>
@@ -289,6 +292,13 @@ namespace CodeWalker.Studio
 
         /// <summary>Draws the vehicle and returns the picture, or null if nothing showed up in time or the caller gave up.</summary>
         public Bitmap Draw(Vehicle v, Func<bool> cancelled)
+        {
+            capturing = true;
+            try { return DrawCore(v, cancelled); }
+            finally { capturing = false; }
+        }
+
+        private Bitmap DrawCore(Vehicle v, Func<bool> cancelled)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             while (!worldReady && sw.Elapsed.TotalSeconds < 30) { if (cancelled()) return null; Thread.Sleep(20); }
@@ -433,7 +443,7 @@ namespace CodeWalker.Studio
         {
             var v = vehicle;
             if (!open) return;
-            if (!worldReady || (v == null && !capturing)) { Thread.Sleep(25); if (!worldReady) return; }   //idle: don't spin the GPU
+            if (!worldReady || (v == null && !capturing)) { Thread.Sleep(25); return; }   //idle: no picture wanted, don't spin the GPU
             gfc.BeginFrame();
             if (!Monitor.TryEnter(renderer.RenderSyncRoot, 50)) return;
             try
@@ -446,11 +456,14 @@ namespace CodeWalker.Studio
                 renderer.RenderQueued();
                 renderer.RenderFinalPass();
                 renderer.EndRender();
+                Interlocked.Increment(ref framesRendered);
             }
             finally { Monitor.Exit(renderer.RenderSyncRoot); }
         }
 
-        private volatile bool capturing = true;
+        private volatile bool capturing;
+        private int framesRendered;
+        public int FramesRendered { get { return framesRendered; } }
 
         public void BuffersResized(int w, int h) { renderer.BuffersResized(w, h); }
         public bool ConfirmQuit() { return true; }

@@ -37,20 +37,38 @@ namespace CodeWalker.Studio
         /// <summary>Names (carcols turnOffBones) of the stock parts the selected options replace.</summary>
         public IReadOnlyList<string> HiddenStockParts { get { return hiddenStock; } }
 
-        /// <summary>Drops the previous vehicle's renderer state and builds the mod list for this one. Throws only on unexpected errors.</summary>
-        public VehicleMods Load(Vehicle vehicle)
+        /// <summary>False for the picture host: it only needs to know which mod parts sit inside the fragment, not to load the separate .yft files.</summary>
+        public bool LoadExternalParts { get; set; } = true;
+
+        /// <summary>How many separate mod .yft files are held for reuse.</summary>
+        public int PartCacheCount { get { return partCache.Count; } }
+
+        /// <summary>Builds the mod list of a vehicle without touching the renderer or the vehicle that is on screen (for a load that may still be superseded).</summary>
+        public VehicleMods Build(Vehicle vehicle)
+        {
+            partCache.Clear();                          //parts of the previous car are not needed again
+            if ((vehicle == null) || (vehicle.Yft == null)) return null;
+            return VehicleMods.Build(vehicle, gfc, LoadExternalParts ? (Func<uint, string, DrawableBase>)LoadPartDrawable : ((h, n) => null));
+        }
+
+        /// <summary>Makes a built kit the current one: drops the previous vehicle's renderer state. Call it when the vehicle itself becomes the shown one.</summary>
+        public void Install(Vehicle vehicle, VehicleMods mods)
         {
             ClearRendererState();
-            Current = null;
+            Current = mods;
             wheel = null;
+            if (wheelCache.Count > 8) wheelCache.Clear();
             filterHidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             filterIsolated = null;
             hiddenStock = new List<string>();
-            if ((vehicle == null) || (vehicle.Yft == null)) return null;
+        }
 
-            //The loader must be supplied BEFORE Build, because that's when parts are resolved.
-            Current = VehicleMods.Build(vehicle, gfc, LoadPartDrawable);
-            return Current;
+        /// <summary>Drops the previous vehicle's renderer state and builds the mod list for this one. Throws only on unexpected errors.</summary>
+        public VehicleMods Load(Vehicle vehicle)
+        {
+            var mods = Build(vehicle);
+            Install(vehicle, mods);
+            return mods;
         }
 
         /// <summary>Chooses an option of a slot; -1 (or an index that doesn't exist) means stock. Call Apply afterwards.</summary>

@@ -59,7 +59,7 @@ namespace CodeWalker.Studio
                 {
                     var cause = chosen.Where(s => s.Selected.TurnOffBones != null && s.Selected.TurnOffBones.Contains(part, StringComparer.OrdinalIgnoreCase))
                                       .Select(s => s.Selected.ModelName + " (" + s.Name + ")").ToList();
-                    sb.AppendLine("  " + part + " ← " + (cause.Count > 0 ? string.Join(", ", cause) : "?"));
+                    sb.AppendLine("  " + part + VehicleParts.StockPartNote(vehicle, part) + " ← " + (cause.Count > 0 ? string.Join(", ", cause) : "?"));
                 }
             }
 

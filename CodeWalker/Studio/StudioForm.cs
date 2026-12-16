@@ -209,7 +209,7 @@ namespace CodeWalker.Studio
             renderSurface.MouseUp += RenderSurface_MouseUp;
             renderSurface.MouseMove += RenderSurface_MouseMove;
             renderSurface.MouseWheel += (s, e) => { if (e.Delta == 0) return; if (freeCamera) FlyStep(Math.Sign(e.Delta) * flySpeed * 0.3f, 0, 0); else camera.MouseZoom(e.Delta); };
-            renderSurface.MouseEnter += (s, e) => { if (ActiveControl == null || !(ActiveControl is TextBoxBase)) renderSurface.Focus(); };
+            renderSurface.MouseEnter += (s, e) => { if (!IsTypingInPanel()) renderSurface.Focus(); };
         }
 
         private void BuildChrome()
@@ -247,7 +247,21 @@ namespace CodeWalker.Studio
         }
 
         private static bool FlyKey(Keys k) { return k == Keys.W || k == Keys.A || k == Keys.S || k == Keys.D || k == Keys.Q || k == Keys.E || k == Keys.ShiftKey; }
-        private bool TypingInPanel() { return ActiveControl is TextBoxBase || ActiveControl is ComboBox; }
+        private bool TypingInPanel() { return IsTypingInPanel(); }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetFocus();
+
+        /// <summary>The control that really has the keyboard (a text box inside a docked panel; Form.ActiveControl only names the dock pane).</summary>
+        private Control FocusedControl()
+        {
+            Control c = null;
+            try { var h = GetFocus(); if (h != IntPtr.Zero) c = Control.FromChildHandle(h); } catch { }
+            if (c == null) { c = this; while (c is ContainerControl cc && cc.ActiveControl != null) c = cc.ActiveControl; }
+            return c;
+        }
+
+        /// <summary>True while a text box or combo box has the keyboard, so W A S D Q E are typing and not camera keys.</summary>
+        public bool IsTypingInPanel() { var c = FocusedControl(); return c is TextBoxBase || c is ComboBox || c is NumericUpDown; }
 
         private void BuildToolbar()
         {
@@ -361,7 +375,8 @@ namespace CodeWalker.Studio
             rendererStarted = true;
             Catalog.ErrorLog = s => SetStatus(s);
             Catalog.BuildAsync(Loop);
-            Loop.Partition("studio-world").Post(InitWorld, "studio-world-init");
+            if (Gfc.IsInited) Loop.Partition("studio-world").Post(InitWorld, "studio-world-init");
+            else WorldWhenCacheReady();
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -373,10 +388,31 @@ namespace CodeWalker.Studio
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             DropPendingSelect();
+            lock (this) { if (worldInitHandler != null) { Gfc.Inited -= worldInitHandler; worldInitHandler = null; } }
             formOpen = false;
             Interlocked.Increment(ref loadGeneration);   //any load still running drops its result
             try { Thumbs?.Dispose(); } catch { }
             base.OnFormClosed(e);
+        }
+
+        /// <summary>True once the sky, clouds and time of day are set up (they need the game cache).</summary>
+        public bool WorldReady { get { return worldReady; } }
+
+        private Action worldInitHandler;
+
+        //The sky reads the game's files, so it can only be set up once the cache is ready.
+        private void WorldWhenCacheReady()
+        {
+            lock (this)
+            {
+                worldInitHandler = () =>
+                {
+                    lock (this) { Gfc.Inited -= worldInitHandler; }
+                    if (formOpen) Loop.Partition("studio-world").Post(InitWorld, "studio-world-init");
+                };
+                Gfc.Inited += worldInitHandler;
+            }
+            if (Gfc.IsInited) worldInitHandler();     //it finished between the check and the subscription
         }
 
         private void InitWorld()
@@ -548,18 +584,22 @@ namespace CodeWalker.Studio
             try
             {
                 var v = new Vehicle();
-                v.Init(name, Gfc, State.HighDetail);
-                if ((v.InitData != null) && (v.Yft == null) && State.HighDetail) v.Init(name, Gfc, false);   //no _hi model: use the normal one
+                bool hi = State.HighDetail;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Func<bool> giveUp = () => gen != loadGeneration || !formOpen || clock.Elapsed.TotalSeconds > 30;    //superseded, closed, or the model never loads
+                v.Init(name, Gfc, hi, giveUp);
+                if ((v.InitData != null) && (v.Yft == null) && hi && !giveUp()) v.Init(name, Gfc, false, giveUp);   //no _hi model: use the normal one
                 if (gen != loadGeneration) return;
                 if ((v.InitData == null) || (v.Yft == null))
                 {
-                    Fail(name, (v.InitData == null) ? "unknown vehicle" : "no model file", gen);
+                    Fail(name, (v.InitData == null) ? "unknown vehicle" : (clock.Elapsed.TotalSeconds > 30 ? "the model did not load in time" : "no model file"), gen);
                     return;
                 }
-                try { Mods.Load(v); }
+                VehicleMods mods = null;
+                try { mods = Mods.Build(v); }       //the car on screen is not touched until this one is published
                 catch (Exception ex) { SetStatus("Mods of " + name + ": " + ex.Message); }
                 if (gen != loadGeneration) return;
-                Publish(v, gen);
+                Publish(v, mods, gen);
             }
             catch (Exception ex) { Fail(name, ex.Message, gen); }
         }
@@ -586,19 +626,21 @@ namespace CodeWalker.Studio
                     if (yft.Fragment?.Drawable == null) { Fail(name, "the file has no drawable", gen); return; }
                     var v = new Vehicle { Name = name, NameHash = entry.ShortNameHash, ModelHash = entry.ShortNameHash, Yft = yft, DisplayName = entry.Name, DisplayMake = "(file)" };
                     v.UpdateEntity();
-                    try { Mods.Load(v); } catch { }
+                    VehicleMods mods = null;
+                    try { mods = Mods.Build(v); } catch { }
                     if (gen != loadGeneration) return;
-                    Publish(v, gen);
+                    Publish(v, mods, gen);
                 }
                 catch (Exception ex) { Fail(name, ex.Message, gen); }
             }, "studio-load");
         }
 
-        private void Publish(Vehicle v, int gen)
+        private void Publish(Vehicle v, VehicleMods mods, int gen)
         {
             lock (Renderer.RenderSyncRoot)
             {
                 if (gen != loadGeneration) return;
+                Mods.Install(v, mods);          //renderer state, kit and vehicle change together
                 currentVehicle = v;
                 var dr = v.Yft?.Fragment?.Drawable;
                 if (dr != null) MoveCameraToView(dr.BoundingCenter, dr.BoundingSphereRadius);
@@ -697,6 +739,12 @@ namespace CodeWalker.Studio
         {
             if (gen != loadGeneration) return;
             SetStatus("Could not load " + name + ": " + why);
+            //the car that is still on screen stays the selected one (panels follow the state)
+            PostUi(() =>
+            {
+                var shown = currentVehicle;
+                if (gen == loadGeneration && shown != null && !IsDisposed && State.VehicleName != shown.Name) State.VehicleName = shown.Name;
+            });
             var h = VehicleLoadFailed;
             if (h != null) h(name, why);
         }

@@ -52,6 +52,21 @@ namespace CodeWalker.Studio
         public StudioState State { get; } = new StudioState();
         public VehicleCatalog Catalog { get; private set; }
         public BrowserPanel Browser { get; private set; }
+        public PaintPanel PaintPanel { get; private set; }
+        public LiveryPanel LiveryPanel { get; private set; }
+
+        /// <summary>The game's colour table; null until the game cache is ready.</summary>
+        public PaintPalette Palette
+        {
+            get
+            {
+                var p = palette;
+                if ((p == null) && Gfc.IsInited) { p = PaintPalette.FromCache(Gfc); palette = p; }
+                return p;
+            }
+        }
+        private volatile PaintPalette palette;
+        private int syncedVersion = -1;
         public VehicleModApplier Mods { get; private set; }
         public DockPanel DockHost { get; private set; }
 
@@ -116,6 +131,11 @@ namespace CodeWalker.Studio
             Browser = new BrowserPanel(Catalog, Loop, n => SelectVehicle(n));
             RegisterPanel(Browser, DockState.DockLeft);
             DockHost.DockLeftPortion = 320;
+            PaintPanel = new PaintPanel(this);
+            RegisterPanel(PaintPanel, DockState.DockRight);
+            LiveryPanel = new LiveryPanel(this);
+            RegisterPanel(LiveryPanel, DockState.DockRight);
+            DockHost.DockRightPortion = 320;
             Mods = new VehicleModApplier(gfc, Renderer, s => SetStatus(s));
 
             renderSurface.MouseDown += RenderSurface_MouseDown;
@@ -278,8 +298,10 @@ namespace CodeWalker.Studio
 
         public void CleanupScene()
         {
-            formOpen = false;
-            Renderer.DeviceDestroyed();
+            formOpen = false;     //frames that start from now on do nothing
+            bool locked = Monitor.TryEnter(Renderer.RenderSyncRoot, 3000);   //let a frame that is mid-way finish before its device goes away
+            try { Renderer.DeviceDestroyed(); }
+            finally { if (locked) Monitor.Exit(Renderer.RenderSyncRoot); }
         }
 
         public void RenderScene(DeviceContext context)
@@ -287,10 +309,12 @@ namespace CodeWalker.Studio
             float elapsed = (float)frameTimer.Elapsed.TotalSeconds;
             frameTimer.Restart();
 
+            if (!formOpen) return;
             Gfc.BeginFrame();
             if (!Monitor.TryEnter(Renderer.RenderSyncRoot, 50)) return;   //try again next frame
             try
             {
+                SyncPaint();
                 Renderer.Update(elapsed, mouseX, mouseY);
                 Renderer.BeginRender(context);
                 if (worldReady) Renderer.RenderSkyAndClouds();
@@ -302,6 +326,34 @@ namespace CodeWalker.Studio
                 Renderer.EndRender();
             }
             finally { Monitor.Exit(Renderer.RenderSyncRoot); }
+        }
+
+        /// <summary>Copies the paint choices of StudioState into the renderer when the state changed. Runs under the render lock.</summary>
+        private void SyncPaint()
+        {
+            int v = State.Version;
+            if (v == syncedVersion) return;
+            var pal = Palette;
+            if (pal == null) return;                 //try again once the cache is ready
+            syncedVersion = v;
+            Func<int?, PaintFinish, Color4> col = (id, finish) =>
+            {
+                var pc = id.HasValue ? pal.ById(id.Value) : null;
+                if (pc == null) return default(Color4);        //alpha 0 = leave that part stock
+                var c = PaintPalette.Apply(finish, pc.Rgb);
+                return new Color4(c.R / 255f, c.G / 255f, c.B / 255f, 1f);
+            };
+            var paint = new VehiclePaint
+            {
+                Primary = col(State.PrimaryColorId, State.PrimaryFinish),
+                Secondary = col(State.SecondaryColorId, PaintFinish.Classic),
+                Pearl = col(State.PearlColorId, PaintFinish.Classic),
+                Wheel = col(State.WheelColorId, PaintFinish.Classic),
+                Interior = col(State.InteriorColorId, PaintFinish.Classic),
+                Dash = col(State.DashColorId, PaintFinish.Classic),
+            };
+            paint.Enabled = paint.Primary.Alpha > 0 || paint.Interior.Alpha > 0 || paint.Dash.Alpha > 0 || paint.Secondary.Alpha > 0 || paint.Pearl.Alpha > 0 || paint.Wheel.Alpha > 0;
+            Renderer.Paint = paint;
         }
 
         public void BuffersResized(int w, int h) { Renderer.BuffersResized(w, h); }

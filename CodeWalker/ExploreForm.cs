@@ -524,6 +524,7 @@ namespace CodeWalker
             var relpath = pathl;
             if (pathl.Contains(':'))
             {
+                bool inRoot = false;
                 foreach (var extf in ExtraRootFolders)
                 {
                     if (extf == null) continue;
@@ -531,7 +532,20 @@ namespace CodeWalker
                     {
                         root = extf;
                         relpath = pathl.Substring(extf.FullPath.Length);
+                        inRoot = true;
                         break;
+                    }
+                }
+                if (!inRoot)
+                {
+                    var gamepath = RootFolder?.FullPath;
+                    if (!string.IsNullOrEmpty(gamepath) && pathl.StartsWith(gamepath, StringComparison.InvariantCultureIgnoreCase))
+                    {
+                        relpath = pathl.Substring(gamepath.Length); //a full path inside the game folder
+                    }
+                    else if (NavigateToDiskPath(path))
+                    {
+                        return; //somewhere else on the disk: its folder is added to the tree, and the explorer goes there once it is read
                     }
                 }
             }
@@ -557,6 +571,84 @@ namespace CodeWalker
             {
                 NavigateFailed(path); //unable to navigate...
             }
+        }
+        //A path that is not under the game folder or one of the opened folders: a folder, a file, or an archive (with a path into it) anywhere on the disk.
+        //Its folder is opened as an extra root, like "Open folder", then the explorer navigates there (and selects the file). False if the path doesn't exist.
+        private bool NavigateToDiskPath(string path)
+        {
+            var p = (path ?? "").Trim().Trim('"').Replace('/', '\\');
+            if (p.Length < 3) return false;
+            var phys = p.TrimEnd('\\');
+            var rest = "";
+            while (!File.Exists(phys) && !Directory.Exists(phys)) //the part of the path that exists; the rest would be inside an archive
+            {
+                int i = phys.LastIndexOf('\\');
+                if (i <= 2) return false;
+                rest = phys.Substring(i + 1) + ((rest.Length > 0) ? "\\" + rest : "");
+                phys = phys.Substring(0, i);
+            }
+
+            string rootDir, target, selectFile = null;
+            if (Directory.Exists(phys))
+            {
+                if (rest.Length > 0) return false; //a folder that isn't there
+                rootDir = phys;
+                target = null; //the root folder itself
+            }
+            else if (phys.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
+            {
+                rootDir = Path.GetDirectoryName(phys);
+                target = phys + ((rest.Length > 0) ? "\\" + rest : "");
+            }
+            else
+            {
+                if (rest.Length > 0) return false;
+                rootDir = Path.GetDirectoryName(phys);
+                target = null;
+                selectFile = Path.GetFileName(phys);
+            }
+            if (string.IsNullOrEmpty(rootDir)) return false;
+
+            var folderPath = rootDir.TrimEnd('\\') + "\\";
+            if (target == null) target = folderPath; //the paths of the tree end with a separator for the folders that were opened
+            foreach (var extra in ExtraRootFolders)
+            {
+                if (string.Equals(extra.FullPath, folderPath, StringComparison.OrdinalIgnoreCase)) return false; //already there, so it was something inside it that isn't
+            }
+            var root = new MainTreeFolder();
+            root.FullPath = folderPath;
+            root.Path = folderPath;
+            root.Name = Path.GetFileName(Path.GetDirectoryName(folderPath)) ?? folderPath;
+            root.IsExtraFolder = true;
+            ExtraRootFolders.Add(root);
+
+            UpdateStatus("Opening " + folderPath + "...");
+            Task.Run(() =>
+            {
+                RefreshMainTreeViewRoot(root, true);
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        Navigate(target);
+                        if (selectFile == null) return;
+                        for (int i = 0; i < CurrentFiles?.Count; i++)
+                        {
+                            if (string.Equals(CurrentFiles[i].Name, selectFile, StringComparison.OrdinalIgnoreCase))
+                            {
+                                MainListView.BeginUpdate();
+                                MainListView.SelectedIndices.Clear();
+                                MainListView.SelectedIndices.Add(i);
+                                MainListView.EnsureVisible(i);
+                                MainListView.EndUpdate();
+                                break;
+                            }
+                        }
+                    }));
+                }
+                catch { } //the window was closed
+            });
+            return true;
         }
         private void NavigateFailed(string path)
         {
@@ -4908,6 +5000,18 @@ namespace CodeWalker
             }
         }
 
+        /// <summary>
+        /// The path on disk of a file inside this folder of an archive, like "D:\Games\...\x.rpf\levels\a.ydr". It is built from this folder's own
+        /// full path, because an archive in an extra root folder isn't under the game folder (the entry's own path is relative to its root).
+        /// </summary>
+        public string GetEntryFullPath(RpfFileEntry file)
+        {
+            var folder = RpfFolder;
+            if ((folder == null) || string.IsNullOrEmpty(FullPath) || string.IsNullOrEmpty(folder.Path) || string.IsNullOrEmpty(file?.Path)) return null;
+            if (!file.Path.StartsWith(folder.Path, StringComparison.OrdinalIgnoreCase)) return null;
+            return FullPath + file.Path.Substring(folder.Path.Length);
+        }
+
         public List<MainListItem> GetListItems()
         {
             if (ListItems == null)
@@ -5106,7 +5210,7 @@ namespace CodeWalker
             File = file;
             Name = file.Name;
             Path = file.Path;
-            FullPath = rootpath + file.Path;
+            FullPath = parent?.GetEntryFullPath(file) ?? (rootpath + file.Path);
         }
 
         public override string ToString()

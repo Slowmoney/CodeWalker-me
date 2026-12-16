@@ -2953,7 +2953,7 @@ namespace CodeWalker.Rendering
         public bool RenderFragment(Archetype arch, YmapEntityDef ent, FragType f, uint txdhash = 0, ClipMapEntry animClip = null)
         {
 
-            RenderDrawable(f.Drawable, arch, ent, txdhash, null, null, animClip);
+            if (DrawFlagOf(f.Drawable)) RenderDrawable(f.Drawable, arch, ent, txdhash, null, null, animClip);
 
             if (f.DrawableCloth != null) //cloth
             {
@@ -3003,7 +3003,7 @@ namespace CodeWalker.Rendering
                                     break;
                                 default:
 
-                                    RenderDrawable(pch.Drawable1, arch, ent, txdhash, null, null, animClip);
+                                    if (DrawFlagOf(pch.Drawable1)) RenderDrawable(pch.Drawable1, arch, ent, txdhash, null, null, animClip);
 
                                     break;
                             }
@@ -3011,7 +3011,7 @@ namespace CodeWalker.Rendering
                         }
                         else
                         { }
-                        if ((pch.Drawable2 != null) && (pch.Drawable2.AllModels.Length != 0))
+                        if ((pch.Drawable2 != null) && (pch.Drawable2.AllModels.Length != 0) && DrawFlagOf(pch.Drawable2))
                         {
                             RenderDrawable(pch.Drawable2, arch, ent, txdhash, null, null, animClip);
                         }
@@ -3080,7 +3080,7 @@ namespace CodeWalker.Rendering
                                         //dwbl.VertexDecls = dwblcopy.VertexDecls;
                                     }
 
-                                    RenderDrawable(dwbl, arch, ent, txdhash /*, null, null, animClip*/);
+                                    if (DrawFlagOf(dwbl)) RenderDrawable(dwbl, arch, ent, txdhash /*, null, null, animClip*/);
 
                                 }
                                 else
@@ -3939,6 +3939,22 @@ namespace CodeWalker.Rendering
         public Dictionary<DrawableBase, string> VehiclePartBones = new Dictionary<DrawableBase, string>();
 
         /// <summary>
+        /// Parts of VehiclePartBones whose bone matrix is the whole placement (a wheel model is authored around its own origin), so it
+        /// replaces the model transform instead of being multiplied onto it. Doing that is also what keeps it from piling up every frame.
+        /// </summary>
+        public HashSet<DrawableBase> VehicleAbsoluteParts = new HashSet<DrawableBase>();
+
+        /// <summary>Uniform scale applied to a VehicleAbsoluteParts part before its bone matrix (a mod wheel is fitted to the radius of the stock one).</summary>
+        public Dictionary<DrawableBase, float> VehiclePartScales = new Dictionary<DrawableBase, float>();
+
+        /// <summary>False when SelectionDrawableDrawFlags switches this drawable off; drawables it doesn't mention are drawn.</summary>
+        private bool DrawFlagOf(DrawableBase d)
+        {
+            bool flag;
+            return (d == null) || !SelectionDrawableDrawFlags.TryGetValue(d, out flag) || flag;
+        }
+
+        /// <summary>
         /// Looks up a bone's matrix by name from a vehicle's skeleton.
         /// Returns null when the skeleton or the bone isn't present.
         ///
@@ -3990,7 +4006,7 @@ namespace CodeWalker.Rendering
         /// An external mod part .yft has no OwnerFragmentPhys, so Renderable.Init leaves
         /// HasTransforms false and the matrix would be silently ignored - hence setting it here.
         /// </summary>
-        private void ApplyBoneTransform(Renderable rnd, Matrix bonematrix)
+        private void ApplyBoneTransform(Renderable rnd, Matrix bonematrix, bool replace = false)
         {
             if (rnd?.AllModels == null) return;
 
@@ -4001,7 +4017,7 @@ namespace CodeWalker.Rendering
 
                 //row-vector convention: the shader computes v * Transform, so the bone matrix is
                 //post-multiplied onto whatever the model already had.
-                model.Transform = Matrix.Multiply(model.Transform, bonematrix);
+                model.Transform = replace ? bonematrix : Matrix.Multiply(model.Transform, bonematrix);
                 model.UseTransform = true;
             }
 
@@ -4054,7 +4070,10 @@ namespace CodeWalker.Rendering
                                 var rnd = renderableCache.GetRenderable(d);
                                 if (rnd != null)
                                 {
-                                    ApplyBoneTransform(rnd, bonematrix.Value);
+                                    var bm = bonematrix.Value;
+                                    float partScale;
+                                    if (VehiclePartScales.TryGetValue(d, out partScale) && (partScale != 1.0f)) bm = Matrix.Multiply(Matrix.Scaling(partScale), bm);
+                                    ApplyBoneTransform(rnd, bm, VehicleAbsoluteParts.Contains(d));
                                 }
                             }
                         }

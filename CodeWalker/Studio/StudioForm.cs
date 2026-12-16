@@ -56,6 +56,20 @@ namespace CodeWalker.Studio
         public LiveryPanel LiveryPanel { get; private set; }
         public ModsPanel ModsPanel { get; private set; }
         public MetaPanel MetaPanel { get; private set; }
+        public PartsPanel PartsPanel { get; private set; }
+        public WheelsPanel WheelsPanel { get; private set; }
+
+        /// <summary>The game's mod-shop wheels, flattened (StudioState.WheelIndex points into this list). Empty until the game cache is ready.</summary>
+        public IReadOnlyList<WheelEntry> Wheels
+        {
+            get
+            {
+                var w = wheels;
+                if ((w == null) && Gfc.IsInited) { w = WheelCatalog.FromCache(Gfc); wheels = w; }
+                return w ?? (IReadOnlyList<WheelEntry>)new List<WheelEntry>();
+            }
+        }
+        private volatile List<WheelEntry> wheels;
 
         /// <summary>Raised on the UI thread after the chosen mods were pushed into the renderer (Mods.HiddenStockParts is up to date).</summary>
         public event Action ModsApplied;
@@ -120,6 +134,14 @@ namespace CodeWalker.Studio
         private volatile bool worldReady;
         private bool rendererStarted;
         private bool mouseL, mouseM;
+        private bool freeCamera;
+        private Vector3 orbitFocus;
+        private float orbitDistance = 6f;
+        private float flySpeed = 3f;                                   //metres per second at the normal pace
+        private readonly HashSet<Keys> flyKeys = new HashSet<Keys>();
+        private readonly ToolStrip toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
+        private ToolStripButton lodButton, freeCameraButton;
+        private readonly Dictionary<StudioRenderMode, ToolStripButton> modeButtons = new Dictionary<StudioRenderMode, ToolStripButton>();
         private int mouseX, mouseY;
 
         public StudioForm(GameFileCache gfc, DataLoop loop)
@@ -162,13 +184,17 @@ namespace CodeWalker.Studio
             RegisterPanel(ModsPanel, DockState.DockRight);
             MetaPanel = new MetaPanel(this);
             RegisterPanel(MetaPanel, DockState.DockBottom);
+            PartsPanel = new PartsPanel(this);
+            RegisterPanel(PartsPanel, DockState.DockRight);
+            WheelsPanel = new WheelsPanel(this);
+            RegisterPanel(WheelsPanel, DockState.DockRight);
             DockHost.DockRightPortion = 320;
-            State.Changed += (st, name) => { if (name == "ModSelection" || name == "HideStockBody") QueueApplyMods(); };
+            State.Changed += OnStateChanged;
 
             renderSurface.MouseDown += RenderSurface_MouseDown;
             renderSurface.MouseUp += RenderSurface_MouseUp;
             renderSurface.MouseMove += RenderSurface_MouseMove;
-            renderSurface.MouseWheel += (s, e) => { if (e.Delta != 0) camera.MouseZoom(e.Delta); };
+            renderSurface.MouseWheel += (s, e) => { if (e.Delta == 0) return; if (freeCamera) FlyStep(Math.Sign(e.Delta) * flySpeed * 0.3f, 0, 0); else camera.MouseZoom(e.Delta); };
             renderSurface.MouseEnter += (s, e) => { if (ActiveControl == null || !(ActiveControl is TextBoxBase)) renderSurface.Focus(); };
         }
 
@@ -195,9 +221,47 @@ namespace CodeWalker.Studio
             menu.Items.AddRange(new ToolStripItem[] { file, viewMenu });
             MainMenuStrip = menu;
 
+            BuildToolbar();
             Controls.Add(DockHost);
             Controls.Add(statusStrip);
+            Controls.Add(toolbar);
             Controls.Add(menu);
+            KeyPreview = true;
+            KeyDown += (s, e) => { if (FlyKey(e.KeyCode) && TypingInPanel()) return; lock (flyKeys) flyKeys.Add(e.KeyCode); };
+            KeyUp += (s, e) => { lock (flyKeys) flyKeys.Remove(e.KeyCode); };
+            Deactivate += (s, e) => { lock (flyKeys) flyKeys.Clear(); };
+        }
+
+        private static bool FlyKey(Keys k) { return k == Keys.W || k == Keys.A || k == Keys.S || k == Keys.D || k == Keys.Q || k == Keys.E || k == Keys.ShiftKey; }
+        private bool TypingInPanel() { return ActiveControl is TextBoxBase || ActiveControl is ComboBox; }
+
+        private void BuildToolbar()
+        {
+            lodButton = new ToolStripButton("High detail") { CheckOnClick = true, Checked = State.HighDetail, ToolTipText = "Model detail: the _hi model or the normal one" };
+            lodButton.Click += (s, e) => State.HighDetail = lodButton.Checked;
+            toolbar.Items.Add(lodButton);
+            toolbar.Items.Add(new ToolStripSeparator());
+            foreach (StudioRenderMode m in Enum.GetValues(typeof(StudioRenderMode)))
+            {
+                var mode = m;
+                var b = new ToolStripButton(m.ToString()) { CheckOnClick = false, Checked = (State.RenderMode == m) };
+                b.Click += (s, e) => State.RenderMode = mode;
+                modeButtons[m] = b;
+                toolbar.Items.Add(b);
+            }
+            toolbar.Items.Add(new ToolStripSeparator());
+            freeCameraButton = new ToolStripButton("Free camera") { CheckOnClick = true, ToolTipText = "Orbit around the car, or fly with W A S D Q E (Shift = faster)" };
+            freeCameraButton.Click += (s, e) => FreeCamera = freeCameraButton.Checked;
+            toolbar.Items.Add(freeCameraButton);
+            State.Changed += (st, name) =>
+            {
+                if (name == "HighDetail" || name == "RenderMode")
+                    PostUi(() =>
+                    {
+                        lodButton.Checked = State.HighDetail;
+                        foreach (var kv in modeButtons) kv.Value.Checked = (kv.Key == State.RenderMode);
+                    });
+            };
         }
 
         //------------------------------------------------------------------ panels and layout
@@ -342,6 +406,7 @@ namespace CodeWalker.Studio
             try
             {
                 SyncPaint();
+                if (freeCamera) FlyFromKeys(elapsed);
                 Renderer.Update(elapsed, mouseX, mouseY);
                 Renderer.BeginRender(context);
                 if (worldReady) Renderer.RenderSkyAndClouds();
@@ -407,6 +472,7 @@ namespace CodeWalker.Studio
             {
                 var v = new Vehicle();
                 v.Init(name, Gfc, State.HighDetail);
+                if ((v.InitData != null) && (v.Yft == null) && State.HighDetail) v.Init(name, Gfc, false);   //no _hi model: use the normal one
                 if (gen != loadGeneration) return;
                 if ((v.InitData == null) || (v.Yft == null))
                 {
@@ -478,20 +544,71 @@ namespace CodeWalker.Studio
             catch { Interlocked.Exchange(ref modsApplyQueued, 0); }
         }
 
+        private void OnStateChanged(StudioState st, string name)
+        {
+            switch (name)
+            {
+                case "ModSelection":
+                case "HideStockBody":
+                case "HiddenParts":
+                case "IsolatedPart":
+                case "WheelIndex":
+                    QueueApplyMods();
+                    break;
+                case "HighDetail":
+                    PostUi(ReloadForLod);
+                    break;
+                case "RenderMode":
+                    ApplyRenderMode();
+                    break;
+            }
+        }
+
+        /// <summary>Switching the model detail reloads the current vehicle (the variant stays: it lives in StudioState).</summary>
+        private void ReloadForLod()
+        {
+            var v = currentVehicle;
+            if (v == null || v.InitData == null || string.IsNullOrEmpty(State.VehicleName)) return;   //a bare .yft has only the one detail level
+            SelectVehicle(State.VehicleName);
+        }
+
+        /// <summary>Solid = shaded by normals, Wireframe = outlines, Material = plain textures without lighting, Rendered = the full game shading.</summary>
+        private void ApplyRenderMode()
+        {
+            var shaders = Renderer.shaders;
+            switch (State.RenderMode)
+            {
+                case StudioRenderMode.Wireframe: shaders.wireframe = true; shaders.RenderMode = WorldRenderMode.Default; break;
+                case StudioRenderMode.Solid: shaders.wireframe = false; shaders.RenderMode = WorldRenderMode.VertexNormals; break;
+                case StudioRenderMode.Material: shaders.wireframe = false; shaders.RenderMode = WorldRenderMode.SingleTexture; shaders.RenderTextureSampler = ShaderParamNames.DiffuseSampler; break;
+                default: shaders.wireframe = false; shaders.RenderMode = WorldRenderMode.Default; break;
+            }
+        }
+
         private void ApplyModsNow()
         {
             Interlocked.Exchange(ref modsApplyQueued, 0);
             var v = currentVehicle;
             var current = Mods.Current;
-            if (v == null || current == null || IsDisposed) return;
+            if (v == null || IsDisposed) return;
             try
             {
-                foreach (var slot in current.Slots)
+                if (current != null)
                 {
-                    int idx;
-                    Mods.Select(slot.Type, State.ModSelection.TryGetValue((int)slot.Type, out idx) ? idx : -1);
+                    foreach (var slot in current.Slots)
+                    {
+                        int idx;
+                        Mods.Select(slot.Type, State.ModSelection.TryGetValue((int)slot.Type, out idx) ? idx : -1);
+                    }
                 }
                 if (Mods.IsStockBodyHidden(v) != State.HideStockBody) Mods.SetHideStock(State.HideStockBody, v);
+
+                var all = Wheels;
+                var wi = State.WheelIndex;
+                if (wi.HasValue && wi.Value >= 0 && wi.Value < all.Count) Mods.SelectWheel(all[wi.Value].Type, all[wi.Value].Index);
+                else Mods.SelectWheel(-1, -1);
+                Mods.SetPartFilter(State.HiddenParts, State.IsolatedPart);
+
                 Mods.Apply(v);
             }
             catch (Exception ex) { SetStatus("Mods: " + ex.Message); }
@@ -510,10 +627,73 @@ namespace CodeWalker.Studio
         private void MoveCameraToView(Vector3 pos, float rad)
         {
             rad = Math.Max(0.01f, rad);
+            flySpeed = Math.Max(1f, rad * 1.5f);
+            if (freeCamera) FreeCamera = false;
             camEntity.Position = pos;
             camera.TargetDistance = rad * 1.6f;
             camera.CurrentDistance = rad * 1.6f;
             camera.UpdateProj = true;
+        }
+
+        //------------------------------------------------------------------ camera
+
+        /// <summary>The point the camera looks around (orbit) or the camera itself (free camera).</summary>
+        public Vector3 CameraPosition { get { return camEntity.Position; } }
+
+        /// <summary>
+        /// False: the camera orbits the car (mouse drag, wheel zoom). True: it flies (mouse look, W A S D Q E, wheel = forward/back).
+        /// Going back to orbit returns to the view before flying.
+        /// </summary>
+        public bool FreeCamera
+        {
+            get { return freeCamera; }
+            set
+            {
+                if (value == freeCamera) return;
+                freeCamera = value;
+                if (value)
+                {
+                    orbitFocus = camEntity.Position;
+                    orbitDistance = camera.TargetDistance;
+                    var eye = camera.Position;
+                    if (eye == Vector3.Zero) eye = orbitFocus - camera.ViewDirection * orbitDistance;
+                    camEntity.Position = eye;
+                    camera.TargetDistance = 0.01f; camera.CurrentDistance = 0.01f;
+                }
+                else
+                {
+                    camEntity.Position = orbitFocus;
+                    camera.TargetDistance = orbitDistance; camera.CurrentDistance = orbitDistance;
+                }
+                camera.UpdateProj = true;
+                if (freeCameraButton != null) PostUi(() => freeCameraButton.Checked = freeCamera);
+            }
+        }
+
+        /// <summary>Moves the free camera by this many metres along its own forward / right / up axes.</summary>
+        public void FlyStep(float forward, float right, float up)
+        {
+            var m = camera.ViewInvMatrix;
+            var f = new Vector3(m.M31, m.M32, m.M33);
+            var r = new Vector3(m.M11, m.M12, m.M13);
+            var u = new Vector3(m.M21, m.M22, m.M23);
+            if (f.LengthSquared() < 0.5f) { f = camera.ViewDirection; r = Vector3.UnitX; u = Vector3.UnitZ; }   //view not computed yet
+            camEntity.Position += f * forward + r * right + u * up;
+        }
+
+        private void FlyFromKeys(float elapsed)
+        {
+            float f = 0, r = 0, u = 0; bool fast;
+            lock (flyKeys)
+            {
+                if (flyKeys.Count == 0) return;
+                if (flyKeys.Contains(Keys.W)) f += 1; if (flyKeys.Contains(Keys.S)) f -= 1;
+                if (flyKeys.Contains(Keys.D)) r += 1; if (flyKeys.Contains(Keys.A)) r -= 1;
+                if (flyKeys.Contains(Keys.E)) u += 1; if (flyKeys.Contains(Keys.Q)) u -= 1;
+                fast = flyKeys.Contains(Keys.ShiftKey);
+            }
+            float d = flySpeed * elapsed * (fast ? 4f : 1f);
+            FlyStep(f * d, r * d, u * d);
         }
 
         //------------------------------------------------------------------ mouse

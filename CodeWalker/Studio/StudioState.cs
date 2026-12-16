@@ -59,7 +59,7 @@ namespace CodeWalker.Studio
         private string isolatedPart;
         public string IsolatedPart { get { return isolatedPart; } set { if (isolatedPart != value) { isolatedPart = value; Raise("IsolatedPart"); } } }
 
-        private StudioRenderMode renderMode;
+        private StudioRenderMode renderMode = StudioRenderMode.Rendered;   //what a new window shows: the full game shading
         public StudioRenderMode RenderMode { get { return renderMode; } set { if (renderMode != value) { renderMode = value; Raise("RenderMode"); } } }
 
         /// <summary>Call after mutating ModSelection / HiddenParts directly.</summary>

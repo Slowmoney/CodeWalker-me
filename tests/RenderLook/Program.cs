@@ -47,6 +47,7 @@ namespace RenderLookTests
             RegisterGpuSSAO();
             RegisterAttenuation();
             RegisterReviewFixes();
+            RegisterRayDevice();
         }
 
         static void T_Harness()

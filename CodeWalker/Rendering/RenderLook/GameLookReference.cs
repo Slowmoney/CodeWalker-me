@@ -53,6 +53,26 @@ namespace CodeWalker.Rendering
 
         /// <summary>The game look's fog (LightPS.hlsli GameLookFog): xyz = fog colour, w = how much of it covers the pixel.</summary>
         /// <param name="camRel">pixel position - camera position (world axes)</param>
+        /// <summary>
+        /// The game's lamp falloff (point/spot/capsule .fxc PS_*CM_*): x / (k + (1 - k) x), x = saturate(1 - d^2 / R^2).
+        /// k is deferredLightParams[7].x, set on the CPU; here it is the light's falloff exponent (a reconstruction, see LightPS.hlsli).
+        /// </summary>
+        public static float Attenuation(float dist, float falloff, float exponent)
+        {
+            float x = 1.0f - (dist * dist) / Math.Max(falloff * falloff, 1e-6f);
+            x = Math.Max(0.0f, Math.Min(1.0f, x));
+            float k = Math.Max(exponent, 1e-4f);
+            return x / (k + (1.0f - k) * x);
+        }
+
+        /// <summary>The game's spot cone: linear in the cosine between the inner and outer angles (radians).</summary>
+        public static float SpotCone(float cosAngle, float inner, float outer)
+        {
+            float ci = (float)Math.Cos(inner), co = (float)Math.Cos(outer);
+            float s = 1.0f / Math.Max(ci - co, 1e-4f);
+            return Math.Max(0.0f, Math.Min(1.0f, (cosAngle - co) * s));
+        }
+
         public static Vector4 Fog(Vector3 camRel, GameLookFogVars f)
         {
             float d = camRel.Length();

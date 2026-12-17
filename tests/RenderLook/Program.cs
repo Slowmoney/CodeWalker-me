@@ -45,6 +45,7 @@ namespace RenderLookTests
             RegisterGameLookLighting();
             RegisterFog();
             RegisterGpuSSAO();
+            RegisterAttenuation();
         }
 
         static void T_Harness()

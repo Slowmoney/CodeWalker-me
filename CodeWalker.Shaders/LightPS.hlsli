@@ -155,8 +155,26 @@ float4 GetLineSegmentNearestPoint(float3 v, float3 a, float3 b)
 
 float GetAttenuation(float ldist, float falloff, float falloffExponent)
 {
+    if (LookMode == 1) //the game look: point/spot/capsule .fxc, x / (k + (1 - k) x), x = saturate(1 - d^2 / R^2); GameLookReference.Attenuation
+    {                  //k (deferredLightParams[7].x) is set on the CPU: taken as the falloff exponent (a reconstruction)
+        float x = saturate(1 - (ldist * ldist) / max(falloff * falloff, 1e-6));
+        float k = max(falloffExponent, 1e-4);
+        return x / (k + (1 - k) * x);
+    }
     float d = ldist / falloff;
     return saturate((1 - d) / (1 + d*d*falloffExponent));
+}
+
+float GetSpotCone(float cosAngle, float inner, float outer) //the cone factor for angles in radians
+{
+    if (LookMode == 1) //the game: saturate(cos * scale + offset), linear in the cosine; GameLookReference.SpotCone
+    {
+        float ci = cos(inner), co = cos(outer);
+        return saturate((cosAngle - co) / max(ci - co, 1e-4));
+    }
+    float ang = acos(cosAngle);
+    if (ang > outer) return 0;
+    return saturate(1 - ((ang - inner) / (outer - inner)));
 }
 
 
@@ -288,11 +306,8 @@ float4 DeferredLODLight(float3 camRel, float3 norm, float4 diffuse, float4 specu
     }
     else if (LightType == 2)//spot (cone)
     {
-        float ang = acos(-dot(ldir, lodlight.Direction));
-        float iang = lodlight.InnerAngle;
-        float oang = lodlight.OuterAngleOrCapExt;
-        if (ang > oang) return 0;
-        lamt *= saturate(1 - ((ang - iang) / (oang - iang)));
+        lamt *= GetSpotCone(-dot(ldir, lodlight.Direction), lodlight.InnerAngle, lodlight.OuterAngleOrCapExt);
+        if (lamt <= 0) return 0;
         lamt *= GetAttenuation(ldist, lodlight.Falloff, lodlight.FalloffExponent);
     }
     else if (LightType == 4)//capsule
@@ -346,11 +361,8 @@ float4 DeferredLight(float3 camRel, float3 norm, float4 diffuse, float4 specular
     }
     else if (InstType == 2)//spot (cone)
     {
-        float ang = acos(-dot(ldir, InstDirection));
-        float iang = InstConeInnerAngle;
-        float oang = InstConeOuterAngle;
-        if (ang > oang) return 0;
-        lamt *= saturate(1 - ((ang - iang) / (oang - iang)));
+        lamt *= GetSpotCone(-dot(ldir, InstDirection), InstConeInnerAngle, InstConeOuterAngle);
+        if (lamt <= 0) return 0;
         lamt *= GetAttenuation(ldist, InstFalloff, InstFalloffExponent);
     }
     else if (InstType == 4)//capsule

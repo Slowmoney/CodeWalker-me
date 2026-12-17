@@ -52,9 +52,13 @@ namespace CodeWalker
                 }
             }
 
+            SettingsImport.ImportFromNetFramework(); //before anything reads Settings.Default
             EnsureJumpList();
 
             //Application.SetHighDpiMode(HighDpiMode.SystemAware);
+            //keep the .NET Framework look: no DPI scaling by WinForms and the old default font (.NET Core switched it to Segoe UI 9)
+            Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
+            Application.SetDefaultFont(new System.Drawing.Font("Microsoft Sans Serif", 8.25f));
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -110,7 +114,7 @@ namespace CodeWalker
 
             try
             {
-                var cwpath = Assembly.GetEntryAssembly().Location;
+                var cwpath = Environment.ProcessPath; //on .NET 8 the entry assembly is CodeWalker.dll, the exe is a separate launcher
                 var cwdir = Path.GetDirectoryName(cwpath);
 
                 var jtWorld = new JumpTask();

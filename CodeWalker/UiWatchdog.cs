@@ -100,29 +100,12 @@ namespace CodeWalker
             Interlocked.Exchange(ref avgFrameTicks, avg);
         }
 
-#pragma warning disable 618 //Thread.Suspend/Resume and StackTrace(Thread) are obsolete but are the only way to look at another thread's stack on .NET Framework
+        //.NET 8 has no Thread.Suspend and no StackTrace(Thread): another thread's stack cannot be read from inside the process
         private static string Capture(Thread th = null)
         {
             if (!WithStacks) return null;
-            th = th ?? uiThread;
-            try
-            {
-                th.Suspend();
-                try
-                {
-                    return new StackTrace(th, true).ToString();
-                }
-                finally
-                {
-                    th.Resume();
-                }
-            }
-            catch (Exception ex)
-            {
-                return "(could not capture: " + ex.Message + ")";
-            }
+            return "(stacks of other threads are not available on .NET 8)";
         }
-#pragma warning restore 618
 
         //what can be told without touching the other threads
         private static string Info()

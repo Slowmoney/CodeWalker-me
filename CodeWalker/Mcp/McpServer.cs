@@ -6,7 +6,6 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading;
-using System.Web.Script.Serialization;
 
 namespace CodeWalker.Mcp
 {
@@ -46,7 +45,7 @@ namespace CodeWalker.Mcp
         public static McpToolResult Error(string text) { var r = FromText(text); r.IsError = true; return r; }
         public static McpToolResult FromJson(object o)
         {
-            return FromText(new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 64 }.Serialize(o));
+            return FromText(McpJson.Serialize(o));
         }
         public McpToolResult Add(McpContent c) { Content.Add(c); return this; }
     }
@@ -147,7 +146,6 @@ namespace CodeWalker.Mcp
         private Thread loopThread;
         private readonly Dictionary<string, McpTool> tools = new Dictionary<string, McpTool>();
         private readonly List<string> toolOrder = new List<string>();
-        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 64 };
 
         private static readonly string[] supportedVersions = { "2025-06-18", "2025-03-26", "2024-11-05" };
 
@@ -248,7 +246,7 @@ namespace CodeWalker.Mcp
             }
 
             object msg;
-            try { msg = json.DeserializeObject(body); }
+            try { msg = McpJson.DeserializeObject(body); }
             catch
             {
                 RespondJson(resp, 400, ErrorResponse(null, -32700, "Parse error"));
@@ -373,7 +371,7 @@ namespace CodeWalker.Mcp
 
         private void RespondJson(HttpListenerResponse resp, int status, object o)
         {
-            var bytes = Encoding.UTF8.GetBytes(json.Serialize(o));
+            var bytes = Encoding.UTF8.GetBytes(McpJson.Serialize(o));
             resp.StatusCode = status;
             resp.ContentType = "application/json; charset=utf-8";
             resp.ContentLength64 = bytes.Length;

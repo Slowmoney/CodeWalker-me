@@ -1,16 +1,12 @@
 ﻿using SharpDX;
-using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Resource = SharpDX.Direct3D11.Resource;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
 using CodeWalker.World;
 using CodeWalker.Properties;
 
@@ -18,12 +14,12 @@ namespace CodeWalker.Rendering
 {
     public class Shadowmap
     {
-        Texture2D DepthTexture;
-        SamplerState DepthTextureSS;
-        ShaderResourceView DepthTextureSRV;
-        DepthStencilView DepthTextureDSV;
-        RasterizerState DepthRenderRS;
-        DepthStencilState DepthRenderDS;
+        ID3D11Texture2D DepthTexture;
+        ID3D11SamplerState DepthTextureSS;
+        ID3D11ShaderResourceView DepthTextureSRV;
+        ID3D11DepthStencilView DepthTextureDSV;
+        ID3D11RasterizerState DepthRenderRS;
+        ID3D11DepthStencilState DepthRenderDS;
         ViewportF DepthRenderVP;
         GpuVarsBuffer<ShadowmapVars> ShadowVars;
         RenderTargetSwitch RTS = new RenderTargetSwitch();
@@ -58,7 +54,7 @@ namespace CodeWalker.Rendering
             }
         }
 
-        public Shadowmap(Device device)
+        public Shadowmap(ID3D11Device device)
         {
             TextureSize = 1024; //todo: make this a setting...
             CascadeCount = Math.Min(Settings.Default.ShadowCascades, 8);// 6; //use setting
@@ -70,7 +66,7 @@ namespace CodeWalker.Rendering
 
 
             DepthTexture = DXUtility.CreateTexture2D(device, TextureSize* CascadeCount, TextureSize, 1, 1, Format.R32_Typeless, 1, 0, ResourceUsage.Default, BindFlags.DepthStencil | BindFlags.ShaderResource, 0, 0);
-            DepthTextureSS = DXUtility.CreateSamplerState(device, TextureAddressMode.Border, new Color4(0.0f), Comparison.Less, Filter.ComparisonMinMagLinearMipPoint, 0, 0.0f, 0.0f, 0.0f);
+            DepthTextureSS = DXUtility.CreateSamplerState(device, TextureAddressMode.Border, new Color4(0.0f), ComparisonFunction.Less, Filter.ComparisonMinMagLinearMipPoint, 0, 0.0f, 0.0f, 0.0f);
             DepthTextureSRV = DXUtility.CreateShaderResourceView(device, DepthTexture, Format.R32_Float, ShaderResourceViewDimension.Texture2D, 1, 0, 0, 0);
             DepthTextureDSV = DXUtility.CreateDepthStencilView(device, DepthTexture, Format.D32_Float, DepthStencilViewDimension.Texture2D);
 
@@ -155,7 +151,7 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void BeginUpdate(DeviceContext context, Camera cam, Vector3 lightDir, List<RenderableGeometryInst> items)
+        public void BeginUpdate(ID3D11DeviceContext context, Camera cam, Vector3 lightDir, List<RenderableGeometryInst> items)
         {
             //items should be potential shadow casters.
 
@@ -326,27 +322,27 @@ namespace CodeWalker.Rendering
 
             context.ClearDepthStencilView(DepthTextureDSV, DepthStencilClearFlags.Depth, 1.0f, 0);
             // Set a null render target so as not to render color.
-            context.OutputMerger.SetRenderTargets(DepthTextureDSV, (RenderTargetView)null);
+            context.OMSetRenderTargets((ID3D11RenderTargetView)null, DepthTextureDSV);
 
-            context.OutputMerger.SetDepthStencilState(DepthRenderDS);
+            context.OMSetDepthStencilState(DepthRenderDS);
 
-            context.Rasterizer.State = DepthRenderRS;
+            context.RSSetState(DepthRenderRS);
 
         }
 
-        public void BeginDepthRender(DeviceContext context, int cascadeIndex)
+        public void BeginDepthRender(ID3D11DeviceContext context, int cascadeIndex)
         {
             ShadowmapCascade cascade = Cascades[cascadeIndex];
 
-            context.Rasterizer.SetViewport(cascade.DepthRenderVP);
+            context.RSSetViewport(cascade.DepthRenderVP);
         }
 
-        public void EndUpdate(DeviceContext context)
+        public void EndUpdate(ID3D11DeviceContext context)
         {
             RTS.Reset(context);
         }
 
-        public void SetFinalRenderResources(DeviceContext context)
+        public void SetFinalRenderResources(ID3D11DeviceContext context)
         {
 
             ShadowVars.Vars.CamScenePos = new Vector4(SceneCamPos, 0.0f); //in shadow scene coords
@@ -393,12 +389,12 @@ namespace CodeWalker.Rendering
 
         }
 
-        public void SetBuffers(DeviceContext context)
+        public void SetBuffers(ID3D11DeviceContext context)
         {
-            context.VertexShader.SetConstantBuffer(1, ShadowVars.Buffer); //todo: set resource slots
-            context.PixelShader.SetConstantBuffer(1, ShadowVars.Buffer);
-            context.PixelShader.SetShaderResource(1, DepthTextureSRV);
-            context.PixelShader.SetSampler(1, DepthTextureSS);
+            context.VSSetConstantBuffer(1, ShadowVars.Buffer); //todo: set resource slots
+            context.PSSetConstantBuffer(1, ShadowVars.Buffer);
+            context.PSSetShaderResource(1, DepthTextureSRV);
+            context.PSSetSampler(1, DepthTextureSS);
         }
 
 

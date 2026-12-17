@@ -10,9 +10,8 @@ using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using WeifenLuo.WinFormsUI.Docking;
-using Device = SharpDX.Direct3D11.Device;
 using Point = System.Drawing.Point;
 
 namespace CodeWalker.Studio
@@ -449,7 +448,7 @@ namespace CodeWalker.Studio
 
         //------------------------------------------------------------------ DXForm
 
-        public void InitScene(Device device)
+        public void InitScene(ID3D11Device device)
         {
             Renderer.DeviceCreated(device, renderSurface.ClientSize.Width, renderSurface.ClientSize.Height);
 
@@ -485,7 +484,7 @@ namespace CodeWalker.Studio
             finally { if (locked) Monitor.Exit(Renderer.RenderSyncRoot); }
         }
 
-        public void RenderScene(DeviceContext context)
+        public void RenderScene(ID3D11DeviceContext context)
         {
             float elapsed = (float)frameTimer.Elapsed.TotalSeconds;
             frameTimer.Restart();

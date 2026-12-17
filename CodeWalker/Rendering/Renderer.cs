@@ -2,7 +2,7 @@ using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -21,8 +21,8 @@ namespace CodeWalker.Rendering
 
         private DXManager dxman = new DXManager();
         public DXManager DXMan { get { return dxman; } }
-        private Device currentdevice;
-        public Device Device { get { return currentdevice; } }
+        private ID3D11Device currentdevice;
+        public ID3D11Device Device { get { return currentdevice; } }
         private object rendersyncroot = new object();
         public object RenderSyncRoot { get { return rendersyncroot; } }
 
@@ -36,7 +36,7 @@ namespace CodeWalker.Rendering
         private float fcelapsed = 0.0f;
         private int fps = 0;
 
-        private DeviceContext context;
+        private ID3D11DeviceContext context;
 
 
         public float timeofday = 12.0f;
@@ -212,7 +212,7 @@ namespace CodeWalker.Rendering
             dxman.Start();
         }
 
-        public void DeviceCreated(Device device, int width, int height)
+        public void DeviceCreated(ID3D11Device device, int width, int height)
         {
             currentdevice = device;
 
@@ -293,7 +293,7 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void BeginRender(DeviceContext ctx)
+        public void BeginRender(ID3D11DeviceContext ctx)
         {
             context = ctx;
 

@@ -4,7 +4,7 @@ using System.Globalization;
 using System.ComponentModel;
 using System.Collections.Generic;
 using SharpDX;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using CodeWalker.Utils;
 
 namespace CodeWalker
@@ -15,8 +15,8 @@ namespace CodeWalker
     {
         public string Name { get; set; }
         public string Filepath { get; set; }
-        public Texture2D Tex { get; set; }
-        public ShaderResourceView TexView { get; set; }
+        public ID3D11Texture2D Tex { get; set; }
+        public ID3D11ShaderResourceView TexView { get; set; }
         public Vector3 Center { get; set; } //in image pixels
         public float Scale { get; set; } //screen pixels per icon pixel
         public int TexWidth { get; set; }
@@ -37,14 +37,14 @@ namespace CodeWalker
             }
         }
 
-        public void LoadTexture(Device device, Action<string> errorAction)
+        public void LoadTexture(ID3D11Device device, Action<string> errorAction)
         {
             try
             {
                 if (device != null)
                 {
-                    Tex = TextureLoader.CreateTexture2DFromBitmap(device, TextureLoader.LoadBitmap(new SharpDX.WIC.ImagingFactory2(), Filepath));
-                    TexView = new ShaderResourceView(device, Tex);
+                    Tex = TextureLoader.CreateTexture2DFromFile(device, Filepath);
+                    TexView = device.CreateShaderResourceView(Tex);
                 }
             }
             catch (Exception ex)

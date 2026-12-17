@@ -3,26 +3,24 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX.DXGI;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
-using SharpDX.Direct3D11;
+using Vortice.DXGI;
+using Vortice.Direct3D11;
+using MapFlags = Vortice.Direct3D11.MapFlags;
 using SharpDX;
-using SharpDX.Direct3D;
+using Vortice.Direct3D;
 
 namespace CodeWalker.Rendering
 {
     public class GpuVarsBuffer<T> where T:struct //shader vars buffer helper!
     {
         public int Size;
-        public Buffer Buffer;
+        public ID3D11Buffer Buffer;
         public T Vars;
         public bool Flag;//for external use
-        public GpuVarsBuffer(Device device)
+        public GpuVarsBuffer(ID3D11Device device)
         {
             Size = System.Runtime.InteropServices.Marshal.SizeOf<T>();// (sizeof(T));
-            Buffer = new Buffer(device, Size, ResourceUsage.Dynamic, BindFlags.ConstantBuffer, CpuAccessFlags.Write, ResourceOptionFlags.None, 0);// //DXUtility::CreateShaderVarsBuffer(Size, name);
+            Buffer = device.CreateBuffer((uint)Size, BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.None, 0);// //DXUtility::CreateShaderVarsBuffer(Size, name);
         }
         public void Dispose()
         {
@@ -32,23 +30,23 @@ namespace CodeWalker.Rendering
                 Buffer = null;
             }
         }
-        public void Update(DeviceContext context)
+        public void Update(ID3D11DeviceContext context)
         {
             try
             {
-                var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
+                var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
                 Utilities.Write(dataBox.DataPointer, ref Vars);
-                context.UnmapSubresource(Buffer, 0);
+                context.Unmap(Buffer, 0);
             }
             catch { } //not much we can do about this except ignore it..
         }
-        public void SetVSCBuffer(DeviceContext context, int slot)
+        public void SetVSCBuffer(ID3D11DeviceContext context, int slot)
         {
-            context.VertexShader.SetConstantBuffer(slot, Buffer);
+            context.VSSetConstantBuffer(slot, Buffer);
         }
-        public void SetPSCBuffer(DeviceContext context, int slot)
+        public void SetPSCBuffer(ID3D11DeviceContext context, int slot)
         {
-            context.PixelShader.SetConstantBuffer(slot, Buffer);
+            context.PSSetConstantBuffer(slot, Buffer);
         }
     }
 
@@ -58,14 +56,14 @@ namespace CodeWalker.Rendering
         public int StructSize;
         public int StructCount;
         public int BufferSize;
-        public Buffer Buffer;
+        public ID3D11Buffer Buffer;
 
-        public GpuABuffer(Device device, int count)
+        public GpuABuffer(ID3D11Device device, int count)
         {
             StructCount = count;
             StructSize = System.Runtime.InteropServices.Marshal.SizeOf<T>();
             BufferSize = StructCount * StructSize;
-            Buffer = new Buffer(device, BufferSize, ResourceUsage.Dynamic, BindFlags.ConstantBuffer, CpuAccessFlags.Write, ResourceOptionFlags.None, 0);
+            Buffer = device.CreateBuffer((uint)BufferSize, BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.None, 0);
         }
         public void Dispose()
         {
@@ -75,20 +73,20 @@ namespace CodeWalker.Rendering
                 Buffer = null;
             }
         }
-        public void Update(DeviceContext context, T[] data)
+        public void Update(ID3D11DeviceContext context, T[] data)
         {
-            var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
+            var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
             Utilities.Write(dataBox.DataPointer, data, 0, Math.Min(data.Length, StructCount));
-            context.UnmapSubresource(Buffer, 0);
+            context.Unmap(Buffer, 0);
         }
 
-        public void SetVSCBuffer(DeviceContext context, int slot)
+        public void SetVSCBuffer(ID3D11DeviceContext context, int slot)
         {
-            context.VertexShader.SetConstantBuffer(slot, Buffer);
+            context.VSSetConstantBuffer(slot, Buffer);
         }
-        public void SetPSCBuffer(DeviceContext context, int slot)
+        public void SetPSCBuffer(ID3D11DeviceContext context, int slot)
         {
-            context.PixelShader.SetConstantBuffer(slot, Buffer);
+            context.PSSetConstantBuffer(slot, Buffer);
         }
 
     }
@@ -99,17 +97,26 @@ namespace CodeWalker.Rendering
         public int StructSize;
         public int StructCount;
         public int BufferSize;
-        public Buffer Buffer;
-        public ShaderResourceView SRV;
-        public GpuSBuffer(Device device, T[] data)
+        public ID3D11Buffer Buffer;
+        public ID3D11ShaderResourceView SRV;
+        public GpuSBuffer(ID3D11Device device, T[] data)
         {
             StructCount = data.Length;
             StructSize = System.Runtime.InteropServices.Marshal.SizeOf<T>();// (sizeof(T));
             BufferSize = StructCount * StructSize;
             //var ds = new DataStream(new DataPointer()
-            Buffer = Buffer.Create<T>(device, BindFlags.ShaderResource, data, BufferSize, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, StructSize);
-            //Buffer = new Buffer(device, BufferSize, ResourceUsage.Default, BindFlags.ShaderResource, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, StructSize);
-            SRV = DXUtility.CreateShaderResourceView(device, Buffer, SharpDX.DXGI.Format.Unknown, SharpDX.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
+            var handle = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                var desc = new BufferDescription((uint)BufferSize, BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, (uint)StructSize);
+                Buffer = device.CreateBuffer(desc, new SubresourceData(handle.AddrOfPinnedObject()));
+            }
+            finally
+            {
+                handle.Free();
+            }
+            //Buffer = device.CreateBuffer(BufferSize, ResourceUsage.Default, BindFlags.ShaderResource, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, StructSize);
+            SRV = DXUtility.CreateShaderResourceView(device, Buffer, Vortice.DXGI.Format.Unknown, Vortice.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
         }
         public void Dispose()
         {
@@ -133,19 +140,19 @@ namespace CodeWalker.Rendering
         public int StructCount;
         public int BufferSize;
         public int CurrentCount;
-        public Buffer Buffer;
-        public ShaderResourceView SRV;
+        public ID3D11Buffer Buffer;
+        public ID3D11ShaderResourceView SRV;
         public List<T> Data;
         public T[] DataArray;
 
-        public GpuCBuffer(Device device, int count)
+        public GpuCBuffer(ID3D11Device device, int count)
         {
             StructCount = count;
             StructSize = System.Runtime.InteropServices.Marshal.SizeOf<T>();// (sizeof(T));
             BufferSize = StructCount * StructSize;
             //Buffer = Buffer.Create<T>(device, BindFlags.ShaderResource, null, BufferSize, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, StructSize);
-            Buffer = new Buffer(device, BufferSize, ResourceUsage.Dynamic, BindFlags.ShaderResource, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, StructSize);
-            SRV = DXUtility.CreateShaderResourceView(device, Buffer, SharpDX.DXGI.Format.Unknown, SharpDX.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
+            Buffer = device.CreateBuffer((uint)BufferSize, BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, (uint)StructSize);
+            SRV = DXUtility.CreateShaderResourceView(device, Buffer, Vortice.DXGI.Format.Unknown, Vortice.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
             Data = new List<T>(count);
             DataArray = new T[count];
         }
@@ -179,30 +186,30 @@ namespace CodeWalker.Rendering
             return false;
         }
 
-        public void Update(DeviceContext context)
+        public void Update(ID3D11DeviceContext context)
         {
             for (int i = 0; i < CurrentCount; i++)
             {
                 DataArray[i] = Data[i];
             }
-            var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
+            var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
             Utilities.Write(dataBox.DataPointer, DataArray, 0, CurrentCount);
-            context.UnmapSubresource(Buffer, 0);
+            context.Unmap(Buffer, 0);
         }
-        public void Update(DeviceContext context, T[] data)
+        public void Update(ID3D11DeviceContext context, T[] data)
         {
-            var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
+            var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
             Utilities.Write(dataBox.DataPointer, data, 0, data.Length);
-            context.UnmapSubresource(Buffer, 0);
+            context.Unmap(Buffer, 0);
         }
 
-        public void SetVSResource(DeviceContext context, int slot)
+        public void SetVSResource(ID3D11DeviceContext context, int slot)
         {
-            context.VertexShader.SetShaderResource(slot, SRV);
+            context.VSSetShaderResource(slot, SRV);
         }
-        public void SetPSResource(DeviceContext context, int slot)
+        public void SetPSResource(ID3D11DeviceContext context, int slot)
         {
-            context.PixelShader.SetShaderResource(slot, SRV);
+            context.PSSetShaderResource(slot, SRV);
         }
 
     }
@@ -215,11 +222,11 @@ namespace CodeWalker.Rendering
         public int ItemTotalSize;
         public int ItemCount;
         public int Size;
-        public Buffer Buffer;
-        public ShaderResourceView SRV;
-        public UnorderedAccessView UAV;
+        public ID3D11Buffer Buffer;
+        public ID3D11ShaderResourceView SRV;
+        public ID3D11UnorderedAccessView UAV;
 
-        public GpuBuffer(Device device, int itemSize, int itemCount)
+        public GpuBuffer(ID3D11Device device, int itemSize, int itemCount)
         {
             StructSize = System.Runtime.InteropServices.Marshal.SizeOf<T>();// sizeof(T)),
             StructCount = itemCount * itemSize;
@@ -253,21 +260,21 @@ namespace CodeWalker.Rendering
 
     public class GpuTexture //texture and render targets (depth, MS).
     {
-        public Texture2D Texture;
-        public Texture2D TextureMS;
-        public Texture2D Depth;
-        public Texture2D DepthMS;
-        public RenderTargetView RTV;
-        public DepthStencilView DSV;
-        public RenderTargetView MSRTV;
-        public DepthStencilView MSDSV;
-        public ShaderResourceView SRV;
-        //public ShaderResourceView DepthSRV; //possibly causing crash on DX10 hardware when multisampled
+        public ID3D11Texture2D Texture;
+        public ID3D11Texture2D TextureMS;
+        public ID3D11Texture2D Depth;
+        public ID3D11Texture2D DepthMS;
+        public ID3D11RenderTargetView RTV;
+        public ID3D11DepthStencilView DSV;
+        public ID3D11RenderTargetView MSRTV;
+        public ID3D11DepthStencilView MSDSV;
+        public ID3D11ShaderResourceView SRV;
+        //public ID3D11ShaderResourceView DepthSRV; //possibly causing crash on DX10 hardware when multisampled
         public int VramUsage;
         public bool Multisampled;
         public bool UseDepth;
 
-        public void Init(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df)
+        public void Init(ID3D11Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df)
         {
             VramUsage = 0;
             Multisampled = (sc > 1);
@@ -366,20 +373,20 @@ namespace CodeWalker.Rendering
                 Texture = null;
             }
         }
-        public GpuTexture(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df)
+        public GpuTexture(ID3D11Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df)
         {
             Init(device, w, h, f, sc, sq, depth, df);
         }
-        public GpuTexture(Device device, int w, int h, Format f, int sc, int sq)
+        public GpuTexture(ID3D11Device device, int w, int h, Format f, int sc, int sq)
         {
             Init(device, w, h, f, sc, sq, false, Format.Unknown);
         }
-        public GpuTexture(Device device, int w, int h, Format f)
+        public GpuTexture(ID3D11Device device, int w, int h, Format f)
         {
             Init(device, w, h, f, 1, 0, false, Format.Unknown);
         }
 
-        public void Clear(DeviceContext context, Color4 colour)
+        public void Clear(ID3D11DeviceContext context, Color4 colour)
         {
             if (Multisampled)
             {
@@ -399,7 +406,7 @@ namespace CodeWalker.Rendering
             }
         }
 
-        public void ClearDepth(DeviceContext context)
+        public void ClearDepth(ID3D11DeviceContext context)
         {
             if (!UseDepth) return;
             if (Multisampled)
@@ -412,15 +419,15 @@ namespace CodeWalker.Rendering
             }
         }
 
-        public void SetRenderTarget(DeviceContext context)
+        public void SetRenderTarget(ID3D11DeviceContext context)
         {
             if (Multisampled)
             {
-                context.OutputMerger.SetRenderTargets(UseDepth ? MSDSV : null, MSRTV);
+                context.OMSetRenderTargets(MSRTV, UseDepth ? MSDSV : null);
             }
             else
             {
-                context.OutputMerger.SetRenderTargets(UseDepth ? DSV : null, RTV);
+                context.OMSetRenderTargets(RTV, UseDepth ? DSV : null);
             }
         }
 
@@ -472,19 +479,19 @@ namespace CodeWalker.Rendering
 
     public class GpuMultiTexture //multiple texture and render targets (depth).
     {
-        public Texture2D[] Textures;
-        public Texture2D Depth;
-        public RenderTargetView[] RTVs;
-        public DepthStencilView DSV;
-        public ShaderResourceView[] SRVs;
-        public ShaderResourceView DepthSRV;
+        public ID3D11Texture2D[] Textures;
+        public ID3D11Texture2D Depth;
+        public ID3D11RenderTargetView[] RTVs;
+        public ID3D11DepthStencilView DSV;
+        public ID3D11ShaderResourceView[] SRVs;
+        public ID3D11ShaderResourceView DepthSRV;
         public int VramUsage;
         public bool UseDepth;
         public int Count;
         public bool Multisampled;
         public int MultisampleCount;
 
-        public void Init(Device device, int w, int h, int count, Format f, bool depth, Format df, int multisamplecount)
+        public void Init(ID3D11Device device, int w, int h, int count, Format f, bool depth, Format df, int multisamplecount)
         {
             Count = count;
             VramUsage = 0;
@@ -507,9 +514,9 @@ namespace CodeWalker.Rendering
                 dsvd = DepthStencilViewDimension.Texture2DMultisampled;
             }
 
-            Textures = new Texture2D[count];
-            RTVs = new RenderTargetView[count];
-            SRVs = new ShaderResourceView[count];
+            Textures = new ID3D11Texture2D[count];
+            RTVs = new ID3D11RenderTargetView[count];
+            SRVs = new ID3D11ShaderResourceView[count];
 
             for (int i = 0; i < count; i++)
             {
@@ -556,16 +563,16 @@ namespace CodeWalker.Rendering
                 Depth = null;
             }
         }
-        public GpuMultiTexture(Device device, int w, int h, int count, Format f, bool depth, Format df, int msc = 1)
+        public GpuMultiTexture(ID3D11Device device, int w, int h, int count, Format f, bool depth, Format df, int msc = 1)
         {
             Init(device, w, h, count, f, depth, df, msc);
         }
-        public GpuMultiTexture(Device device, int w, int h, int count, Format f, int msc = 1)
+        public GpuMultiTexture(ID3D11Device device, int w, int h, int count, Format f, int msc = 1)
         {
             Init(device, w, h, count, f, false, Format.Unknown, msc);
         }
 
-        public void Clear(DeviceContext context, Color4 colour)
+        public void Clear(ID3D11DeviceContext context, Color4 colour)
         {
             for (int i = 0; i < Count; i++)
             {
@@ -577,15 +584,15 @@ namespace CodeWalker.Rendering
             }
         }
 
-        public void ClearDepth(DeviceContext context)
+        public void ClearDepth(ID3D11DeviceContext context)
         {
             if (!UseDepth) return;
             context.ClearDepthStencilView(DSV, DepthStencilClearFlags.Depth, 0.0f, 0);
         }
 
-        public void SetRenderTargets(DeviceContext context)
+        public void SetRenderTargets(ID3D11DeviceContext context)
         {
-            context.OutputMerger.SetRenderTargets(UseDepth ? DSV : null, RTVs);
+            context.OMSetRenderTargets(RTVs, UseDepth ? DSV : null);
         }
 
     }

@@ -4,24 +4,22 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using SharpDX;
-using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using SharpDX.DXGI;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 
 namespace CodeWalker.Rendering
 {
     public class UnitQuad
     {
-        public Buffer VertexBuffer { get; set; }
-        public Buffer IndexBuffer { get; set; }
+        public ID3D11Buffer VertexBuffer { get; set; }
+        public ID3D11Buffer IndexBuffer { get; set; }
 
         private VertexBufferBinding vbbinding;
 
-        public UnitQuad(Device device, bool invert = false)
+        public UnitQuad(ID3D11Device device, bool invert = false)
         {
-            VertexBuffer = Buffer.Create(device, BindFlags.VertexBuffer, new[]
+            VertexBuffer = device.CreateBuffer(new[]
             {
                 //position (x4), texture (x2)
                 -1.0f, -1.0f, 0.0f, 1.0f, 0.0f, 1.0f,       1.0f, -1.0f, 0.0f, 1.0f, 1.0f, 1.0f,
@@ -30,38 +28,38 @@ namespace CodeWalker.Rendering
                 //new Vector4(-1.0f,  1.0f, 0.0f, 1.0f), new Vector4(1.0f,  1.0f, 0.0f, 1.0f),
                 //new Vector4(-0.5f, -0.5f, 0.5f, 1.0f), new Vector4(0.5f, -0.5f, 0.5f, 1.0f),
                 //new Vector4(-0.5f,  0.5f, 0.5f, 1.0f), new Vector4(0.5f,  0.5f, 0.5f, 1.0f),
-            });
+            }, BindFlags.VertexBuffer);
             if (invert)
             {
-                IndexBuffer = Buffer.Create(device, BindFlags.IndexBuffer, new[]
+                IndexBuffer = device.CreateBuffer(new[]
                 {
                     0u,1u,2u,1u,3u,2u
-                });
+                }, BindFlags.IndexBuffer);
             }
             else
             {
-                IndexBuffer = Buffer.Create(device, BindFlags.IndexBuffer, new[]
+                IndexBuffer = device.CreateBuffer(new[]
                 {
                     0u,2u,1u,1u,2u,3u
-                });
+                }, BindFlags.IndexBuffer);
             }
 
             vbbinding = new VertexBufferBinding(VertexBuffer, 24, 0);
         }
 
 
-        public void Draw(DeviceContext context)
+        public void Draw(ID3D11DeviceContext context)
         {
-            context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
-            context.InputAssembler.SetVertexBuffers(0, vbbinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, Format.R32_UInt, 0);
+            context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+            context.IASetVertexBuffers(0, vbbinding);
+            context.IASetIndexBuffer(IndexBuffer, Format.R32_UInt, 0);
             context.DrawIndexed(6, 0, 0);
         }
-        public void DrawInstanced(DeviceContext context, int instcount)
+        public void DrawInstanced(ID3D11DeviceContext context, int instcount)
         {
-            context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
-            context.InputAssembler.SetVertexBuffers(0, vbbinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, Format.R32_UInt, 0);
+            context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+            context.IASetVertexBuffers(0, vbbinding);
+            context.IASetIndexBuffer(IndexBuffer, Format.R32_UInt, 0);
             context.DrawIndexedInstanced(6, instcount, 0, 0, 0);
         }
 
@@ -80,12 +78,12 @@ namespace CodeWalker.Rendering
         }
 
 
-        public InputElement[] GetLayout()
+        public InputElementDescription[] GetLayout()
         {
             return new[]
             {
-                new InputElement("POSITION", 0, Format.R32G32B32A32_Float, 0, 0),
-                new InputElement("TEXCOORD", 0, Format.R32G32_Float, 16, 0),
+                new InputElementDescription("POSITION", 0, Format.R32G32B32A32_Float, 0, 0),
+                new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 16, 0),
             };
         }
 

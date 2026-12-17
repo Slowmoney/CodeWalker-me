@@ -1,6 +1,6 @@
 ﻿using CodeWalker.Rendering;
 using SharpDX;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,7 +15,7 @@ namespace CodeWalker.World
 
         public abstract void Update(Camera cam);
 
-        public abstract void Render(DeviceContext context, Camera cam, WidgetShader shader);
+        public abstract void Render(ID3D11DeviceContext context, Camera cam, WidgetShader shader);
 
         protected bool GetAxisRayHit(Vector3 ax1, Vector3 ax2, Vector3 camrel, Ray ray, out Vector3 pos)
         {
@@ -204,7 +204,7 @@ namespace CodeWalker.World
             }
         }
 
-        public override void Render(DeviceContext context, Camera cam, WidgetShader shader)
+        public override void Render(ID3D11DeviceContext context, Camera cam, WidgetShader shader)
         {
             if (!Visible) return;
             switch (Mode)
@@ -237,7 +237,7 @@ namespace CodeWalker.World
         public bool ObjectSpace { get; set; } = true;
 
 
-        public override void Render(DeviceContext context, Camera cam, WidgetShader shader)
+        public override void Render(ID3D11DeviceContext context, Camera cam, WidgetShader shader)
         {
             if (!Visible) return;
 
@@ -280,7 +280,7 @@ namespace CodeWalker.World
         {
         }
 
-        public override void Render(DeviceContext context, Camera cam, WidgetShader shader)
+        public override void Render(ID3D11DeviceContext context, Camera cam, WidgetShader shader)
         {
             if (!Visible) return;
 
@@ -511,7 +511,7 @@ namespace CodeWalker.World
         {
         }
 
-        public override void Render(DeviceContext context, Camera cam, WidgetShader shader)
+        public override void Render(ID3D11DeviceContext context, Camera cam, WidgetShader shader)
         {
             if (!Visible) return;
 
@@ -704,7 +704,7 @@ namespace CodeWalker.World
         {
         }
 
-        public override void Render(DeviceContext context, Camera cam, WidgetShader shader)
+        public override void Render(ID3D11DeviceContext context, Camera cam, WidgetShader shader)
         {
             if (!Visible) return;
 

@@ -1,16 +1,13 @@
 ﻿using SharpDX;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
 using CodeWalker.GameFiles;
 using System.IO;
-using SharpDX.DXGI;
+using Vortice.DXGI;
 using CodeWalker.World;
 
 namespace CodeWalker.Rendering
@@ -28,15 +25,15 @@ namespace CodeWalker.Rendering
     {
         bool disposed = false;
 
-        VertexShader boxvs;
-        PixelShader boxps;
-        VertexShader dynvs;
-        VertexShader vs;
-        PixelShader ps;
+        ID3D11VertexShader boxvs;
+        ID3D11PixelShader boxps;
+        ID3D11VertexShader dynvs;
+        ID3D11VertexShader vs;
+        ID3D11PixelShader ps;
 
         GpuVarsBuffer<PathShaderVSSceneVars> VSSceneVars;
 
-        InputLayout layout;
+        ID3D11InputLayout layout;
 
         UnitCube cube;
 
@@ -44,7 +41,7 @@ namespace CodeWalker.Rendering
         GpuCBuffer<VertexTypePC> vertices; //for selection polys/lines use
 
 
-        public PathShader(Device device)
+        public PathShader(ID3D11Device device)
         {
             byte[] boxvsbytes = PathUtil.ReadAllBytes("Shaders\\PathBoxVS.cso");
             byte[] boxpsbytes = PathUtil.ReadAllBytes("Shaders\\PathBoxPS.cso");
@@ -53,15 +50,15 @@ namespace CodeWalker.Rendering
             byte[] psbytes = PathUtil.ReadAllBytes("Shaders\\PathPS.cso");
 
 
-            boxvs = new VertexShader(device, boxvsbytes);
-            boxps = new PixelShader(device, boxpsbytes);
-            dynvs = new VertexShader(device, dynvsbytes);
-            vs = new VertexShader(device, vsbytes);
-            ps = new PixelShader(device, psbytes);
+            boxvs = device.CreateVertexShader(boxvsbytes);
+            boxps = device.CreatePixelShader(boxpsbytes);
+            dynvs = device.CreateVertexShader(dynvsbytes);
+            vs = device.CreateVertexShader(vsbytes);
+            ps = device.CreatePixelShader(psbytes);
 
             VSSceneVars = new GpuVarsBuffer<PathShaderVSSceneVars>(device);
 
-            layout = new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PC));
+            layout = device.CreateInputLayout(VertexTypeGTAV.GetLayout(VertexType.PC), vsbytes);
 
             cube = new UnitCube(device, boxvsbytes, true, false, true);
 
@@ -69,35 +66,35 @@ namespace CodeWalker.Rendering
         }
 
 
-        public override void SetShader(DeviceContext context)
+        public override void SetShader(ID3D11DeviceContext context)
         {
             if (UseDynamicVerts)
             {
-                context.VertexShader.Set(dynvs);
-                //context.InputAssembler.SetVertexBuffers(0, null);
-                context.InputAssembler.SetIndexBuffer(null, Format.Unknown, 0);
+                context.VSSetShader(dynvs);
+                //context.IASetVertexBuffers(0, null);
+                context.IASetIndexBuffer(null, Format.Unknown, 0);
             }
             else
             {
-                context.VertexShader.Set(vs);
+                context.VSSetShader(vs);
             }
-            context.PixelShader.Set(ps);
+            context.PSSetShader(ps);
         }
 
-        public override bool SetInputLayout(DeviceContext context, VertexType type)
+        public override bool SetInputLayout(ID3D11DeviceContext context, VertexType type)
         {
             if (UseDynamicVerts)
             {
-                context.InputAssembler.InputLayout = null;
+                context.IASetInputLayout(null);
             }
             else
             {
-                context.InputAssembler.InputLayout = layout;
+                context.IASetInputLayout(layout);
             }
             return true;
         }
 
-        public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap shadowmap, ShaderGlobalLights lights)
+        public override void SetSceneVars(ID3D11DeviceContext context, Camera camera, Shadowmap shadowmap, ShaderGlobalLights lights)
         {
             VSSceneVars.Vars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
             VSSceneVars.Vars.CameraPos = new Vector4(camera.Position, 0.0f);
@@ -106,15 +103,15 @@ namespace CodeWalker.Rendering
             VSSceneVars.SetVSCBuffer(context, 0);
         }
 
-        public override void SetEntityVars(DeviceContext context, ref RenderableInst rend)
+        public override void SetEntityVars(ID3D11DeviceContext context, ref RenderableInst rend)
         {
             //don't use this one
         }
-        public override void SetModelVars(DeviceContext context, RenderableModel model)
+        public override void SetModelVars(ID3D11DeviceContext context, RenderableModel model)
         {
             //don't use this
         }
-        public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
+        public override void SetGeomVars(ID3D11DeviceContext context, RenderableGeometry geom)
         {
             //don't use this
         }
@@ -122,15 +119,15 @@ namespace CodeWalker.Rendering
 
         public bool RenderNavLinks = false; //also draw the navmesh polygon connection lines
 
-        public void RenderBatches(DeviceContext context, List<RenderablePathBatch> batches, Camera camera, ShaderGlobalLights lights)
+        public void RenderBatches(ID3D11DeviceContext context, List<RenderablePathBatch> batches, Camera camera, ShaderGlobalLights lights)
         {
             UseDynamicVerts = false;
             SetShader(context);
             SetInputLayout(context, VertexType.PC);
             SetSceneVars(context, camera, null, lights);
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
-            context.InputAssembler.SetIndexBuffer(null, Format.R16_UInt, 0);
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);
+            context.IASetIndexBuffer(null, Format.R16_UInt, 0);
             for (int i = 0; i < batches.Count; i++)
             {
                 var pbatch = batches[i];
@@ -138,12 +135,12 @@ namespace CodeWalker.Rendering
                 if (pbatch.TriangleVertexBuffer == null) continue;
                 if (pbatch.TriangleVertexCount == 0) continue;
 
-                context.InputAssembler.SetVertexBuffers(0, pbatch.TriangleVBBinding);
+                context.IASetVertexBuffers(0, pbatch.TriangleVBBinding);
                 context.Draw(pbatch.TriangleVertexCount, 0);
             }
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
-            context.InputAssembler.SetIndexBuffer(null, Format.R16_UInt, 0);
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
+            context.IASetIndexBuffer(null, Format.R16_UInt, 0);
             for (int i = 0; i < batches.Count; i++)
             {
                 var pbatch = batches[i];
@@ -151,7 +148,7 @@ namespace CodeWalker.Rendering
                 if (pbatch.PathVertexBuffer == null) continue;
                 if (pbatch.PathVertexCount == 0) continue;
 
-                context.InputAssembler.SetVertexBuffers(0, pbatch.PathVBBinding);
+                context.IASetVertexBuffers(0, pbatch.PathVBBinding);
                 context.Draw(pbatch.PathVertexCount, 0);
             }
 
@@ -164,14 +161,14 @@ namespace CodeWalker.Rendering
                     if (pbatch.LinkVertexBuffer == null) continue;
                     if (pbatch.LinkVertexCount == 0) continue;
 
-                    context.InputAssembler.SetVertexBuffers(0, pbatch.LinkVBBinding);
+                    context.IASetVertexBuffers(0, pbatch.LinkVBBinding);
                     context.Draw(pbatch.LinkVertexCount, 0);
                 }
             }
 
 
-            context.VertexShader.Set(boxvs);
-            context.PixelShader.Set(boxps);
+            context.VSSetShader(boxvs);
+            context.PSSetShader(boxps);
 
             VSSceneVars.SetVSCBuffer(context, 0);
 
@@ -179,7 +176,7 @@ namespace CodeWalker.Rendering
             {
                 if (batch.NodeBuffer == null) continue;
 
-                context.VertexShader.SetShaderResource(0, batch.NodeBuffer.SRV);
+                context.VSSetShaderResource(0, batch.NodeBuffer.SRV);
 
                 cube.DrawInstanced(context, batch.Nodes.Length);
             }
@@ -187,7 +184,7 @@ namespace CodeWalker.Rendering
             UnbindResources(context);
         }
 
-        public void RenderTriangles(DeviceContext context, List<VertexTypePC> verts, Camera camera, ShaderGlobalLights lights)
+        public void RenderTriangles(ID3D11DeviceContext context, List<VertexTypePC> verts, Camera camera, ShaderGlobalLights lights)
         {
             UseDynamicVerts = true;
             SetShader(context);
@@ -215,13 +212,13 @@ namespace CodeWalker.Rendering
                 vertices.Update(context);
                 vertices.SetVSResource(context, 0);
 
-                context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
+                context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);
                 context.Draw(vertices.CurrentCount, 0);
             }
 
         }
 
-        public void RenderLines(DeviceContext context, List<VertexTypePC> verts, Camera camera, ShaderGlobalLights lights)
+        public void RenderLines(ID3D11DeviceContext context, List<VertexTypePC> verts, Camera camera, ShaderGlobalLights lights)
         {
             UseDynamicVerts = true;
             SetShader(context);
@@ -248,7 +245,7 @@ namespace CodeWalker.Rendering
                 vertices.Update(context);
                 vertices.SetVSResource(context, 0);
 
-                context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+                context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
                 context.Draw(vertices.CurrentCount, 0);
             }
         }
@@ -256,12 +253,12 @@ namespace CodeWalker.Rendering
 
 
 
-        public override void UnbindResources(DeviceContext context)
+        public override void UnbindResources(ID3D11DeviceContext context)
         {
-            context.VertexShader.SetConstantBuffer(0, null);
-            context.VertexShader.SetShaderResource(0, null);
-            context.VertexShader.Set(null);
-            context.PixelShader.Set(null);
+            context.VSSetConstantBuffer(0, null);
+            context.VSSetShaderResource(0, null);
+            context.VSSetShader(null);
+            context.PSSetShader(null);
         }
 
 

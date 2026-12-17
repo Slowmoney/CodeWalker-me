@@ -1,136 +1,92 @@
-﻿using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+﻿using Vortice.Direct3D11;
+using Vortice.DXGI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Resource = SharpDX.Direct3D11.Resource;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
 using SharpDX.Mathematics.Interop;
-using SharpDX.Direct3D;
+using Vortice.Direct3D;
 
 namespace CodeWalker.Rendering
 {
     public static class DXUtility
     {
 
-        public static Buffer CreateBuffer(Device device, int size, ResourceUsage usage, BindFlags bindFlags, CpuAccessFlags cpuAccessFlags, ResourceOptionFlags miscFlags, int structByteStride)
+        public static ID3D11Buffer CreateBuffer(ID3D11Device device, int size, ResourceUsage usage, BindFlags bindFlags, CpuAccessFlags cpuAccessFlags, ResourceOptionFlags miscFlags, int structByteStride)
         {
-            BufferDescription desc = new BufferDescription();
-            desc.SizeInBytes = size;
-	        desc.Usage = usage;
-	        desc.BindFlags = bindFlags;
-            desc.CpuAccessFlags = cpuAccessFlags;
-            desc.OptionFlags = miscFlags;
-            desc.StructureByteStride = structByteStride;
-
-            Buffer b = new Buffer(device, desc);
-
-            //D3D11_SUBRESOURCE_DATA srd;
-            //srd.pSysMem = data;
-            //ComPtr<ID3D11Buffer> b;
-
-            //Try(DXManager::GetDevice()->CreateBuffer(&desc, data != nullptr? &srd : nullptr, &b), name);
-            //DXManager::AddVramUsage(size);
-            return b;
+            var desc = new BufferDescription();
+            desc.ByteWidth = (uint)size;
+            desc.Usage = usage;
+            desc.BindFlags = bindFlags;
+            desc.CPUAccessFlags = cpuAccessFlags;
+            desc.MiscFlags = miscFlags;
+            desc.StructureByteStride = (uint)structByteStride;
+            return device.CreateBuffer(desc);
         }
-
-
-        public static Texture2D CreateTexture2D(Device device, int width, int height, int mipLevels, int arraySize, Format format, int sampleCount, int sampleQuality, ResourceUsage usage, BindFlags bindFlags, CpuAccessFlags cpuAccessFlags, ResourceOptionFlags miscFlags)
+        public static ID3D11Texture2D CreateTexture2D(ID3D11Device device, int width, int height, int mipLevels, int arraySize, Format format, int sampleCount, int sampleQuality, ResourceUsage usage, BindFlags bindFlags, CpuAccessFlags cpuAccessFlags, ResourceOptionFlags miscFlags)
         {
-            Texture2DDescription td = new Texture2DDescription();
-            td.Width = width;
-            td.Height = height;
-            td.MipLevels = mipLevels;
-            td.ArraySize = arraySize;
+            var td = new Texture2DDescription();
+            td.Width = (uint)width;
+            td.Height = (uint)height;
+            td.MipLevels = (uint)mipLevels;
+            td.ArraySize = (uint)arraySize;
             td.Format = format;
-            td.SampleDescription = new SampleDescription(sampleCount, sampleQuality);
+            td.SampleDescription = new SampleDescription((uint)sampleCount, (uint)sampleQuality);
             td.Usage = usage;
             td.BindFlags = bindFlags;
-            td.CpuAccessFlags = cpuAccessFlags;
-            td.OptionFlags = miscFlags;
-            Texture2D t = new Texture2D(device, td);
-            return t;
+            td.CPUAccessFlags = cpuAccessFlags;
+            td.MiscFlags = miscFlags;
+            return device.CreateTexture2D(td);
         }
-        //static ComPtr<ID3D11Texture2D> CreateTexture2D(UINT width, UINT height, UINT mipLevels, UINT arraySize, DXGI_FORMAT format, UINT sampleCount, UINT sampleQuality, D3D11_USAGE usage, UINT bindFlags, UINT cpuAccessFlags, UINT miscFlags, const void* data, const string& name)
-        //{
-        //    D3D11_TEXTURE2D_DESC td;
-        //    td.Width = width;
-        //    td.Height = height;
-        //    td.MipLevels = mipLevels;
-        //    td.ArraySize = arraySize;
-        //    td.Format = format;
-        //    td.SampleDesc.Count = sampleCount;
-        //    td.SampleDesc.Quality = sampleQuality;
-        //    td.Usage = usage;
-        //    td.BindFlags = bindFlags;
-        //    td.CPUAccessFlags = cpuAccessFlags;
-        //    td.MiscFlags = miscFlags;
-        //    D3D11_SUBRESOURCE_DATA srd;
-        //    srd.pSysMem = data;
-        //    srd.SysMemPitch = 1;
-        //    srd.SysMemSlicePitch = 0;
-        //    ComPtr<ID3D11Texture2D> t;
-        //    Try(DXManager::GetDevice()->CreateTexture2D(&td, data != nullptr ? &srd : nullptr, &t), name);
-        //    DXManager::AddVramUsage(ElementSize(format) * width * height * arraySize);
-        //    return t;
-        //}
-
-
-        public static SamplerState CreateSamplerState(Device device, TextureAddressMode addressU, TextureAddressMode addressV, TextureAddressMode addressW, RawColor4 border, Comparison comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
+        public static ID3D11SamplerState CreateSamplerState(ID3D11Device device, TextureAddressMode addressU, TextureAddressMode addressV, TextureAddressMode addressW, RawColor4 border, ComparisonFunction comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
         {
-            SamplerStateDescription smpDesc = new SamplerStateDescription();
+            var smpDesc = new SamplerDescription();
             smpDesc.AddressU = addressU;
             smpDesc.AddressV = addressV;
             smpDesc.AddressW = addressW;
-            smpDesc.BorderColor = border;
-            smpDesc.ComparisonFunction = comparisonFunc;
+            smpDesc.BorderColor = border.ToVortice();
+            smpDesc.ComparisonFunc = comparisonFunc;
             smpDesc.Filter = filter;
-            smpDesc.MaximumAnisotropy = maxAnisotropy;
-            smpDesc.MaximumLod = maxLOD;
-            smpDesc.MinimumLod = minLOD;
-            smpDesc.MipLodBias = mipLODBias;
-            SamplerState smp = new SamplerState(device, smpDesc);
-            return smp;
+            smpDesc.MaxAnisotropy = (uint)maxAnisotropy;
+            smpDesc.MaxLOD = maxLOD;
+            smpDesc.MinLOD = minLOD;
+            smpDesc.MipLODBias = mipLODBias;
+            return device.CreateSamplerState(smpDesc);
         }
-        public static SamplerState CreateSamplerState(Device device, TextureAddressMode address, RawColor4 border, Comparison comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
+        public static ID3D11SamplerState CreateSamplerState(ID3D11Device device, TextureAddressMode address, RawColor4 border, ComparisonFunction comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
         {
             return CreateSamplerState(device, address, address, address, border, comparisonFunc, filter, maxAnisotropy, maxLOD, minLOD, mipLODBias);
         }
-
-        public static ShaderResourceView CreateShaderResourceView(Device device, Resource resource, Format format, ShaderResourceViewDimension viewDimension, int mipLevels, int mostDetailedMip, int arraySize, int firstArraySlice)
+        public static ID3D11ShaderResourceView CreateShaderResourceView(ID3D11Device device, ID3D11Resource resource, Format format, ShaderResourceViewDimension viewDimension, int mipLevels, int mostDetailedMip, int arraySize, int firstArraySlice)
         {
-            ShaderResourceViewDescription srvd = new ShaderResourceViewDescription();
+            var srvd = new ShaderResourceViewDescription();
             srvd.Format = format;
-            srvd.Dimension = viewDimension;
+            srvd.ViewDimension = viewDimension;
             switch (viewDimension)
             {
-                case ShaderResourceViewDimension.Buffer://  D3D11_SRV_DIMENSION_BUFFER:
-                    srvd.Buffer.ElementOffset = mipLevels;
-                    srvd.Buffer.ElementWidth = ElementSize(format);
-                    srvd.Buffer.ElementCount = arraySize;
-                    srvd.Buffer.FirstElement = firstArraySlice;
+                case ShaderResourceViewDimension.Buffer:
+                    //SharpDX also wrote ElementOffset/ElementWidth, but those share memory with FirstElement/NumElements: these are what stuck
+                    srvd.Buffer.FirstElement = (uint)firstArraySlice;
+                    srvd.Buffer.NumElements = (uint)arraySize;
                     break;
-                case ShaderResourceViewDimension.Texture2D:// D3D11_SRV_DIMENSION_TEXTURE2D:
-                    srvd.Texture2D.MipLevels = mipLevels;
-                    srvd.Texture2D.MostDetailedMip = mostDetailedMip;
+                case ShaderResourceViewDimension.Texture2D:
+                    srvd.Texture2D.MipLevels = (uint)mipLevels;
+                    srvd.Texture2D.MostDetailedMip = (uint)mostDetailedMip;
                     break;
-                case ShaderResourceViewDimension.Texture2DArray:// D3D11_SRV_DIMENSION_TEXTURE2DARRAY:
-                    srvd.Texture2DArray.MipLevels = mipLevels;
-                    srvd.Texture2DArray.MostDetailedMip = mostDetailedMip;
-                    srvd.Texture2DArray.ArraySize = arraySize;
-                    srvd.Texture2DArray.FirstArraySlice = firstArraySlice;
+                case ShaderResourceViewDimension.Texture2DArray:
+                    srvd.Texture2DArray.MipLevels = (uint)mipLevels;
+                    srvd.Texture2DArray.MostDetailedMip = (uint)mostDetailedMip;
+                    srvd.Texture2DArray.ArraySize = (uint)arraySize;
+                    srvd.Texture2DArray.FirstArraySlice = (uint)firstArraySlice;
                     break;
-                case ShaderResourceViewDimension.TextureCube:// D3D11_SRV_DIMENSION_TEXTURECUBE:
-                    srvd.TextureCube.MipLevels = mipLevels;
-                    srvd.TextureCube.MostDetailedMip = mostDetailedMip;
+                case ShaderResourceViewDimension.TextureCube:
+                    srvd.TextureCube.MipLevels = (uint)mipLevels;
+                    srvd.TextureCube.MostDetailedMip = (uint)mostDetailedMip;
                     break;
-                case ShaderResourceViewDimension.Texture3D:// D3D11_SRV_DIMENSION_TEXTURE3D:
-                    srvd.Texture3D.MipLevels = mipLevels;
-                    srvd.Texture3D.MostDetailedMip = mostDetailedMip;
+                case ShaderResourceViewDimension.Texture3D:
+                    srvd.Texture3D.MipLevels = (uint)mipLevels;
+                    srvd.Texture3D.MostDetailedMip = (uint)mostDetailedMip;
                     break;
                 case ShaderResourceViewDimension.Texture2DMultisampled:
                 case ShaderResourceViewDimension.Texture2DMultisampledArray:
@@ -139,202 +95,162 @@ namespace CodeWalker.Rendering
                 default:
                     throw new Exception(); //not implemented....
             }
-            ShaderResourceView srv = new ShaderResourceView(device, resource, srvd);
-            return srv;
+            return device.CreateShaderResourceView(resource, srvd);
         }
-
-        public static UnorderedAccessView CreateUnorderedAccessView(Device device, Resource resource, Format format, UnorderedAccessViewDimension viewDimension, int firstElement, int numElements, UnorderedAccessViewBufferFlags flags, int mipSlice)
+        public static ID3D11UnorderedAccessView CreateUnorderedAccessView(ID3D11Device device, ID3D11Resource resource, Format format, UnorderedAccessViewDimension viewDimension, int firstElement, int numElements, BufferUnorderedAccessViewFlags flags, int mipSlice)
         {
-            UnorderedAccessViewDescription uavd = new UnorderedAccessViewDescription();
+            var uavd = new UnorderedAccessViewDescription();
             uavd.Format = format;
-            uavd.Dimension = viewDimension;
-
-            switch(viewDimension) 
+            uavd.ViewDimension = viewDimension;
+            switch (viewDimension)
             {
-            case UnorderedAccessViewDimension.Texture1D:
-                uavd.Texture1D.MipSlice = mipSlice;
-                break;
-            case UnorderedAccessViewDimension.Texture1DArray:
-                uavd.Texture1DArray.MipSlice = mipSlice;
-                uavd.Texture1DArray.ArraySize = numElements;
-                uavd.Texture1DArray.FirstArraySlice = firstElement;
-                break;
-            case UnorderedAccessViewDimension.Texture2D:
-                uavd.Texture2D.MipSlice = mipSlice;
-                break;
-            case UnorderedAccessViewDimension.Texture2DArray:
-                uavd.Texture2DArray.MipSlice = mipSlice;
-                uavd.Texture2DArray.ArraySize = numElements;
-                uavd.Texture2DArray.FirstArraySlice = firstElement;
-                break;
-            case UnorderedAccessViewDimension.Texture3D:
-                uavd.Texture3D.MipSlice = mipSlice;
-                uavd.Texture3D.WSize = numElements;
-                uavd.Texture3D.FirstWSlice = firstElement;
-                break;
-            case UnorderedAccessViewDimension.Buffer:
-                uavd.Buffer.ElementCount = numElements;
-                uavd.Buffer.FirstElement = firstElement;
-                uavd.Buffer.Flags = flags;
-                break;
-            case UnorderedAccessViewDimension.Unknown:
-            default:
-                return null;
+                case UnorderedAccessViewDimension.Texture1D:
+                    uavd.Texture1D.MipSlice = (uint)mipSlice;
+                    break;
+                case UnorderedAccessViewDimension.Texture1DArray:
+                    uavd.Texture1DArray.MipSlice = (uint)mipSlice;
+                    uavd.Texture1DArray.ArraySize = (uint)numElements;
+                    uavd.Texture1DArray.FirstArraySlice = (uint)firstElement;
+                    break;
+                case UnorderedAccessViewDimension.Texture2D:
+                    uavd.Texture2D.MipSlice = (uint)mipSlice;
+                    break;
+                case UnorderedAccessViewDimension.Texture2DArray:
+                    uavd.Texture2DArray.MipSlice = (uint)mipSlice;
+                    uavd.Texture2DArray.ArraySize = (uint)numElements;
+                    uavd.Texture2DArray.FirstArraySlice = (uint)firstElement;
+                    break;
+                case UnorderedAccessViewDimension.Texture3D:
+                    uavd.Texture3D.MipSlice = (uint)mipSlice;
+                    uavd.Texture3D.WSize = (uint)numElements;
+                    uavd.Texture3D.FirstWSlice = (uint)firstElement;
+                    break;
+                case UnorderedAccessViewDimension.Buffer:
+                    uavd.Buffer.NumElements = (uint)numElements;
+                    uavd.Buffer.FirstElement = (uint)firstElement;
+                    uavd.Buffer.Flags = flags;
+                    break;
+                case UnorderedAccessViewDimension.Unknown:
+                default:
+                    return null;
             }
-            var uav = new UnorderedAccessView(device, resource, uavd);
-            return uav;
+            return device.CreateUnorderedAccessView(resource, uavd);
         }
-
-
-        public static RenderTargetView CreateRenderTargetView(Device device, Resource renderTarget, Format format, RenderTargetViewDimension viewDimension, int mipSlice, int arraySize, int firstArraySlice)
+        public static ID3D11RenderTargetView CreateRenderTargetView(ID3D11Device device, ID3D11Resource renderTarget, Format format, RenderTargetViewDimension viewDimension, int mipSlice, int arraySize, int firstArraySlice)
         {
-            RenderTargetView rtv;
-            RenderTargetViewDescription rtvd = new RenderTargetViewDescription();
+            var rtvd = new RenderTargetViewDescription();
             rtvd.Format = format;
-            rtvd.Dimension = viewDimension;
-            switch(viewDimension) 
+            rtvd.ViewDimension = viewDimension;
+            switch (viewDimension)
             {
-                case RenderTargetViewDimension.Buffer:// D3D11_RTV_DIMENSION_BUFFER:
-                    rtvd.Buffer.ElementOffset = mipSlice;
-                    rtvd.Buffer.ElementWidth = arraySize* ElementSize(format);// arraySize; //assume square buffer... is this the width?
-                    rtvd.Buffer.FirstElement = 0*ElementSize(format);//firstArraySlice;
-                    rtvd.Buffer.ElementCount = arraySize;//*arraySize*ElementSize(format); //does this represent the height??
+                case RenderTargetViewDimension.Buffer:
+                    //as with SharpDX's union: FirstElement 0 and NumElements arraySize are what ended up in the description
+                    rtvd.Buffer.FirstElement = 0;
+                    rtvd.Buffer.NumElements = (uint)arraySize;
                     break;
-                case RenderTargetViewDimension.Texture2D:// D3D11_RTV_DIMENSION_TEXTURE2D:
-                    rtvd.Texture2D.MipSlice = mipSlice;
+                case RenderTargetViewDimension.Texture2D:
+                    rtvd.Texture2D.MipSlice = (uint)mipSlice;
                     break;
-                case RenderTargetViewDimension.Texture2DArray:// D3D11_RTV_DIMENSION_TEXTURE2DARRAY:
-                    rtvd.Texture2DArray.MipSlice = mipSlice;
-                    rtvd.Texture2DArray.ArraySize = arraySize;
-                    rtvd.Texture2DArray.FirstArraySlice = firstArraySlice;
+                case RenderTargetViewDimension.Texture2DArray:
+                    rtvd.Texture2DArray.MipSlice = (uint)mipSlice;
+                    rtvd.Texture2DArray.ArraySize = (uint)arraySize;
+                    rtvd.Texture2DArray.FirstArraySlice = (uint)firstArraySlice;
                     break;
-                case RenderTargetViewDimension.Texture2DMultisampled:// D3D11_RTV_DIMENSION_TEXTURE2DMS:
+                case RenderTargetViewDimension.Texture2DMultisampled:
                     break;
-                case RenderTargetViewDimension.Texture2DMultisampledArray:// D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY:
-                    rtvd.Texture2DMSArray.ArraySize = arraySize;
-                    rtvd.Texture2DMSArray.FirstArraySlice = firstArraySlice;
+                case RenderTargetViewDimension.Texture2DMultisampledArray:
+                    rtvd.Texture2DMSArray.ArraySize = (uint)arraySize;
+                    rtvd.Texture2DMSArray.FirstArraySlice = (uint)firstArraySlice;
                     break;
-                case RenderTargetViewDimension.Texture3D:// D3D11_RTV_DIMENSION_TEXTURE3D:
-                    rtvd.Texture3D.MipSlice = mipSlice;
-                    rtvd.Texture3D.DepthSliceCount = arraySize;
-                    rtvd.Texture3D.FirstDepthSlice = firstArraySlice;
+                case RenderTargetViewDimension.Texture3D:
+                    rtvd.Texture3D.MipSlice = (uint)mipSlice;
+                    rtvd.Texture3D.WSize = (uint)arraySize;
+                    rtvd.Texture3D.FirstWSlice = (uint)firstArraySlice;
                     break;
             }
-            rtv = new RenderTargetView(device, renderTarget, rtvd);
-            return rtv;
+            return device.CreateRenderTargetView(renderTarget, rtvd);
         }
-
-
-        public static DepthStencilView CreateDepthStencilView(Device device, Texture2D depthStencil, Format format, DepthStencilViewDimension viewDimension)
+        public static ID3D11DepthStencilView CreateDepthStencilView(ID3D11Device device, ID3D11Texture2D depthStencil, Format format, DepthStencilViewDimension viewDimension)
         {
-            DepthStencilViewDescription dsvd = new DepthStencilViewDescription();
+            var dsvd = new DepthStencilViewDescription();
             dsvd.Format = format;
-            dsvd.Flags = 0;
-            dsvd.Dimension = viewDimension;
+            dsvd.Flags = DepthStencilViewFlags.None;
+            dsvd.ViewDimension = viewDimension;
             dsvd.Texture2D.MipSlice = 0;
-            DepthStencilView dsv = new DepthStencilView(device, depthStencil, dsvd);
-            return dsv;
+            return device.CreateDepthStencilView(depthStencil, dsvd);
         }
-        public static DepthStencilView CreateDepthStencilView(Device device, Texture2D depthStencil, Format format, int arraySlice)
+        public static ID3D11DepthStencilView CreateDepthStencilView(ID3D11Device device, ID3D11Texture2D depthStencil, Format format, int arraySlice)
         {
-            DepthStencilViewDescription dsvd = new DepthStencilViewDescription();
+            var dsvd = new DepthStencilViewDescription();
             dsvd.Format = format;
-            dsvd.Flags = 0;
-            dsvd.Dimension = DepthStencilViewDimension.Texture2DArray;// D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
+            dsvd.Flags = DepthStencilViewFlags.None;
+            dsvd.ViewDimension = DepthStencilViewDimension.Texture2DArray;
             dsvd.Texture2DArray.ArraySize = 1;
-            dsvd.Texture2DArray.FirstArraySlice = arraySlice;
+            dsvd.Texture2DArray.FirstArraySlice = (uint)arraySlice;
             dsvd.Texture2DArray.MipSlice = 0;
-            DepthStencilView dsv = new DepthStencilView(device, depthStencil, dsvd);
-            return dsv;
+            return device.CreateDepthStencilView(depthStencil, dsvd);
         }
-
-
-        public static DepthStencilState CreateDepthStencilState(Device device, bool depthEnable, DepthWriteMask writeMask, Comparison func, bool stencilEnable, byte stencilReadMask, byte stencilWriteMask, DepthStencilOperationDescription frontFace, DepthStencilOperationDescription backFace)
+        public static ID3D11DepthStencilState CreateDepthStencilState(ID3D11Device device, bool depthEnable, DepthWriteMask writeMask, ComparisonFunction func, bool stencilEnable, byte stencilReadMask, byte stencilWriteMask, DepthStencilOperationDescription frontFace, DepthStencilOperationDescription backFace)
         {
-            DepthStencilStateDescription dsd;
-            dsd.IsDepthEnabled = depthEnable;
+            var dsd = new DepthStencilDescription();
+            dsd.DepthEnable = depthEnable;
             dsd.DepthWriteMask = writeMask;
-            dsd.DepthComparison = func;
-            dsd.IsStencilEnabled = stencilEnable;
+            dsd.DepthFunc = func;
+            dsd.StencilEnable = stencilEnable;
             dsd.StencilReadMask = stencilReadMask;
             dsd.StencilWriteMask = stencilWriteMask;
             dsd.FrontFace = frontFace;
             dsd.BackFace = backFace;
-            DepthStencilState s = new DepthStencilState(device, dsd);
-            return s;
+            return device.CreateDepthStencilState(dsd);
         }
-        public static DepthStencilState CreateDepthStencilState(Device device, bool depthEnable, DepthWriteMask writeMask)
+        public static ID3D11DepthStencilState CreateDepthStencilState(ID3D11Device device, bool depthEnable, DepthWriteMask writeMask)
         {
-            DepthStencilOperationDescription frontFace = new DepthStencilOperationDescription();
-            DepthStencilOperationDescription backFace = new DepthStencilOperationDescription();
-            bool stencil = false;//depthEnable;
-            byte rm = 0;
-            byte wm = 0;
-            if (stencil)
-            {
-                rm = 0xFF;
-                wm = 0xFF;
-                // Stencil operations if pixel is front-facing
-                frontFace.FailOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                frontFace.DepthFailOperation = StencilOperation.Increment;// D3D11_STENCIL_OP_INCR;
-                frontFace.PassOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                frontFace.Comparison = Comparison.Always;// D3D11_COMPARISON_ALWAYS;
-
-                // Stencil operations if pixel is back-facing
-                backFace.FailOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                backFace.DepthFailOperation = StencilOperation.Decrement;// D3D11_STENCIL_OP_DECR;
-                backFace.PassOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                backFace.Comparison = Comparison.Always;// D3D11_COMPARISON_ALWAYS;
-            }
-
-            return CreateDepthStencilState(device, depthEnable, writeMask, Comparison.LessEqual, stencil, rm, wm, frontFace, backFace);
+            //stencil stays off here (it was a disabled experiment before too): both faces zeroed, as before
+            var frontFace = new DepthStencilOperationDescription();
+            var backFace = new DepthStencilOperationDescription();
+            return CreateDepthStencilState(device, depthEnable, writeMask, ComparisonFunction.LessEqual, false, 0, 0, frontFace, backFace);
         }
-
-
-        public static RasterizerState CreateRasterizerState(Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool scissorEnable, bool multisampleEnable, int depthBias, float depthBiasClamp, float slopeScaledDepthBias)
+        public static ID3D11RasterizerState CreateRasterizerState(ID3D11Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool scissorEnable, bool multisampleEnable, int depthBias, float depthBiasClamp, float slopeScaledDepthBias)
         {
-            RasterizerStateDescription drd = new RasterizerStateDescription();
-            drd.FillMode = fillMode; //D3D11_FILL_MODE FillMode;
-            drd.CullMode = cullMode;//D3D11_CULL_MODE CullMode;
-            drd.IsFrontCounterClockwise = false; //BOOL FrontCounterClockwise;
-            drd.DepthBias = depthBias; //INT DepthBias;
-            drd.DepthBiasClamp = depthBiasClamp;//FLOAT DepthBiasClamp;
-            drd.SlopeScaledDepthBias = slopeScaledDepthBias;//FLOAT SlopeScaledDepthBias;
-            drd.IsDepthClipEnabled = depthClipEnable;//BOOL DepthClipEnable;
-            drd.IsScissorEnabled = scissorEnable;//BOOL ScissorEnable;
-            drd.IsMultisampleEnabled = multisampleEnable;//BOOL MultisampleEnable;
-            drd.IsAntialiasedLineEnabled = false;//BOOL AntialiasedLineEnable;        
-            RasterizerState rs = new RasterizerState(device, drd);
-            return rs;
+            var drd = new RasterizerDescription();
+            drd.FillMode = fillMode;
+            drd.CullMode = cullMode;
+            drd.FrontCounterClockwise = false;
+            drd.DepthBias = depthBias;
+            drd.DepthBiasClamp = depthBiasClamp;
+            drd.SlopeScaledDepthBias = slopeScaledDepthBias;
+            drd.DepthClipEnable = depthClipEnable;
+            drd.ScissorEnable = scissorEnable;
+            drd.MultisampleEnable = multisampleEnable;
+            drd.AntialiasedLineEnable = false;
+            return device.CreateRasterizerState(drd);
         }
-        public static RasterizerState CreateRasterizerState(Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool scissorEnable, bool multisampleEnable)
+        public static ID3D11RasterizerState CreateRasterizerState(ID3D11Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool scissorEnable, bool multisampleEnable)
         {
             return CreateRasterizerState(device, fillMode, cullMode, depthClipEnable, scissorEnable, multisampleEnable, 0, 0.0f, 0.0f);
         }
-        public static RasterizerState CreateRasterizerState(Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool multisampleEnable)
+        public static ID3D11RasterizerState CreateRasterizerState(ID3D11Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool multisampleEnable)
         {
             return CreateRasterizerState(device, fillMode, cullMode, depthClipEnable, false, multisampleEnable);
         }
-        public static RasterizerState CreateRasterizerState(Device device, bool depthClipEnable, bool multisampleEnable)
+        public static ID3D11RasterizerState CreateRasterizerState(ID3D11Device device, bool depthClipEnable, bool multisampleEnable)
         {
             return CreateRasterizerState(device, FillMode.Solid, CullMode.Back, depthClipEnable, false, multisampleEnable);
         }
-
-        public static BlendState CreateBlendState(Device device, bool blendEnable, BlendOperation op, BlendOption src, BlendOption dst, BlendOperation opAlpha, BlendOption srcAlpha, BlendOption dstAlpha, ColorWriteMaskFlags writeMask)
+        public static ID3D11BlendState CreateBlendState(ID3D11Device device, bool blendEnable, BlendOperation op, Blend src, Blend dst, BlendOperation opAlpha, Blend srcAlpha, Blend dstAlpha, ColorWriteEnable writeMask)
         {
-            BlendStateDescription bsd = new BlendStateDescription();
-            //ZeroMemory(&bsd, sizeof(bsd));
-            bsd.RenderTarget[0].IsBlendEnabled = blendEnable;
+            var bsd = new BlendDescription();
+            bsd.RenderTarget[0].BlendEnable = blendEnable;
             bsd.RenderTarget[0].BlendOperation = op;
             bsd.RenderTarget[0].SourceBlend = src;
             bsd.RenderTarget[0].DestinationBlend = dst;
-            bsd.RenderTarget[0].AlphaBlendOperation = opAlpha;
-            bsd.RenderTarget[0].SourceAlphaBlend = srcAlpha;
-            bsd.RenderTarget[0].DestinationAlphaBlend = dstAlpha;
+            bsd.RenderTarget[0].BlendOperationAlpha = opAlpha;
+            bsd.RenderTarget[0].SourceBlendAlpha = srcAlpha;
+            bsd.RenderTarget[0].DestinationBlendAlpha = dstAlpha;
             bsd.RenderTarget[0].RenderTargetWriteMask = writeMask;
-            BlendState bs = new BlendState(device, bsd);
-            return bs;
+            return device.CreateBlendState(bsd);
         }
+
 
 
         public static int ElementSize(Format format)
@@ -446,7 +362,7 @@ namespace CodeWalker.Rendering
                     return 8;
 
                 // Compressed format; http://msdn2.microsoft.com/en-us/library/bb694531(VS.85).aspx
-                case Format.R9G9B9E5_Sharedexp:
+                case Format.R9G9B9E5_SharedExp:
                     return 4;
 
                 // These are compressed, but bit-size information is unclear.

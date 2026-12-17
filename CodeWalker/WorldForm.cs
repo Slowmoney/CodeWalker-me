@@ -7,15 +7,14 @@ using System.Threading;
 using System.Diagnostics;
 using System.Linq;
 using SharpDX;
-using SharpDX.XInput;
-using Device = SharpDX.Direct3D11.Device;
-using DeviceContext = SharpDX.Direct3D11.DeviceContext;
+using Vortice.XInput;
 using CodeWalker.World;
 using CodeWalker.Project;
 using CodeWalker.Rendering;
 using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.Tools;
+using Vortice.Direct3D11;
 
 namespace CodeWalker
 {
@@ -350,7 +349,7 @@ namespace CodeWalker
 
 
 
-        public void InitScene(Device device)
+        public void InitScene(ID3D11Device device)
         {
             int width = ClientSize.Width;
             int height = ClientSize.Height;
@@ -415,7 +414,7 @@ namespace CodeWalker
         {
             Renderer.BuffersResized(w, h);
         }
-        public void RenderScene(DeviceContext context)
+        public void RenderScene(ID3D11DeviceContext context)
         {
             float elapsed = (float)frametimer.Elapsed.TotalSeconds;
             frametimer.Restart();
@@ -544,7 +543,7 @@ namespace CodeWalker
 
             if (Input.xbenable)
             {
-                if (Input.ControllerButtonJustPressed(GamepadButtonFlags.Start))
+                if (Input.ControllerButtonJustPressed(GamepadButtons.Start))
                 {
                     SetControlMode(ControlMode == WorldControlMode.Free ? WorldControlMode.Ped : WorldControlMode.Free);
                 }
@@ -570,7 +569,7 @@ namespace CodeWalker
                     if (MapViewEnabled) movevec.Y += Input.xbly;
                     else movevec.Z -= Input.xbly;
                     moveSpeed *= (1.0f + (Math.Min(Math.Max(Input.xblt, 0.0f), 1.0f) * 15.0f)); //boost with left trigger
-                    if (Input.ControllerButtonPressed(GamepadButtonFlags.A | GamepadButtonFlags.RightShoulder | GamepadButtonFlags.LeftShoulder))
+                    if (Input.ControllerButtonPressed(GamepadButtons.A | GamepadButtons.RightShoulder | GamepadButtons.LeftShoulder))
                     {
                         moveSpeed *= 5.0f;
                     }
@@ -611,8 +610,8 @@ namespace CodeWalker
                     float zoom = 0.0f;
                     float zoomspd = s.XInputZoomSpeed;
                     float zoomamt = zoomspd * elapsed;
-                    if (Input.ControllerButtonPressed(GamepadButtonFlags.DPadUp)) zoom += zoomamt;
-                    if (Input.ControllerButtonPressed(GamepadButtonFlags.DPadDown)) zoom -= zoomamt;
+                    if (Input.ControllerButtonPressed(GamepadButtons.DPadUp)) zoom += zoomamt;
+                    if (Input.ControllerButtonPressed(GamepadButtons.DPadDown)) zoom -= zoomamt;
                     if (MapViewEnabled) zoom -= zoomamt * Input.xbry;
 
                     camera.ControllerZoom(zoom);
@@ -682,8 +681,8 @@ namespace CodeWalker
                 movexy *= (1.0f + (Math.Min(Math.Max(Input.xblt, 0.0f), 1.0f) * 15.0f)); //boost with left trigger
 
                 pedEntity.ControlMovement = movexy;
-                pedEntity.ControlJump = Input.kbjump || Input.ControllerButtonPressed(GamepadButtonFlags.X);
-                pedEntity.ControlBoost = Input.ShiftPressed || Input.ControllerButtonPressed(GamepadButtonFlags.A | GamepadButtonFlags.RightShoulder | GamepadButtonFlags.LeftShoulder);
+                pedEntity.ControlJump = Input.kbjump || Input.ControllerButtonPressed(GamepadButtons.X);
+                pedEntity.ControlBoost = Input.ShiftPressed || Input.ControllerButtonPressed(GamepadButtons.A | GamepadButtons.RightShoulder | GamepadButtons.LeftShoulder);
 
 
                 //Vector3 pedfwd = pedEntity.Orientation.Multiply(Vector3.UnitZ);

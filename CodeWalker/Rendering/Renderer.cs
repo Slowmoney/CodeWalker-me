@@ -29,6 +29,8 @@ namespace CodeWalker.Rendering
         public ShaderManager shaders;
         /// <summary>The game look needs deferred shading and HDR: while set, both are kept on every frame (survives ReloadShaders and settings loads).</summary>
         public bool ForceDeferredHdr = false;
+        /// <summary>The render look settings (set by the world view); the game look reads the timecycle with them each frame.</summary>
+        public RenderLookSettings Look;
 
         public Camera camera;
 
@@ -260,6 +262,23 @@ namespace CodeWalker.Rendering
         }
 
 
+        /// <summary>The game look's final pass constants for this frame (null in the default look).</summary>
+        private void UpdateGameLook()
+        {
+            var hdrpp = shaders?.HDR;
+            if (hdrpp == null) return;
+            if ((Look == null) || (Look.Mode != RenderLookMode.Game) || (weather == null) || !weather.Inited)
+            {
+                hdrpp.GameLook = null;
+                return;
+            }
+            Func<string, float> tc = weather.GetLookValue;
+            float ev = GameLookParams.ExposureEV(hdrpp.AverageLuminance, tc("postfx_exposure"), tc("postfx_exposure_min"), tc("postfx_exposure_max"));
+            var v = GameLookParams.Compute(tc, Look, ev);
+            v.NoiseParams.Z = (float)(currentRealTime % 1000.0);
+            hdrpp.GameLook = v;
+        }
+
         public void Update(float elapsed, int mouseX, int mouseY)
         {
             framecount++;
@@ -281,6 +300,7 @@ namespace CodeWalker.Rendering
                 shaders.deferred = true;
                 shaders.hdr = true;
             }
+            UpdateGameLook();
 
             UpdateTimeOfDay(elapsed);
 

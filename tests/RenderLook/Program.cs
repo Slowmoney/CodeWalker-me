@@ -41,6 +41,7 @@ namespace RenderLookTests
             RegisterWeather();
             RegisterSettings();
             RegisterGameLookParams();
+            RegisterGpu();
         }
 
         static void T_Harness()

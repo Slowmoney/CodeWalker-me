@@ -88,6 +88,7 @@ namespace CodeWalker
                 lock (Renderer.RenderSyncRoot)
                 {
                     Renderer.ForceDeferredHdr = force;
+                    Renderer.Look = Look;
                     if (!force && (Renderer.shaders != null))
                     {
                         Renderer.shaders.deferred = DeferredShadingCheckBox.Checked;
@@ -282,6 +283,12 @@ namespace CodeWalker
             d["hour"] = Math.Round(Renderer.timeofday, 2);
             d["deferred"] = Renderer.shaders?.deferred;
             d["hdr"] = Renderer.shaders?.hdr;
+            var pp = Renderer.shaders?.HDR;
+            if ((pp != null) && pp.GameLook.HasValue)
+            {
+                d["averageLuminance"] = Math.Round(pp.AverageLuminance, 4);
+                d["exposureEV"] = Math.Round(pp.GameLook.Value.Misc.Z, 3);
+            }
             var r = weather?.Resource;
             d["resourceWeatherFiles"] = r?.TimecycleOverrides.Keys.OrderBy(k => k).ToList();
             d["resourceError"] = r?.Error;

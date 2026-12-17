@@ -1,3 +1,4 @@
+using CodeWalker.Mcp;
 using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
@@ -6,6 +7,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CodeWalker
@@ -145,16 +147,18 @@ namespace CodeWalker
         }
 
         /// <summary>Sets the resource folder ("" = vanilla only) and reloads the weather with it, off the UI thread.</summary>
-        public void SetWeatherResourceFolder(string folder)
+        public Task SetWeatherResourceFolder(string folder)
         {
             string err;
             Look.TrySet("resource", folder ?? "", out err);
-            ReloadWeather();
+            return ReloadWeather();
         }
 
-        private void ReloadWeather()
+        /// <summary>Reloads the weather files with the current resource folder; the task ends when the UI shows the result.</summary>
+        private Task ReloadWeather()
         {
-            if (!weather.Inited) return; //the first load reads the setting itself
+            var done = new TaskCompletionSource<bool>();
+            if (!weather.Inited) { done.SetResult(false); return done.Task; } //the first load reads the setting itself
             var current = WeatherComboBox.Text;
             new Thread(() =>
             {
@@ -175,13 +179,116 @@ namespace CodeWalker
                         var r = weather.Resource;
                         UpdateStatus((r == null) ? "Weather: vanilla" : (r.Error != null) ? "Weather folder: " + r.Error
                             : "Weather: " + r.TimecycleOverrides.Count + " weather files and " + r.TimecycleModFiles.Count + " modifier files from " + r.Folder);
+                        done.TrySetResult(true);
                     }));
                 }
                 catch (Exception ex)
                 {
                     UpdateStatus("Weather reload failed: " + ex.Message);
+                    done.TrySetException(ex);
                 }
             }) { IsBackground = true, Name = "Weather reload" }.Start();
+            return done.Task;
+        }
+
+        //---------------------------------------------------------------- MCP
+
+        /// <summary>Hook: registers the render_look tool next to render_mode.</summary>
+        private void RegisterRenderLookMcp(McpServer mcp)
+        {
+            Func<string, string, Dictionary<string, object>> S = McpSchema.Prop;
+            mcp.AddTool("render_look",
+                "The world view's render look (separate from render_mode, which is a debug view): mode default|game ('game' = as in GTA: timecycle postfx, light, fog, SSAO; forces deferred + HDR), " +
+                "the game-style graphics settings postfx normal|high|veryhigh|ultra, ao off|normal|high, brightness 0-1 (0.5 = game default), shadowsoftness 0-3 (x the timecycle's), " +
+                "modifier (a timecycle modifier name, '' = none), resource (a resource folder whose stream.toml overrides w_*.xml and adds TIMECYCLEMOD_FILE; '' = vanilla; reloads the weather), " +
+                "and weather, region (GLOBAL|URBAN), hour. All values are checked first: one bad value changes nothing. With no arguments it only reports the state.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "mode", S("string", "default | game") },
+                    { "postfx", S("string", "normal | high | veryhigh | ultra") },
+                    { "ao", S("string", "off | normal | high") },
+                    { "brightness", S("number", "0-1, the game's brightness slider (0.5 = default)") },
+                    { "shadowsoftness", S("number", "0-3, multiplier of the timecycle's shadow softness") },
+                    { "modifier", S("string", "Timecycle modifier name, '' for none (see 'modifiers' in the answer)") },
+                    { "resource", S("string", "Resource folder with stream.toml, '' for vanilla weather") },
+                    { "weather", S("string", "Weather type name, e.g. EXTRASUNNY, OVERCAST") },
+                    { "region", S("string", "Timecycle region: GLOBAL or URBAN") },
+                    { "hour", S("number", "Time of day, 0-24") },
+                }), a => McpRenderLook(a));
+        }
+
+        private McpToolResult McpRenderLook(McpArgs a)
+        {
+            //check every value on a copy first, so a bad one changes nothing
+            var check = new RenderLookSettings();
+            var cur = Look.ToDictionary();
+            var errors = new List<string>();
+            foreach (var key in RenderLookSettings.Keys)
+            {
+                string err;
+                check.TrySet(key, Convert.ToString(cur[key], System.Globalization.CultureInfo.InvariantCulture), out err);
+            }
+            var sets = new List<KeyValuePair<string, string>>();
+            foreach (var key in RenderLookSettings.Keys)
+            {
+                if (!a.Has(key)) continue;
+                var v = a.GetString(key) ?? "";
+                double? dv = a.GetDouble(key);
+                if (dv.HasValue && ((key == "brightness") || (key == "shadowsoftness"))) v = dv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string err;
+                if (!check.TrySet(key, v, out err)) errors.Add(key + ": " + err);
+                else sets.Add(new KeyValuePair<string, string>(key, v));
+            }
+            string region = a.GetString("region");
+            if (!string.IsNullOrEmpty(region) && McpUi(() => WeatherRegionComboBox.FindStringExact(region.ToUpperInvariant()) < 0 && WeatherRegionComboBox.FindString(region) < 0))
+            {
+                errors.Add("region: \"" + region + "\" is not GLOBAL or URBAN");
+            }
+            if (errors.Count > 0) throw new ArgumentException(string.Join("; ", errors));
+
+            //the resource folder first (the weather reloads, off the UI thread), so a modifier from it can be picked
+            var res = sets.FirstOrDefault(s => s.Key == "resource");
+            if ((res.Key != null) && (res.Value != (Look.ResourceFolder ?? "")))
+            {
+                var t = McpUi(() => SetWeatherResourceFolder(res.Value));
+                if (!t.Wait(120000)) throw new TimeoutException("The weather didn't reload in 2 minutes");
+            }
+            var info = McpUi(() =>
+            {
+                string err;
+                foreach (var s in sets)
+                {
+                    if (s.Key == "resource") continue;
+                    Look.TrySet(s.Key, s.Value, out err);
+                }
+                if (a.Has("modifier")) UpdateTimecycleModifierComboBox(); //apply now; a name the weather doesn't have is dropped
+                if (!string.IsNullOrEmpty(region))
+                {
+                    var i = WeatherRegionComboBox.FindStringExact(region.ToUpperInvariant());
+                    if (i < 0) i = WeatherRegionComboBox.FindString(region);
+                    WeatherRegionComboBox.SelectedIndex = i;
+                }
+                if (a.Has("weather") || a.GetDouble("hour").HasValue) TimeOfDayApply(a);
+                return RenderLookState();
+            });
+            return McpToolResult.FromJson(info);
+        }
+
+        private Dictionary<string, object> RenderLookState()
+        {
+            var d = Look.ToDictionary();
+            d["activeModifier"] = weather?.ActiveModifier?.name;
+            d["weather"] = WeatherComboBox.Text;
+            d["region"] = WeatherRegionComboBox.Text;
+            d["hour"] = Math.Round(Renderer.timeofday, 2);
+            d["deferred"] = Renderer.shaders?.deferred;
+            d["hdr"] = Renderer.shaders?.hdr;
+            var r = weather?.Resource;
+            d["resourceWeatherFiles"] = r?.TimecycleOverrides.Keys.OrderBy(k => k).ToList();
+            d["resourceError"] = r?.Error;
+            var mods = TimecycleModifierComboBox.Items.Cast<object>().Skip(1).Select(o => o.ToString()).ToList();
+            d["modifierCount"] = mods.Count;
+            d["modifiers"] = (mods.Count <= 60) ? mods : mods.Where(m => m.StartsWith("stalker", StringComparison.OrdinalIgnoreCase)).Concat(new[] { "… " + mods.Count + " in all" }).ToList();
+            return d;
         }
 
         /// <summary>The modifier picker goes under the region picker on the lighting tab; the rows below move down one row.</summary>

@@ -18,8 +18,20 @@ namespace CodeWalker.World
         public Dictionary<string, string> TimecycleOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>Absolute paths of the [meta] files of type TIMECYCLEMOD_FILE.</summary>
         public List<string> TimecycleModFiles = new List<string>();
-        /// <summary>Why the folder could not be read; null when it was.</summary>
+        /// <summary>Why the folder could not be used; null when it was.</summary>
         public string Error;
+        /// <summary>What was skipped: lines that are not key = value, files that are listed but missing.</summary>
+        public List<string> Warnings = new List<string>();
+
+        /// <summary>One status-bar line for a resource (null = vanilla weather).</summary>
+        public static string StatusText(WeatherResource r)
+        {
+            if (r == null) return "Weather: vanilla";
+            if (r.Error != null) return "Weather folder: " + r.Error;
+            var s = "Weather: " + r.TimecycleOverrides.Count + " weather files and " + r.TimecycleModFiles.Count + " modifier files from " + r.Folder;
+            if (r.Warnings.Count > 0) s += " (skipped: " + string.Join("; ", r.Warnings) + ")";
+            return s;
+        }
 
         /// <summary>Reads folder/stream.toml. Never throws: on any problem the collections stay empty and Error says why.</summary>
         public static WeatherResource Load(string folder)
@@ -39,8 +51,10 @@ namespace CodeWalker.World
                     return res;
                 }
                 string section = "";
+                int lineNo = 0;
                 foreach (var rawline in File.ReadAllLines(toml))
                 {
+                    lineNo++;
                     var line = StripComment(rawline).Trim();
                     if (line.Length == 0) continue;
                     if (line.StartsWith("["))
@@ -49,27 +63,40 @@ namespace CodeWalker.World
                         continue;
                     }
                     string key, value;
-                    if (!ParsePair(line, out key, out value)) continue;
+                    if (!ParsePair(line, out key, out value))
+                    {
+                        res.Warnings.Add("stream.toml line " + lineNo + " not understood: " + line);
+                        continue;
+                    }
                     if (section == "overrides")
                     {
                         if (!key.StartsWith(TimecyclePrefix, StringComparison.OrdinalIgnoreCase)) continue;
                         var name = Path.GetFileName(key).ToUpperInvariant();
-                        res.TimecycleOverrides[name] = ToAbsolute(folder, value);
+                        var path = ToAbsolute(folder, value);
+                        if (!File.Exists(path)) { res.Warnings.Add("missing file " + value); continue; }
+                        res.TimecycleOverrides[name] = path;
                     }
                     else if (section == "meta")
                     {
                         if (string.Equals(value, "TIMECYCLEMOD_FILE", StringComparison.OrdinalIgnoreCase))
                         {
-                            res.TimecycleModFiles.Add(ToAbsolute(folder, key));
+                            var path = ToAbsolute(folder, key);
+                            if (!File.Exists(path)) { res.Warnings.Add("missing file " + key); continue; }
+                            res.TimecycleModFiles.Add(path);
                         }
                     }
                 }
             }
             catch (Exception ex)
             {
+                res.Warnings.Clear();
                 res.TimecycleOverrides.Clear();
                 res.TimecycleModFiles.Clear();
                 res.Error = ex.Message;
+            }
+            if ((res.Error == null) && (res.TimecycleOverrides.Count == 0) && (res.TimecycleModFiles.Count == 0))
+            {
+                res.Error = "no weather or modifier files in stream.toml" + ((res.Warnings.Count > 0) ? " (" + string.Join("; ", res.Warnings) + ")" : "");
             }
             return res;
         }

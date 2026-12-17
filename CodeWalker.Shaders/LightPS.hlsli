@@ -245,7 +245,7 @@ float3 GameLookDirectional(float3 camRel, float3 norm, float4 diffuse, float4 sp
     float artF = irradiance.g * irradiance.g;
     if (LookAoScale > 0) //AO darkens only the ambient terms (the game multiplies it into both ambient factors)
     {
-        float ao = pow(saturate(LookAOTex.Load(int3(LookPixel / LookAoScale, 0)).x), LookAoPower);
+        float ao = pow(max(saturate(LookAOTex.Load(int3(LookPixel / LookAoScale, 0)).x), 1e-4), LookAoPower); //never pow(0, x): NaN at x 0
         natF *= ao;
         artF *= ao;
     }

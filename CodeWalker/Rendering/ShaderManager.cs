@@ -290,7 +290,7 @@ namespace CodeWalker.Rendering
             }
             if (Shadowmap != null)
             {
-                Shadowmap.PCFStepScale = lights.Look.HasValue ? lights.Look.Value.AmbParams.W : 1.0f;
+                Shadowmap.FilterRadius = lights.Look.HasValue ? lights.Look.Value.AmbParams.W : 1.0f;
             }
         }
 

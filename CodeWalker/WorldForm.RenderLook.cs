@@ -19,6 +19,7 @@ namespace CodeWalker
         public RenderLookSettings Look { get; private set; }
 
         private ToolStripDropDownButton renderLookButton;
+        private ToolStripMenuItem weatherFolderItem; //shows what the weather folder gave (a problem stays visible here)
         private ComboBox TimecycleModifierComboBox;
         private GraphicsForm graphicsForm;
         private bool updatingModifierCombo;
@@ -54,7 +55,8 @@ namespace CodeWalker
             }
             renderLookButton.DropDownItems.Add(new ToolStripSeparator());
             renderLookButton.DropDownItems.Add(new ToolStripMenuItem("Графика…", null, (s, e) => ShowGraphicsForm()));
-            renderLookButton.DropDownItems.Add(new ToolStripMenuItem("Папка погоды…", null, (s, e) => PickWeatherResourceFolder()));
+            weatherFolderItem = new ToolStripMenuItem("Папка погоды…", null, (s, e) => PickWeatherResourceFolder());
+            renderLookButton.DropDownItems.Add(weatherFolderItem);
 
             InitTimecycleModifierPicker();
             ApplyRenderLookMode();
@@ -177,9 +179,7 @@ namespace CodeWalker
                         var i = WeatherComboBox.FindStringExact(current);
                         if (i >= 0) WeatherComboBox.SelectedIndex = i;
                         UpdateTimecycleModifierComboBox();
-                        var r = weather.Resource;
-                        UpdateStatus((r == null) ? "Weather: vanilla" : (r.Error != null) ? "Weather folder: " + r.Error
-                            : "Weather: " + r.TimecycleOverrides.Count + " weather files and " + r.TimecycleModFiles.Count + " modifier files from " + r.Folder);
+                        UpdateStatus(WeatherResource.StatusText(weather.Resource));
                         done.TrySetResult(true);
                     }));
                 }
@@ -205,7 +205,7 @@ namespace CodeWalker
                 "and weather, region (GLOBAL|URBAN), hour. All values are checked first: one bad value changes nothing. With no arguments it only reports the state.",
                 McpSchema.Obj(new Dictionary<string, object> {
                     { "mode", S("string", "default | game") },
-                    { "postfx", S("string", "normal | high | veryhigh | ultra") },
+                    { "postfx", S("string", "normal | high | veryhigh | ultra (stored; no effect yet: no DOF / motion blur)") },
                     { "ao", S("string", "off | normal | high") },
                     { "brightness", S("number", "0-1, the game's brightness slider (0.5 = default)") },
                     { "shadowsoftness", S("number", "0-3, multiplier of the timecycle's shadow softness") },
@@ -339,6 +339,7 @@ namespace CodeWalker
                 .Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
             Look.ValidateModifier(names);
+            ShowWeatherResourceState();
             updatingModifierCombo = true;
             TimecycleModifierComboBox.BeginUpdate();
             TimecycleModifierComboBox.Items.Clear();
@@ -349,6 +350,19 @@ namespace CodeWalker
             TimecycleModifierComboBox.EndUpdate();
             updatingModifierCombo = false;
             ApplyTimecycleModifier();
+        }
+
+        /// <summary>After a weather load (UI thread): a problem with the weather folder goes to the status bar and stays on its menu item.</summary>
+        private void ShowWeatherResourceState()
+        {
+            var r = weather?.Resource;
+            bool bad = (r != null) && ((r.Error != null) || (r.Warnings.Count > 0));
+            if (weatherFolderItem != null)
+            {
+                weatherFolderItem.Text = bad ? "Папка погоды… (есть проблемы)" : "Папка погоды…";
+                weatherFolderItem.ToolTipText = WeatherResource.StatusText(r);
+            }
+            if (bad) UpdateStatus(WeatherResource.StatusText(r));
         }
 
         private void ApplyTimecycleModifier()

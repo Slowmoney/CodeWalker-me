@@ -65,6 +65,12 @@ namespace CodeWalker.Rendering
             return Math.Max(tc("ssao_inten") * s, 0.0f);
         }
 
+        /// <summary>Whether the AO pass runs: a quality is chosen and the timecycle gives it some strength (AO^0 = 1, and pow(0, 0) is NaN).</summary>
+        public static bool Active(AoQuality q, float power)
+        {
+            return (q != AoQuality.Off) && (power > 1e-4f);
+        }
+
         /// <summary>Makes sure the textures fit the G-buffer and the quality; false for AoQuality.Off (and frees them).</summary>
         public bool Ensure(ID3D11Device device, int fullW, int fullH, AoQuality q)
         {

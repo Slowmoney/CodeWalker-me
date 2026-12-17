@@ -31,8 +31,25 @@ namespace CodeWalker.Rendering
         public int CascadeCount;
         int PCFSize;
         float PCFOffset;
-        /// <summary>The shadow filter's step (1 = default); the game look widens it at night (dir_shadow_softness).</summary>
-        public float PCFStepScale = 1.0f;
+        /// <summary>The shadow filter's reach in texels (1 = default); the game look widens it at night (dir_shadow_softness).</summary>
+        public float FilterRadius = 1.0f;
+
+        /// <summary>
+        /// A square PCF kernel that reaches radius texels from the centre: odd size, the step between samples at most 2 texels
+        /// (each comparison sample is bilinear, 2 texels wide, so a bigger step would leave gaps: banded edges). Radius 1 = 3x3, step 1.
+        /// </summary>
+        public static (int size, float step) PcfKernel(float radius)
+        {
+            radius = Math.Max(radius, 1e-3f);
+            int half = Math.Max(1, (int)Math.Ceiling(radius / 2.0f - 1e-5f));
+            return (half * 2 + 1, radius / half);
+        }
+
+        /// <summary>How far from a cascade's edge (in texture coordinates) a pixel must be for a filter of this reach to stay inside it.</summary>
+        public static float BorderPadding(float reach, float textureSize)
+        {
+            return Math.Max(reach, 1.0f) / textureSize;
+        }
         float BlurBetweenCascades;
         Vector3 WorldMin;
         Vector3 WorldMax;
@@ -368,14 +385,21 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.CascadeCount = CascadeCount;
             ShadowVars.Vars.CascadeVisual = 0;
 
-            ShadowVars.Vars.PCFLoopStart = (PCFSize) / -2;
-            ShadowVars.Vars.PCFLoopEnd = (PCFSize) / 2 + 1;
+            int pcfSize = PCFSize;
+            float pcfStep = 1.0f, pcfReach = 1.0f;
+            if (FilterRadius > 1.0f) //the game look's softer shadows: more samples, so no gaps and no reading past the cascade
+            {
+                var k = PcfKernel(FilterRadius);
+                pcfSize = k.size; pcfStep = k.step; pcfReach = FilterRadius;
+            }
+            ShadowVars.Vars.PCFLoopStart = (pcfSize) / -2;
+            ShadowVars.Vars.PCFLoopEnd = (pcfSize) / 2 + 1;
 
 
             // The border padding values keep the pixel shader from reading the borders during PCF filtering.
             float txs = (float)TextureSize;
-            ShadowVars.Vars.BorderPaddingMax = (txs - 1.0f) / txs;
-            ShadowVars.Vars.BorderPaddingMin = 1.0f / txs;
+            ShadowVars.Vars.BorderPaddingMax = 1.0f - BorderPadding(pcfReach, txs);
+            ShadowVars.Vars.BorderPaddingMin = BorderPadding(pcfReach, txs);
 
             ShadowVars.Vars.Bias = PCFOffset;
             ShadowVars.Vars.BlurBetweenCascades = BlurBetweenCascades;
@@ -383,7 +407,7 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.TexelSize = 1.0f / txs;
             ShadowVars.Vars.TexelSizeX = ShadowVars.Vars.TexelSize / (float)CascadeCount;
             ShadowVars.Vars.ShadowMaxDistance = maxShadowDistance;
-            ShadowVars.Vars.PCFStepScale = PCFStepScale;
+            ShadowVars.Vars.PCFStepScale = pcfStep;
 
             ShadowVars.Update(context);
 

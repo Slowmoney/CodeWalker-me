@@ -437,7 +437,7 @@ namespace CodeWalker.Rendering
             var look = globalLights.Look; //kept for the lamp passes below (they reuse these vars)
             LightPSVars.Vars.LookMode = look.HasValue ? 1u : 0u;
             LightPSVars.Vars.LookAoScale = 0;
-            if (look.HasValue && (LookSSAO != null) && LookSSAO.Ensure(Device, Width, Height, look.Value.AoQuality))
+            if (look.HasValue && (LookSSAO != null) && LookSSAO.Ensure(Device, Width, Height, SSAOPass.Active(look.Value.AoQuality, look.Value.AoPower) ? look.Value.AoQuality : AoQuality.Off))
             {
                 LookSSAO.Render(context, GBuffers, camera, DirLightVS, LightQuadLayout, LightQuad);
                 SetSceneColour(context); //back to the scene target and viewport

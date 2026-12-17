@@ -21,6 +21,12 @@ namespace CodeWalker.Rendering
     /// </summary>
     public class RenderLookSettings
     {
+        /// <summary>
+        /// Post FX quality is kept for later: in the game it picks depth of field, motion blur and bloom quality, none of which
+        /// the game look draws yet (every Composite variant has the same colour steps), so it changes nothing in the picture.
+        /// </summary>
+        public const string PostFxNote = "(пока без эффекта: нет DOF и размытия движения)";
+
         public RenderLookMode Mode = RenderLookMode.Default;
         public PostFxQuality PostFx = PostFxQuality.Ultra;
         public AoQuality Ao = AoQuality.High;

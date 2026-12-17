@@ -22,6 +22,7 @@ namespace CodeWalker.Rendering
         private bool updating;
 
         private static readonly string[] PostFxNames = { "Обычное", "Высокое", "Очень высокое", "Ультра" };
+        public static readonly string PostFxLabel = "Пост-обработка " + RenderLookSettings.PostFxNote;
         private static readonly string[] AoNames = { "Выкл.", "Обычное", "Высокое" };
 
         public GraphicsForm(RenderLookSettings look)
@@ -39,7 +40,7 @@ namespace CodeWalker.Rendering
             Controls.Add(modeNote);
             y += 38;
 
-            AddRow("Пост-обработка", postFxCombo, ref y);
+            AddRow(PostFxLabel, postFxCombo, ref y);
             postFxCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             postFxCombo.Items.AddRange(PostFxNames);
             postFxCombo.SelectedIndexChanged += (s, e) => Set("postfx", ((PostFxQuality)postFxCombo.SelectedIndex).ToString());

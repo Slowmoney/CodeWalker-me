@@ -39,6 +39,7 @@ namespace RenderLookTests
         {
             Register("Harness", T_Harness);
             RegisterWeather();
+            RegisterSettings();
         }
 
         static void T_Harness()

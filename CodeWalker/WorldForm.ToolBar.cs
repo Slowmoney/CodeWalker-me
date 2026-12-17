@@ -137,6 +137,7 @@ namespace CodeWalker
             if (ToolbarViewOptionsButton != null) order.Add(ToolbarViewOptionsButton);
             order.Add(problemsButton);
             //right-aligned entries stack from the right edge, in the order they are added
+            order.Add(BuildRenderLookButton());
             order.Add(ToolbarCameraModeButton);
             order.Add(timeButton);
             order.Add(ToolbarInfoWindowButton);

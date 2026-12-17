@@ -27,6 +27,8 @@ namespace CodeWalker.Rendering
         public object RenderSyncRoot { get { return rendersyncroot; } }
 
         public ShaderManager shaders;
+        /// <summary>The game look needs deferred shading and HDR: while set, both are kept on every frame (survives ReloadShaders and settings loads).</summary>
+        public bool ForceDeferredHdr = false;
 
         public Camera camera;
 
@@ -273,6 +275,12 @@ namespace CodeWalker.Rendering
             currentElapsedTime = elapsed;
 
 
+
+            if (ForceDeferredHdr && (shaders != null))
+            {
+                shaders.deferred = true;
+                shaders.hdr = true;
+            }
 
             UpdateTimeOfDay(elapsed);
 

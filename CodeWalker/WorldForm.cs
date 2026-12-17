@@ -4318,8 +4318,10 @@ namespace CodeWalker
 #endif
                 LoadProgress.Report(2, 12);
                 UpdateStatus("Loading weather...");
+                ApplyWeatherResourceSetting();
                 weather.Init(gameFileCache, UpdateStatus, timecycle);
                 UpdateWeatherTypesComboBox(weather);
+                UpdateTimecycleModifierComboBox();
 #if !DEBUG
             }
             catch (Exception ex)

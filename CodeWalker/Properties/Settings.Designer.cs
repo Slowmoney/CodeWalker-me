@@ -1071,5 +1071,88 @@ namespace CodeWalker.Properties {
             }
         }
 
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("Default")]
+        public string RenderLookMode {
+            get {
+                return ((string)(this["RenderLookMode"]));
+            }
+            set {
+                this["RenderLookMode"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("Ultra")]
+        public string LookPostFx {
+            get {
+                return ((string)(this["LookPostFx"]));
+            }
+            set {
+                this["LookPostFx"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("High")]
+        public string LookAo {
+            get {
+                return ((string)(this["LookAo"]));
+            }
+            set {
+                this["LookAo"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.5")]
+        public float LookBrightness {
+            get {
+                return ((float)(this["LookBrightness"]));
+            }
+            set {
+                this["LookBrightness"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1")]
+        public float LookShadowSoftness {
+            get {
+                return ((float)(this["LookShadowSoftness"]));
+            }
+            set {
+                this["LookShadowSoftness"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string WeatherResourceFolder {
+            get {
+                return ((string)(this["WeatherResourceFolder"]));
+            }
+            set {
+                this["WeatherResourceFolder"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string TimecycleModifier {
+            get {
+                return ((string)(this["TimecycleModifier"]));
+            }
+            set {
+                this["TimecycleModifier"] = value;
+            }
+        }
     }
 }

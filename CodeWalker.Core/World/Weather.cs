@@ -93,6 +93,11 @@ namespace CodeWalker.World
 
             TimecycleMods = new TimecycleMods();
             TimecycleMods.Init(gameFileCache, updateStatus);
+            if (Resource != null)
+            {
+                foreach (var f in Resource.TimecycleModFiles) TimecycleMods.LoadFile(f); //the resource's own modifiers, same names replace vanilla
+            }
+            ActiveModifier = null; //the old object is gone; the form picks it again by name
 
 
             Inited = true;

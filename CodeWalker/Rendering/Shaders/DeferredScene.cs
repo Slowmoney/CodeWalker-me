@@ -36,6 +36,14 @@ namespace CodeWalker.Rendering
         public uint IsLOD; //useful or not?
         public uint SampleCount;//for MSAA
         public float SampleMult;//for MSAA
+        public uint LookMode; //0=default, 1=the game look (LightPS.hlsli GameLookDirectional)
+        public uint LookPad0;
+        public uint LookPad1;
+        public uint LookPad2;
+        public Vector4 LookArtificialIntUp;
+        public Vector4 LookArtificialIntDown;
+        public Vector4 LookDirAmbDir;
+        public Vector4 LookAmbParams;
     }
     public struct DeferredLightInstVars
     {
@@ -409,6 +417,15 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.IsLOD = 0;
             LightPSVars.Vars.SampleCount = (uint)MSAASampleCount;
             LightPSVars.Vars.SampleMult = 1.0f / MSAASampleCount;
+            var look = globalLights.Look; //kept for the lamp passes below (they reuse these vars)
+            LightPSVars.Vars.LookMode = look.HasValue ? 1u : 0u;
+            if (look.HasValue)
+            {
+                LightPSVars.Vars.LookArtificialIntUp = look.Value.ArtificialIntUp;
+                LightPSVars.Vars.LookArtificialIntDown = look.Value.ArtificialIntDown;
+                LightPSVars.Vars.LookDirAmbDir = look.Value.DirAmbDir;
+                LightPSVars.Vars.LookAmbParams = look.Value.AmbParams;
+            }
             LightPSVars.Update(context);
             LightPSVars.SetPSCBuffer(context, 0);
 

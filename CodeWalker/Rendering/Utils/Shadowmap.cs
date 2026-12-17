@@ -31,6 +31,8 @@ namespace CodeWalker.Rendering
         public int CascadeCount;
         int PCFSize;
         float PCFOffset;
+        /// <summary>The shadow filter's step (1 = default); the game look widens it at night (dir_shadow_softness).</summary>
+        public float PCFStepScale = 1.0f;
         float BlurBetweenCascades;
         Vector3 WorldMin;
         Vector3 WorldMax;
@@ -381,6 +383,7 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.TexelSize = 1.0f / txs;
             ShadowVars.Vars.TexelSizeX = ShadowVars.Vars.TexelSize / (float)CascadeCount;
             ShadowVars.Vars.ShadowMaxDistance = maxShadowDistance;
+            ShadowVars.Vars.PCFStepScale = PCFStepScale;
 
             ShadowVars.Update(context);
 
@@ -833,6 +836,10 @@ namespace CodeWalker.Rendering
         public float TexelSize;
         public float TexelSizeX;
         public float ShadowMaxDistance;
+        public float PCFStepScale;
+        public float Pad0;
+        public float Pad1;
+        public float Pad2;
     }
 
     public struct ShadowmapVarsCascadeData

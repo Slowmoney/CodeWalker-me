@@ -671,6 +671,24 @@ namespace CodeWalker.Rendering
             globalLights.Params.LightNaturalAmbDown = (rendernaturalambientlight && !only) ? lightnaturaldowncolour : Color4.Black;
             globalLights.Params.LightArtificialAmbUp = (renderartificialambientlight && !only) ? lightartificialupcolour : Color4.Black;
             globalLights.Params.LightArtificialAmbDown = (renderartificialambientlight && !only) ? lightartificialdowncolour : Color4.Black;
+            globalLights.Look = null;
+            if ((Look != null) && (Look.Mode == RenderLookMode.Game) && (weather != null) && weather.Inited)
+            {
+                //the game look: the same direction, the game's colours (GameLookLighting); the debug switches still apply
+                var g = GameLookLighting.Compute(weather.GetLookValue, lightdir, Look.ShadowSoftness);
+                var p = g.Params;
+                if (nosun || only) p.LightDirColour = Color4.Black;
+                if (only) p.LightDirAmbColour = Color4.Black;
+                if (!rendernaturalambientlight || only) { p.LightNaturalAmbUp = Color4.Black; p.LightNaturalAmbDown = Color4.Black; }
+                if (!renderartificialambientlight || only)
+                {
+                    p.LightArtificialAmbUp = Color4.Black; p.LightArtificialAmbDown = Color4.Black;
+                    g.ArtificialIntUp = Vector4.Zero; g.ArtificialIntDown = Vector4.Zero;
+                }
+                g.Params = p;
+                globalLights.Params = p;
+                globalLights.Look = g;
+            }
 
 
             if (shaders != null)
@@ -3847,6 +3865,7 @@ namespace CodeWalker.Rendering
                 rginst.Inst.Radius = radius;
                 rginst.Inst.Distance = distance;
                 rginst.Inst.CastShadow = castshadow;
+                rginst.Inst.IsInterior = (entity?.MloParent != null);
 
 
                 RenderableModel[] models = isselected ? rndbl.AllModels : rndbl.HDModels;

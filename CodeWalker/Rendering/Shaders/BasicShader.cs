@@ -25,7 +25,7 @@ namespace CodeWalker.Rendering
         public uint HasSkeleton;
         public uint HasTransforms;
         public uint TintPaletteIndex;
-        public uint Pad1;
+        public uint IsInterior; //the game look only, else 0 (BasicPS_Deferred writes it to the G-buffer)
         public Vector3 Scale;
         public uint IsInstanced;
     }
@@ -174,6 +174,7 @@ namespace CodeWalker.Rendering
         public int RenderTextureSamplerCoord = 1;
         public ShaderParamNames RenderTextureSampler = ShaderParamNames.DiffuseSampler;
         public bool SpecularEnable = true;
+        public bool LookInterior = false; //the game look: mark interior entities (VSEntityVars.IsInterior)
         public bool Deferred = false;
 
         Matrix3_s[] defaultBoneMatrices;
@@ -515,6 +516,7 @@ namespace CodeWalker.Rendering
             uint rendermodeind = 1;
 
             SpecularEnable = lights.SpecularEnabled;
+            LookInterior = lights.Look.HasValue;
 
             switch (RenderMode)
             {
@@ -572,6 +574,7 @@ namespace CodeWalker.Rendering
             VSEntityVars.Vars.HasSkeleton = rend.Renderable.HasSkeleton ? 1u : 0;
             VSEntityVars.Vars.HasTransforms = rend.Renderable.HasTransforms ? 1u : 0;
             VSEntityVars.Vars.TintPaletteIndex = rend.TintPaletteIndex;
+            VSEntityVars.Vars.IsInterior = (LookInterior && rend.IsInterior) ? 1u : 0u;
             VSEntityVars.Vars.IsInstanced = 0;
             VSEntityVars.Update(context);
             VSEntityVars.SetVSCBuffer(context, 2);
@@ -923,6 +926,7 @@ namespace CodeWalker.Rendering
             VSEntityVars.Vars.HasSkeleton = 0;
             VSEntityVars.Vars.HasTransforms = 0;
             VSEntityVars.Vars.TintPaletteIndex = 0;
+            VSEntityVars.Vars.IsInterior = 0;
             VSEntityVars.Vars.IsInstanced = 1;
             VSEntityVars.Update(context);
             VSEntityVars.SetVSCBuffer(context, 2);
@@ -961,6 +965,7 @@ namespace CodeWalker.Rendering
             VSEntityVars.Vars.HasSkeleton = 0;
             VSEntityVars.Vars.HasTransforms = 0; //todo! bounds transforms..?
             VSEntityVars.Vars.TintPaletteIndex = 0;
+            VSEntityVars.Vars.IsInterior = 0;
             VSEntityVars.Vars.IsInstanced = 0;
             VSEntityVars.Update(context);
             VSEntityVars.SetVSCBuffer(context, 2);

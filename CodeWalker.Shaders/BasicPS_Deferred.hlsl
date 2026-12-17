@@ -184,7 +184,7 @@ PS_OUTPUT main(VS_OUTPUT input)
     output.Diffuse = float4(c.rgb, a.x);
     output.Normal = float4(saturate(norm * 0.5 + 0.5), a.y);
     output.Specular = float4(spec, a.z);
-    output.Irradiance = float4(input.Colour0.rg, emiss, a.w);
+    output.Irradiance = float4(input.Colour0.rg, max(emiss, input.Shadows.w * 0.5), a.w); //.b 0.5 = interior (the game look only)
 
     return output;
 }

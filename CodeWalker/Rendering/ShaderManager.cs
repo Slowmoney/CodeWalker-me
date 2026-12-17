@@ -283,6 +283,11 @@ namespace CodeWalker.Rendering
             GlobalLights.SpecularEnabled = lights.SpecularEnabled;
             GlobalLights.Weather = lights.Weather;
             GlobalLights.Params = lights.Params;
+            GlobalLights.Look = lights.Look;
+            if (Shadowmap != null)
+            {
+                Shadowmap.PCFStepScale = lights.Look.HasValue ? lights.Look.Value.AmbParams.W : 1.0f;
+            }
         }
 
         public void BeginFrame(ID3D11DeviceContext context, double currentRealTime, float elapsedTime)
@@ -1456,6 +1461,8 @@ namespace CodeWalker.Rendering
         public bool HdrEnabled;
         public float HdrIntensity;
         public bool SpecularEnabled;
+        /// <summary>The game look's light constants; null in the default look.</summary>
+        public GameLookLight? Look;
     }
     public struct ShaderGlobalLightParams
     {

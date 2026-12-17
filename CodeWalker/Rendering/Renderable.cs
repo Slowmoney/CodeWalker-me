@@ -25,6 +25,8 @@ namespace CodeWalker.Rendering
         public Vector3 Scale;
         public uint TintPaletteIndex;
         public bool CastShadow;
+        /// <summary>Inside an interior (MLO): the game look lights it with the interior artificial ambient.</summary>
+        public bool IsInterior;
     }
     public struct RenderableGeometryInst
     {

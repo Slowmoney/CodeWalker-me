@@ -20,6 +20,14 @@ cbuffer PSLightVars : register(b0)
     uint IsLOD; //useful or not?
     uint SampleCount;//for MSAA
     float SampleMult;//for MSAA
+    uint LookMode; //0=default, 1=the game look ("Как в игре": GameLookDirectional, albedo^2 for the lamps)
+    uint LookPad0;
+    uint LookPad1;
+    uint LookPad2;
+    float4 LookArtificialIntUp; //the interior artificial ambient (GlobalLights.LightArtificialAmb* is the exterior one)
+    float4 LookArtificialIntDown;
+    float4 LookDirAmbDir; //xyz: the directional ambient's direction, towards the light
+    float4 LookAmbParams; //x: down wrap, y: 1/(1+wrap), z: natural push, w: shadow filter step (see Shadowmap.hlsli)
 }
 
 cbuffer PSLightInstVars : register(b2)
@@ -135,7 +143,53 @@ float GetAttenuation(float ldist, float falloff, float falloffExponent)
 }
 
 
-float3 DeferredDirectionalLight(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
+//The game look's sun/moon + ambient, after the game's directional pass (formula and sources: GameLookLighting.cs;
+//GameLookLighting.Ambient mirrors the ambient part). irradiance.b: 1 = emissive, 0.5 = interior (BasicPS_Deferred).
+float3 GameLookDirectional(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
+{
+    float3 albedo = diffuse.rgb * diffuse.rgb; //the G-buffer holds the texture colour in gamma space
+    float3 V = -normalize(camRel);
+    float3 L = GlobalLights.LightDir;
+    float3 H = normalize(V + L);
+    float NdotV = saturate(dot(norm, V));
+    float NdotL = saturate(dot(norm, L));
+    float NdotH = saturate(dot(norm, H));
+    float HdotL = saturate(dot(H, L));
+
+    float specInt = min(specular.x * specular.x, 1);
+    float p = specular.y * specular.y * 512;
+    float power = 3 * min(p, 500) + 558 * max(p - 500, 0);
+    const float f0 = 0.02; //1 - default.fxc's fresnel (0.98); CodeWalker's G-buffer has no fresnel of the game's
+    float fv = f0 + (1 - f0) * pow(1 - NdotV, 5);
+    float fl = f0 + (1 - f0) * pow(1 - HdotL, 5);
+    float kd = 1 - specInt * fv;
+
+    float4 lightspacepos;
+    float shadowdepth = ShadowmapSceneDepth(camRel, lightspacepos);
+    float shadowlit = 1;
+    if ((EnableShadows == 1) && (abs(shadowdepth) < ShadowMaxDistance))
+    {
+        shadowlit = ShadowAmount(lightspacepos, shadowdepth);
+    }
+    float spec = (power + 2) * 0.125 * pow(max(NdotH, 0.0001), power) * fl * specInt * NdotL;
+    float3 sun = (albedo * (NdotL * kd) + spec) * GlobalLights.LightDirColour.rgb * shadowlit;
+
+    float t = max((norm.z + LookAmbParams.x) * LookAmbParams.y, 0);
+    bool interior = (irradiance.b > 0.25) && (irradiance.b < 0.75);
+    float emiss = saturate(irradiance.b * 2 - 1);
+    float3 natural = lerp(GlobalLights.LightNaturalAmbUp.rgb, GlobalLights.LightNaturalAmbDown.rgb, t);
+    float3 dirAmb = GlobalLights.LightDirAmbColour.rgb * saturate(dot(norm, LookDirAmbDir.xyz));
+    float3 artif = interior ? lerp(LookArtificialIntUp.rgb, LookArtificialIntDown.rgb, t)
+                            : lerp(GlobalLights.LightArtificialAmbUp.rgb, GlobalLights.LightArtificialAmbDown.rgb, t);
+    float natF = irradiance.r + LookAmbParams.z;
+    natF *= natF; //the game decodes the vertex colour squared
+    float artF = irradiance.g * irradiance.g;
+    float3 amb = (natural + dirAmb) * natF + artif * artF;
+
+    return albedo * amb * kd + sun + albedo * emiss;
+}
+
+float3 DefaultDirectionalLight(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
 {
     float3 refl = GetReflectedDir(camRel, norm);
     float specb = saturate(dot(refl, GlobalLights.LightDir));
@@ -148,8 +202,17 @@ float3 DeferredDirectionalLight(float3 camRel, float3 norm, float4 diffuse, floa
     return c;
 }
 
+float3 DeferredDirectionalLight(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
+{
+    float3 c;
+    [branch] if (LookMode == 1) c = GameLookDirectional(camRel, norm, diffuse, specular, irradiance);
+    else c = DefaultDirectionalLight(camRel, norm, diffuse, specular, irradiance);
+    return c;
+}
+
 float4 DeferredLODLight(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance, uint iid)
 {
+    if (LookMode == 1) diffuse.rgb *= diffuse.rgb; //the game look: linear albedo, as in GameLookDirectional
     LODLight lodlight = LODLights[iid];
     float3 srpos = lodlight.Position - (camRel + CameraPos.xyz); //light position relative to surface position
     float ldist = length(srpos);
@@ -204,6 +267,7 @@ float4 DeferredLODLight(float3 camRel, float3 norm, float4 diffuse, float4 specu
 
 float4 DeferredLight(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
 {
+    if (LookMode == 1) diffuse.rgb *= diffuse.rgb; //the game look: linear albedo, as in GameLookDirectional
     float3 srpos = InstPosition - camRel; //light position relative to surface position
     float ldist = length(srpos);
     if (InstCullingPlaneEnable == 1)

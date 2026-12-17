@@ -38,6 +38,7 @@ namespace RenderLookTests
         static void RegisterAll()
         {
             Register("Harness", T_Harness);
+            RegisterWeather();
         }
 
         static void T_Harness()

@@ -50,9 +50,22 @@ namespace CodeWalker.World
             gameFileCache.TimeCycleModsDict = Dict;
         }
 
-        private void LoadXml(XmlDocument doc)
+        /// <summary>Loads a modifier file from disk (a resource's TIMECYCLEMOD_FILE); same names replace the loaded ones. Missing or broken files are skipped.</summary>
+        public void LoadFile(string path)
         {
-            var root = doc.DocumentElement;
+            try
+            {
+                if (!System.IO.File.Exists(path)) return;
+                var doc = new XmlDocument();
+                doc.Load(path);
+                LoadXml(doc);
+            }
+            catch { }
+        }
+
+        public void LoadXml(XmlDocument doc)
+        {
+            var root = doc?.DocumentElement;
             if (root == null)
             { return; }
 

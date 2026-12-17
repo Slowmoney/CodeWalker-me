@@ -284,6 +284,10 @@ namespace CodeWalker.Rendering
             GlobalLights.Weather = lights.Weather;
             GlobalLights.Params = lights.Params;
             GlobalLights.Look = lights.Look;
+            if (!lights.Look.HasValue)
+            {
+                DefScene?.ReleaseLookBuffers(); //the game look's AO textures exist only while it's on
+            }
             if (Shadowmap != null)
             {
                 Shadowmap.PCFStepScale = lights.Look.HasValue ? lights.Look.Value.AmbParams.W : 1.0f;

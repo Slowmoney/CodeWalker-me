@@ -676,6 +676,7 @@ namespace CodeWalker.Rendering
             {
                 //the game look: the same direction, the game's colours (GameLookLighting); the debug switches still apply
                 var g = GameLookLighting.Compute(weather.GetLookValue, lightdir, Look.ShadowSoftness);
+                g.AoQuality = Look.Ao;
                 var p = g.Params;
                 if (nosun || only) p.LightDirColour = Color4.Black;
                 if (only) p.LightDirAmbColour = Color4.Black;

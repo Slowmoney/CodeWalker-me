@@ -43,6 +43,10 @@ namespace CodeWalker.Rendering
         public Vector4 DirAmbDir;
         /// <summary>x: light_amb_down_wrap, y: 1 / (1 + wrap), z: light_natural_push, w: shadow filter step scale.</summary>
         public Vector4 AmbParams;
+        /// <summary>The AO strength from the timecycle (SSAOPass.Power).</summary>
+        public float AoPower;
+        /// <summary>The «Графика» AO setting (set by the renderer).</summary>
+        public AoQuality AoQuality;
     }
 
     public static class GameLookLighting
@@ -74,6 +78,8 @@ namespace CodeWalker.Rendering
             g.DirAmbDir = new Vector4(lightDir, 0.0f);
             float wrap = Math.Max(tc("light_amb_down_wrap"), 0.0f);
             g.AmbParams = new Vector4(wrap, 1.0f / (1.0f + wrap), tc("light_natural_push"), ShadowStepScale(tc("dir_shadow_softness"), lookShadowSoftness));
+            g.AoPower = SSAOPass.Power(tc);
+            g.AoQuality = AoQuality.High;
             return g;
         }
 

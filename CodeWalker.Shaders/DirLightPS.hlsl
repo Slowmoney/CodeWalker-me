@@ -50,6 +50,7 @@ PS_OUTPUT main(VS_Output input)
     float3 camRel = cpos.xyz * (1/cpos.w);
     float3 norm = normal.xyz * 2 - 1;
     
+    LookPixel = ssloc.xy;
     float3 c = DeferredDirectionalLight(camRel, norm, diffuse, specular, irradiance);
         
     output.Colour = float4(c, 1);

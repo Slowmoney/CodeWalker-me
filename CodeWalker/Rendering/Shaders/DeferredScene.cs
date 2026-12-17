@@ -37,8 +37,8 @@ namespace CodeWalker.Rendering
         public uint SampleCount;//for MSAA
         public float SampleMult;//for MSAA
         public uint LookMode; //0=default, 1=the game look (LightPS.hlsli GameLookDirectional)
-        public uint LookPad0;
-        public uint LookPad1;
+        public uint LookAoScale; //0 = no AO, else G-buffer px per AO px
+        public float LookAoPower;
         public uint LookPad2;
         public Vector4 LookArtificialIntUp;
         public Vector4 LookArtificialIntDown;
@@ -112,6 +112,8 @@ namespace CodeWalker.Rendering
         GpuVarsBuffer<DeferredLightVSVars> LightVSVars;
         GpuVarsBuffer<DeferredLightPSVars> LightPSVars;
         GpuVarsBuffer<GameLookFogVars> LookFogVars; //the game look's fog, b3
+        SSAOPass LookSSAO; //the game look's AO, t7
+        ID3D11Device Device;
         GpuVarsBuffer<DeferredLightInstVars> LightInstVars;
 
 
@@ -131,7 +133,7 @@ namespace CodeWalker.Rendering
         {
             get
             {
-                return WindowSizeVramUsage;
+                return WindowSizeVramUsage + (LookSSAO?.VramUsage ?? 0);
             }
         }
 
@@ -186,6 +188,8 @@ namespace CodeWalker.Rendering
             LightVSVars = new GpuVarsBuffer<DeferredLightVSVars>(device);
             LightPSVars = new GpuVarsBuffer<DeferredLightPSVars>(device);
             LookFogVars = new GpuVarsBuffer<GameLookFogVars>(device);
+            LookSSAO = new SSAOPass(device);
+            Device = device;
             LightInstVars = new GpuVarsBuffer<DeferredLightInstVars>(device);
 
 
@@ -229,6 +233,8 @@ namespace CodeWalker.Rendering
             }
             LookFogVars?.Dispose();
             LookFogVars = null;
+            LookSSAO?.Dispose();
+            LookSSAO = null;
             if (LightPSVars != null)
             {
                 LightPSVars.Dispose();
@@ -351,8 +357,15 @@ namespace CodeWalker.Rendering
             SceneColour = new GpuTexture(device, uw, uh, Format.R32G32B32A32_Float, 1, 0, true, Format.D32_Float);
             WindowSizeVramUsage += SceneColour.VramUsage;
         }
+        /// <summary>Frees what only the game look uses (the AO textures); they come back when it's used again.</summary>
+        public void ReleaseLookBuffers()
+        {
+            LookSSAO?.Release();
+        }
+
         public void DisposeBuffers()
         {
+            LookSSAO?.Release();
             if (GBuffers != null)
             {
                 GBuffers.Dispose();
@@ -423,6 +436,20 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.SampleMult = 1.0f / MSAASampleCount;
             var look = globalLights.Look; //kept for the lamp passes below (they reuse these vars)
             LightPSVars.Vars.LookMode = look.HasValue ? 1u : 0u;
+            LightPSVars.Vars.LookAoScale = 0;
+            if (look.HasValue && (LookSSAO != null) && LookSSAO.Ensure(Device, Width, Height, look.Value.AoQuality))
+            {
+                LookSSAO.Render(context, GBuffers, camera, DirLightVS, LightQuadLayout, LightQuad);
+                SetSceneColour(context); //back to the scene target and viewport
+                context.VSSetShader(DirLightVS);
+                context.PSSetShader(ps);
+                LightPSVars.Vars.LookAoScale = (uint)LookSSAO.Scale;
+                LightPSVars.Vars.LookAoPower = look.Value.AoPower;
+            }
+            else if (!look.HasValue)
+            {
+                LookSSAO?.Release();
+            }
             if (look.HasValue)
             {
                 LightPSVars.Vars.LookArtificialIntUp = look.Value.ArtificialIntUp;
@@ -446,9 +473,14 @@ namespace CodeWalker.Rendering
             {
                 globalShadows.SetFinalRenderResources(context);
             }
+            if (LightPSVars.Vars.LookAoScale > 0)
+            {
+                context.PSSetShaderResources(7, LookSSAO.SRV);
+            }
 
             context.IASetInputLayout(LightQuadLayout);
             LightQuad.Draw(context);
+            context.PSSetShaderResources(7, (ID3D11ShaderResourceView)null);
 
 
             context.VSSetShader(null);

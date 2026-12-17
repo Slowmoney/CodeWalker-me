@@ -21,8 +21,8 @@ cbuffer PSLightVars : register(b0)
     uint SampleCount;//for MSAA
     float SampleMult;//for MSAA
     uint LookMode; //0=default, 1=the game look ("Как в игре": GameLookDirectional, albedo^2 for the lamps)
-    uint LookPad0;
-    uint LookPad1;
+    uint LookAoScale; //the game look's AO: 0 = none, else G-buffer px per AO px (LookAOTex)
+    float LookAoPower; //the game's AO strength (SSAOPass.Power)
     uint LookPad2;
     float4 LookArtificialIntUp; //the interior artificial ambient (GlobalLights.LightArtificialAmb* is the exterior one)
     float4 LookArtificialIntDown;
@@ -83,6 +83,9 @@ struct LODLight
 };
 
 StructuredBuffer<LODLight> LODLights : register(t6);
+
+Texture2D<float2> LookAOTex : register(t7); //the game look's AO (SSAOPass): x = AO
+static uint2 LookPixel = 0; //the pixel being lit, set by the directional PS for the AO lookup
 
 
 
@@ -222,6 +225,12 @@ float3 GameLookDirectional(float3 camRel, float3 norm, float4 diffuse, float4 sp
     float natF = irradiance.r + LookAmbParams.z;
     natF *= natF; //the game decodes the vertex colour squared
     float artF = irradiance.g * irradiance.g;
+    if (LookAoScale > 0) //AO darkens only the ambient terms (the game multiplies it into both ambient factors)
+    {
+        float ao = pow(saturate(LookAOTex.Load(int3(LookPixel / LookAoScale, 0)).x), LookAoPower);
+        natF *= ao;
+        artF *= ao;
+    }
     float3 amb = (natural + dirAmb) * natF + artif * artF;
 
     float3 c = albedo * amb * kd + sun + albedo * emiss;

@@ -30,6 +30,20 @@ cbuffer PSLightVars : register(b0)
     float4 LookAmbParams; //x: down wrap, y: 1/(1+wrap), z: natural push, w: shadow filter step (see Shadowmap.hlsli)
 }
 
+//The game look's fog (LookMode 1), the game's globalFogParams/globalFogColor*: see GameLookParams.ComputeFog
+cbuffer GameLookFogVars : register(b3)
+{
+    float4 FogParams0; //x: start
+    float4 FogParams1; //x: -haze density, y: haze alpha, z: near-to-far colour rate, w: -density at the camera's height
+    float4 FogParams2; //x: haze start, y: fog alpha, z: height falloff
+    float4 FogMoon; //xyz: towards the moon, w: pow
+    float4 FogSun; //xyz: towards the sun, w: pow
+    float4 FogColour; //rgb: towards the sun, w: haze r
+    float4 FogColourE; //rgb: away from the sun, w: haze g
+    float4 FogColourN; //rgb: close by, w: haze b
+    float4 FogColourMoon;
+}
+
 cbuffer PSLightInstVars : register(b2)
 {
     float3 InstPosition;//camera relative
@@ -143,6 +157,30 @@ float GetAttenuation(float ldist, float falloff, float falloffExponent)
 }
 
 
+//The game's depth fog (postfx.fxc PS_DepthEffects, the branch without fog rays); GameLookReference.Fog mirrors it.
+//camRel: pixel - camera (world axes). Returns rgb = fog colour, a = how much of it covers the pixel.
+float4 GameLookFog(float3 camRel)
+{
+    float d = length(camRel);
+    float ds = max(d - FogParams0.x, 0);
+    float k = (d > 0) ? ds / d * camRel.z : 0;
+    float y = k * FogParams2.z;
+    float h = (abs(k) > 0.01) ? (1 - exp(-y)) / y : 1;
+    float a = (1 - min(exp(min(h * ds * FogParams1.w, 1)), 1)) * FogParams2.y;
+    float3 dir = (d > 0) ? camRel / d : 0;
+    float sun = pow(max(saturate(dot(dir, FogSun.xyz)), 1e-6), FogSun.w);
+    float moon = pow(max(saturate(dot(dir, FogMoon.xyz)), 1e-6), FogMoon.w);
+    float hz = (1 - a) * FogParams1.y;
+    float haze = 1 - exp(max(ds - FogParams2.x, 0) * FogParams1.x);
+    float alpha = saturate(hz * haze + a);
+    float t2 = 1 - exp(-ds * FogParams1.z);
+    float3 col = lerp(FogColourE.rgb, FogColourMoon.rgb, moon);
+    col = lerp(col, FogColour.rgb, sun);
+    col = lerp(FogColourN.rgb, col, t2);
+    col = lerp(col, float3(FogColour.w, FogColourE.w, FogColourN.w), hz);
+    return float4(col, alpha);
+}
+
 //The game look's sun/moon + ambient, after the game's directional pass (formula and sources: GameLookLighting.cs;
 //GameLookLighting.Ambient mirrors the ambient part). irradiance.b: 1 = emissive, 0.5 = interior (BasicPS_Deferred).
 float3 GameLookDirectional(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
@@ -186,7 +224,9 @@ float3 GameLookDirectional(float3 camRel, float3 norm, float4 diffuse, float4 sp
     float artF = irradiance.g * irradiance.g;
     float3 amb = (natural + dirAmb) * natF + artif * artF;
 
-    return albedo * amb * kd + sun + albedo * emiss;
+    float3 c = albedo * amb * kd + sun + albedo * emiss;
+    float4 fog = GameLookFog(camRel); //the game fogs the lit scene; the lamps below are scaled by (1 - fog.a), the same thing
+    return lerp(c, fog.rgb, fog.a);
 }
 
 float3 DefaultDirectionalLight(float3 camRel, float3 norm, float4 diffuse, float4 specular, float4 irradiance)
@@ -261,6 +301,7 @@ float4 DeferredLODLight(float3 camRel, float3 norm, float4 diffuse, float4 specu
     float3 spec = lcol * (0.00006 * specp * specular.r * lamt);
 
     lcol = lcol * diffuse.rgb * pclit + spec;
+    if (LookMode == 1) lcol *= 1 - GameLookFog(camRel).a;
 
     return float4(lcol, 1);
 }
@@ -318,6 +359,7 @@ float4 DeferredLight(float3 camRel, float3 norm, float4 diffuse, float4 specular
     float3 spec = lcol * (0.00006 * specp * specular.r * lamt);
 
     lcol = lcol * diffuse.rgb * pclit + spec;
+    if (LookMode == 1) lcol *= 1 - GameLookFog(camRel).a;
 
     return float4(lcol, 1);
 }

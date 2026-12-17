@@ -56,8 +56,68 @@ namespace CodeWalker.Rendering
         public Vector4 ExposureParams;      //x min EV, y max EV, z push (postfx_exposure)
     }
 
+    /// <summary>
+    /// The game look's fog constants (cbuffer GameLookFogVars, b3 in the light shaders), laid out like the game's
+    /// globalFogParams[5] + globalFogColor/E/N/Moon (postfx.fxc PS_DepthEffects). See ComputeFog.
+    /// </summary>
+    public struct GameLookFogVars
+    {
+        public Vector4 FogParams0; //x: fog_start
+        public Vector4 FogParams1; //x: -haze density, y: fog_haze_alpha, z: near-to-far colour rate, w: -fog density at the camera's height
+        public Vector4 FogParams2; //x: fog_haze_start, y: fog_alpha, z: height falloff
+        public Vector4 FogMoon; //xyz: towards the moon, w: fog_moon_lighting_calc_pow
+        public Vector4 FogSun; //xyz: towards the sun, w: fog_sun_lighting_calc_pow
+        public Vector4 FogColour; //rgb: fog_col * fog_hdr (towards the sun), w: haze r
+        public Vector4 FogColourE; //rgb: fog_east_col * fog_hdr (away from the sun), w: haze g
+        public Vector4 FogColourN; //rgb: fog_near_col * fog_hdr (close by), w: haze b
+        public Vector4 FogColourMoon; //rgb: fog_moon_col * fog_hdr (towards the moon)
+    }
+
     public static class GameLookParams
     {
+        /*
+         Fog: the game blends a full-screen fog over the lit scene (postfx.fxc PS_DepthEffects, the branch without fog rays), per pixel,
+         v = pixel - camera (world axes), d = |v|:
+           ds    = max(d - start, 0);  k = ds / d * v.z;  y = k * falloff
+           h     = |k| > 0.01 ? (1 - e^-y) / y : 1                       (exponential height fog integrated along the ray)
+           a     = (1 - min(e^min(h * ds * P1.w, 1), 1)) * fog_alpha       (P1.w < 0)
+           hz    = (1 - a) * haze_alpha;  haze = 1 - e^(max(ds - haze_start, 0) * P1.x)
+           alpha = sat(hz * haze + a)
+           col   = lerp(near, lerp(lerp(east, moon, sat(v.moon)^moonpow), fogcol, sat(v.sun)^sunpow), 1 - e^(-ds * P1.z))
+           col   = lerp(col, hazecol, hz);   scene = lerp(scene, col, alpha)
+         The CPU side that turns the timecycle keys into these constants is not available; the unit scales below are a reconstruction
+         (to be checked against the game's own screenshots): density and haze density per 10 km, falloff per km, and the density taken
+         at the camera's height over fog_base_height (the shader's integral is relative to the camera).
+        */
+        public const float FogDensityScale = 1.0f / 10000.0f;
+        public const float FogHazeDensityScale = 1.0f / 10000.0f;
+        public const float FogFalloffScale = 1.0f / 1000.0f;
+        public const float FogNearFarRate = 1.0f / 500.0f;
+
+        /// <summary>The game look's fog from the timecycle (tc), the sun and moon directions (towards them) and the camera's height.</summary>
+        public static GameLookFogVars ComputeFog(Func<string, float> tc, Vector3 sunDir, Vector3 moonDir, float cameraZ)
+        {
+            var f = new GameLookFogVars();
+            float falloff = Math.Max(tc("fog_falloff"), 0.0f) * FogFalloffScale;
+            float density = Math.Max(tc("fog_density"), 0.0f) * FogDensityScale;
+            float camh = cameraZ - tc("fog_base_height");
+            density *= (float)Math.Exp(-falloff * camh);
+            float haze = Math.Max(tc("fog_haze_density"), 0.0f) * FogHazeDensityScale;
+            f.FogParams0 = new Vector4(Math.Max(tc("fog_start"), 0.0f), 0, 0, 0);
+            f.FogParams1 = new Vector4(-haze, tc("fog_haze_alpha"), FogNearFarRate, -density);
+            f.FogParams2 = new Vector4(Math.Max(tc("fog_haze_start"), 0.0f), tc("fog_alpha"), falloff, 0);
+            f.FogMoon = new Vector4(moonDir, tc("fog_moon_lighting_calc_pow"));
+            f.FogSun = new Vector4(sunDir, tc("fog_sun_lighting_calc_pow"));
+            float hdr = tc("fog_hdr");
+            float hhdr = tc("fog_haze_hdr");
+            Vector3 Col(string p) { return new Vector3(tc(p + "_r"), tc(p + "_g"), tc(p + "_b")) * hdr; }
+            f.FogColour = new Vector4(Col("fog_col"), tc("fog_haze_col_r") * hhdr);
+            f.FogColourE = new Vector4(Col("fog_east_col"), tc("fog_haze_col_g") * hhdr);
+            f.FogColourN = new Vector4(Col("fog_near_col"), tc("fog_haze_col_b") * hhdr);
+            f.FogColourMoon = new Vector4(Col("fog_moon_col"), 0);
+            return f;
+        }
+
         public const float FlagVignette = 1, FlagGradient = 2, FlagNoise = 4;
 
         //visualsettings.dat (update.rpf/common/data)

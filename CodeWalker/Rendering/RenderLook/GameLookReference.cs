@@ -51,6 +51,33 @@ namespace CodeWalker.Rendering
             return Vector3.Min(c, Vector3.One);
         }
 
+        /// <summary>The game look's fog (LightPS.hlsli GameLookFog): xyz = fog colour, w = how much of it covers the pixel.</summary>
+        /// <param name="camRel">pixel position - camera position (world axes)</param>
+        public static Vector4 Fog(Vector3 camRel, GameLookFogVars f)
+        {
+            float d = camRel.Length();
+            float ds = Math.Max(d - f.FogParams0.X, 0.0f);
+            float k = (d > 0) ? ds / d * camRel.Z : 0.0f;
+            float y = k * f.FogParams2.Z;
+            float h = (Math.Abs(k) > 0.01f) ? (1.0f - (float)Math.Exp(-y)) / y : 1.0f;
+            float a = 1.0f - Math.Min((float)Math.Exp(Math.Min(h * ds * f.FogParams1.W, 1.0f)), 1.0f);
+            a *= f.FogParams2.Y;
+            Vector3 dir = (d > 0) ? camRel / d : Vector3.Zero;
+            float sun = (float)Math.Pow(Math.Max(Math.Min(Vector3.Dot(dir, new Vector3(f.FogSun.X, f.FogSun.Y, f.FogSun.Z)), 1.0f), 1e-6f), f.FogSun.W);
+            float moon = (float)Math.Pow(Math.Max(Math.Min(Vector3.Dot(dir, new Vector3(f.FogMoon.X, f.FogMoon.Y, f.FogMoon.Z)), 1.0f), 1e-6f), f.FogMoon.W);
+            float hz = (1.0f - a) * f.FogParams1.Y;
+            float haze = 1.0f - (float)Math.Exp(Math.Max(ds - f.FogParams2.X, 0.0f) * f.FogParams1.X);
+            float alpha = Math.Max(Math.Min(hz * haze + a, 1.0f), 0.0f);
+            float t2 = 1.0f - (float)Math.Exp(-ds * f.FogParams1.Z);
+            Vector3 V(Vector4 c) { return new Vector3(c.X, c.Y, c.Z); }
+            var col = Vector3.Lerp(V(f.FogColourE), V(f.FogColourMoon), moon);
+            col = Vector3.Lerp(col, V(f.FogColour), sun);
+            col = Vector3.Lerp(V(f.FogColourN), col, t2);
+            var hazecol = new Vector3(f.FogColour.W, f.FogColourE.W, f.FogColourN.W);
+            col = Vector3.Lerp(col, hazecol, hz);
+            return new Vector4(col, alpha);
+        }
+
         public static Vector3 Gradient(float y, GameLookPSVars v)
         {
             var top = new Vector3(v.GradTop.X, v.GradTop.Y, v.GradTop.Z);

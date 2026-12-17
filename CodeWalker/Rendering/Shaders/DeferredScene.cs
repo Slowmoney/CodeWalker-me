@@ -111,6 +111,7 @@ namespace CodeWalker.Rendering
 
         GpuVarsBuffer<DeferredLightVSVars> LightVSVars;
         GpuVarsBuffer<DeferredLightPSVars> LightPSVars;
+        GpuVarsBuffer<GameLookFogVars> LookFogVars; //the game look's fog, b3
         GpuVarsBuffer<DeferredLightInstVars> LightInstVars;
 
 
@@ -184,6 +185,7 @@ namespace CodeWalker.Rendering
 
             LightVSVars = new GpuVarsBuffer<DeferredLightVSVars>(device);
             LightPSVars = new GpuVarsBuffer<DeferredLightPSVars>(device);
+            LookFogVars = new GpuVarsBuffer<GameLookFogVars>(device);
             LightInstVars = new GpuVarsBuffer<DeferredLightInstVars>(device);
 
 
@@ -225,6 +227,8 @@ namespace CodeWalker.Rendering
                 LightVSVars.Dispose();
                 LightVSVars = null;
             }
+            LookFogVars?.Dispose();
+            LookFogVars = null;
             if (LightPSVars != null)
             {
                 LightPSVars.Dispose();
@@ -425,10 +429,16 @@ namespace CodeWalker.Rendering
                 LightPSVars.Vars.LookArtificialIntDown = look.Value.ArtificialIntDown;
                 LightPSVars.Vars.LookDirAmbDir = look.Value.DirAmbDir;
                 LightPSVars.Vars.LookAmbParams = look.Value.AmbParams;
+                var w = globalLights.Weather;
+                LookFogVars.Vars = ((w != null) && w.Inited)
+                    ? GameLookParams.ComputeFog(w.GetLookValue, globalLights.CurrentSunDir, globalLights.CurrentMoonDir, camera.Position.Z)
+                    : new GameLookFogVars();
+                LookFogVars.Update(context);
             }
             LightPSVars.Update(context);
             LightPSVars.SetPSCBuffer(context, 0);
 
+            if (LightPSVars.Vars.LookMode == 1) LookFogVars.SetPSCBuffer(context, 3); //the game look's fog
             context.PSSetShaderResources(0, GBuffers.DepthSRV);
             context.PSSetShaderResources(2, GBuffers.SRVs);
 
@@ -475,6 +485,7 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.SampleCount = (uint)MSAASampleCount;
             LightPSVars.Vars.SampleMult = 1.0f / MSAASampleCount;
 
+            if (LightPSVars.Vars.LookMode == 1) LookFogVars.SetPSCBuffer(context, 3); //the game look's fog
             context.PSSetShaderResources(0, GBuffers.DepthSRV);
             context.PSSetShaderResources(2, GBuffers.SRVs);
 
@@ -560,6 +571,7 @@ namespace CodeWalker.Rendering
             LightPSVars.Update(context);
             LightPSVars.SetPSCBuffer(context, 0);
 
+            if (LightPSVars.Vars.LookMode == 1) LookFogVars.SetPSCBuffer(context, 3); //the game look's fog
             context.PSSetShaderResources(0, GBuffers.DepthSRV);
             context.PSSetShaderResources(2, GBuffers.SRVs);
 

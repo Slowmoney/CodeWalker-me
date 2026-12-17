@@ -43,6 +43,7 @@ namespace RenderLookTests
             RegisterGameLookParams();
             RegisterGpu();
             RegisterGameLookLighting();
+            RegisterFog();
         }
 
         static void T_Harness()

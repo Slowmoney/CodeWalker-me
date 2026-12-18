@@ -25,7 +25,7 @@ void main(uint3 id : SV_DispatchThreadID)
     h.Bitangent = float3(0, 1, 0);
     h.UV0 = 0.5;
     h.UV1 = 0.5;
-    h.Colour0 = 1;
+    h.Colour0 = float4(1, 1, 254 / 255.0, 1); //b: tint palette column 254 (RayTintPaletteTexel)
     h.Colour1 = 0;
     h.TintV = 0.5;
     h.Lod = 0;

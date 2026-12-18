@@ -78,7 +78,8 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_G
         if (gi == 0)
         {
             float avg = (gsCount[0] > 0) ? exp2(gsSum[0] / gsCount[0]) : 1;
-            float ev = log2(max(avg, 1e-4) * 100.0 / 12.5) + F.ExposureComp;
+            float la = max(avg, 1e-4);
+            float ev = log2(la * 100.0 / 12.5) + clamp(-log2(la) * 0.5, 0, 2.5) + F.ExposureComp; //RayIntegrator.AutoExposureEV (night bias)
             if (F.ManualEV > -100) ev = F.ManualEV;
             ex.Store2(0, asuint(float2(ev, avg)));
         }

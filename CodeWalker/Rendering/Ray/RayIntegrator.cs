@@ -89,7 +89,14 @@ namespace CodeWalker.Rendering.Ray
         /// <summary>EV100 for an average scene luminance (cd/m²), the reflected-light meter: log2(L·100/12.5).</summary>
         public static float AutoExposureEV(float averageLuminance)
         {
-            return (float)Math.Log2(Math.Max(averageLuminance, 1e-4) * 100.0 / 12.5);
+            double l = Math.Max(averageLuminance, 1e-4);
+            return (float)(Math.Log2(l * 100.0 / 12.5) + NightBias(l));
+        }
+
+        /// <summary>The eye at night: a dark scene stays dark (+½ EV per stop under 1 cd/m², at most +2.5) instead of being metered to mid grey.</summary>
+        public static double NightBias(double averageLuminance)
+        {
+            return Math.Clamp(-Math.Log2(averageLuminance) * 0.5, 0, 2.5);
         }
 
         /// <summary>The film curve on a grey value (exposure applied), display-encoded (sRGB) — the CPU twin of RayTonemapCS.</summary>

@@ -37,6 +37,8 @@ namespace CodeWalker.Rendering.Ray
         private RaySkyMap skyMap;
         private RayIntegrator integrator;
         private RayLights lamps;
+        private List<DrawableGeometry> waterMeshes;
+        private long waterKey;
         private RayScene sceneShown;
         private int sceneVersion = -1;
         private string settingsKey;
@@ -251,6 +253,7 @@ namespace CodeWalker.Rendering.Ray
                     if (rg?.DrawableGeom == null) continue;
                     Texture[] texs = ((e.Textures != null) && (i < e.Textures.Length)) ? e.Textures[i] : (((d.Textures != null) && (i < d.Textures.Length)) ? d.Textures[i] : null);
                     var mat = RayMaterials.FromGeometry(rg, texs, tex, Settings.EmissiveScale);
+                    if (RayMaterials.Hidden(mat, tex)) continue;
                     var model = ((d.GeometryModelTransforms != null) && (i < d.GeometryModelTransforms.Length)) ? d.GeometryModelTransforms[i] : Matrix.Identity;
                     float tintV = 0.5f;
                     if ((texs != null) && (rg.TextureParamHashes != null))
@@ -270,6 +273,17 @@ namespace CodeWalker.Rendering.Ray
                     });
                 }
             }
+            //water.xml quads: one flat mesh per 16 000 quads, rebuilt only when the quads change
+            long wk = scene.Water.Count;
+            foreach (var q in scene.Water) wk = wk * 31 + q.Min.GetHashCode() * 7 + q.Max.GetHashCode() * 3 + q.Z.GetHashCode() + q.Type;
+            if ((waterMeshes == null) || (wk != waterKey))
+            {
+                waterMeshes = RayWater.BuildMeshes(scene.Water);
+                waterKey = wk;
+            }
+            var wm = RayWater.Material(tex);
+            var id = RayAccel.EntityWorld(Matrix.Identity, Vector3.One, Quaternion.Identity, Vector3.Zero);
+            foreach (var g in waterMeshes) items.Add(new RayGpuScene.Item { Geometry = g, Material = wm, World = id, TintV = 0.5f });
             return items;
         }
 
@@ -309,6 +323,7 @@ namespace CodeWalker.Rendering.Ray
             Scene = null;
             integrator?.Dispose(); integrator = null;
             lamps?.Dispose(); lamps = null;
+            waterMeshes = null; waterKey = 0;
             skyMap?.Dispose(); skyMap = null;
             gpuScene?.Dispose(); gpuScene = null;
             sceneVersion = -1; sceneShown = null; lastCam = null; settingsKey = null; passes = 1;

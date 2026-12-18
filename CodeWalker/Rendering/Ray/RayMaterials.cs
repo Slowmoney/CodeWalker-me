@@ -31,12 +31,20 @@ namespace CodeWalker.Rendering.Ray
         public float SpecFalloff;
         /// <summary>specMapIntMask: which spec-map channels make the intensity.</summary>
         public float SpecMaskX, SpecMaskY, SpecMaskZ;
+        /// <summary>Terrain: the layer-weight mask (lookupSampler, on the 2nd UV set).</summary>
+        public uint Lookup;
+        /// <summary>detailSettings.y: how strongly the detail map's normals add to the normal map's.</summary>
+        public float DetailIntensity;
+        /// <summary>Terrain: the layers' normal maps (BumpSampler_layer0..3).</summary>
+        public uint TerrainBump0, TerrainBump1, TerrainBump2, TerrainBump3;
+        /// <summary>detailSettings.zw: the detail map's tiling over UV0.</summary>
+        public float DetailScaleU, DetailScaleV;
         public float Pad0, Pad1;
     }
 
     public static class RayMaterials
     {
-        public const int Stride = 96;
+        public const int Stride = 128;
         public const uint FlagTerrain = 1;
         /// <summary>The tint palette's u comes from the second vertex colour (trees_*_tnt) instead of the first.</summary>
         public const uint FlagTintColour1 = 2;
@@ -44,6 +52,12 @@ namespace CodeWalker.Rendering.Ray
         public const uint FlagHasNormal = 8;
         public const uint FlagHasSpec = 16;
         public const uint FlagHasDiffuse2 = 32;
+        /// <summary>Terrain *_cm*: the layer weights are the lookup mask (the vertices have no 2nd colour).</summary>
+        public const uint FlagTerrainMaskOnly = 64;
+        /// <summary>Terrain with a mask: weights = lerp(mask, 2nd vertex colour, 1st vertex colour's alpha), as TerrainPS.</summary>
+        public const uint FlagTerrainMaskBlend = 128;
+        public const uint FlagHasDetail = 256;
+        public const uint FlagHasTerrainBump = 512;
 
         /// <summary>
         /// The physical material for a geometry (rules of the spec): emissive* shaders emit albedo × emissiveScale; trees*/cutout
@@ -62,6 +76,8 @@ namespace CodeWalker.Rendering.Ray
                 Bumpiness = 1, SpecIntensity = 0, Roughness = 1, Metallic = 0, Emissive = 0, AlphaCutoff = 0,
                 AlphaMode = (uint)RayAlphaMode.Opaque, Flags = 0,
                 SpecFalloff = 0, SpecMaskX = 1, SpecMaskY = 0, SpecMaskZ = 0,
+                Lookup = white, DetailIntensity = 0, TerrainBump0 = flat, TerrainBump1 = flat, TerrainBump2 = flat, TerrainBump3 = flat,
+                DetailScaleU = 1, DetailScaleV = 1,
             };
             if (g == null) return m;
 
@@ -90,6 +106,7 @@ namespace CodeWalker.Rendering.Ray
             if (terrain) m.Flags |= FlagTerrain;
             if (name.StartsWith("trees") && name.Contains("tnt")) m.Flags |= FlagTintColour1;
 
+            bool hasLookup = false, hasDetail = false;
             var names = g.TextureParamHashes;
             if ((names != null) && (textures != null))
             {
@@ -106,20 +123,55 @@ namespace CodeWalker.Rendering.Ray
                         case ShaderParamNames.TextureSampler2: m.Diffuse2 = idx; m.Flags |= FlagHasDiffuse2; break;
                         case ShaderParamNames.BumpSampler: m.Normal = idx; m.Flags |= FlagHasNormal; break;
                         case ShaderParamNames.SpecSampler: m.Spec = idx; m.Flags |= FlagHasSpec; break;
-                        case ShaderParamNames.DetailSampler: m.Detail = idx; break;
+                        case ShaderParamNames.DetailSampler: m.Detail = idx; hasDetail = true; break;
                         case ShaderParamNames.TintPaletteSampler: m.TintPalette = idx; m.Flags |= FlagTint; break;
                         case ShaderParamNames.TextureSampler_layer0: m.TerrainLayer0 = idx; break;
                         case ShaderParamNames.TextureSampler_layer1: m.TerrainLayer1 = idx; break;
                         case ShaderParamNames.TextureSampler_layer2: m.TerrainLayer2 = idx; break;
                         case ShaderParamNames.TextureSampler_layer3: m.TerrainLayer3 = idx; break;
+                        case ShaderParamNames.BumpSampler_layer0: m.TerrainBump0 = idx; m.Flags |= FlagHasTerrainBump; break;
+                        case ShaderParamNames.BumpSampler_layer1: m.TerrainBump1 = idx; m.Flags |= FlagHasTerrainBump; break;
+                        case ShaderParamNames.BumpSampler_layer2: m.TerrainBump2 = idx; m.Flags |= FlagHasTerrainBump; break;
+                        case ShaderParamNames.BumpSampler_layer3: m.TerrainBump3 = idx; m.Flags |= FlagHasTerrainBump; break;
+                        case ShaderParamNames.lookupSampler: m.Lookup = idx; hasLookup = true; break;
                     }
                 }
+            }
+            if (terrain && !name.Contains("_lod") && hasLookup)
+            {
+                m.Flags |= name.Contains("_cm") ? FlagTerrainMaskOnly : FlagTerrainMaskBlend;
+            }
+            if (hasDetail && ((m.Flags & FlagHasNormal) != 0))
+            {
+                m.Flags |= FlagHasDetail;
+                m.DetailIntensity = g.detailSettings.Y;
+                m.DetailScaleU = g.detailSettings.Z;
+                m.DetailScaleV = g.detailSettings.W;
             }
             return m;
         }
 
         /// <summary>Emitted luminance (cd/m², × the albedo) per unit of the shader's emissiveMultiplier. Picked by eye on night downtown frames.</summary>
         public const float NitsPerEmissive = 200;
+
+        /// <summary>A decal with no colour texture (normal-only decals, or one whose texture isn't there): in the game it only
+        /// changes the surface under it, so Ray leaves it out rather than drawing a grey patch.</summary>
+        public static bool Hidden(RayMaterial m, RayTextures tex)
+        {
+            return (tex != null) && (m.AlphaMode == (uint)RayAlphaMode.Stochastic) && (m.Diffuse == tex.Grey);
+        }
+
+        /// <summary>Unpolarised Fresnel reflectance of a smooth dielectric boundary: cosI on the incident side, eta = n(other side) / n(this side); 1 past the critical angle.</summary>
+        public static float FresnelDielectric(float cosI, float eta)
+        {
+            cosI = Math.Clamp(cosI, 0, 1);
+            float sinT2 = (1 - cosI * cosI) / (eta * eta);
+            if (sinT2 >= 1) return 1;
+            float cosT = (float)Math.Sqrt(1 - sinT2);
+            float rs = (cosI - eta * cosT) / (cosI + eta * cosT);
+            float rp = (eta * cosI - cosT) / (eta * cosI + cosT);
+            return 0.5f * (rs * rs + rp * rp);
+        }
 
         public static float RoughnessFromFalloff(float falloff)
         {

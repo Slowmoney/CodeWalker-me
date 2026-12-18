@@ -40,11 +40,12 @@ uint3 RayLoadTriangle(ByteAddressBuffer vb, uint ibOffset, uint prim)
     return uint3(w.x & 0xFFFF, w.x >> 16, w.y & 0xFFFF);
 }
 
-//opacity test of a non-opaque candidate (cutout / stochastic materials)
-bool RayCandidateKeeps(uint inst, uint prim, float2 bc, float coneWidth, float3x4 o2w, float3 dir, inout RayRng rng)
+//opacity test of a non-opaque candidate (cutout / stochastic materials); glass and water: hit by path rays, let through by shadow rays
+bool RayCandidateKeeps(uint inst, uint prim, float2 bc, float coneWidth, float3x4 o2w, float3 dir, bool shadow, inout RayRng rng)
 {
     RayInstanceRec r = RayLoadInstance(inst);
     RayMaterial m = RayLoadMaterial(Raw[NonUniformResourceIndex(F.MatSrv)], r.MaterialIndex);
+    if ((m.AlphaMode == RAY_ALPHA_GLASS) || (m.AlphaMode == RAY_ALPHA_WATER)) return !shadow;
     ByteAddressBuffer vb = Raw[NonUniformResourceIndex(r.DataSrv)];
     uint3 t = RayLoadTriangle(vb, r.IBOffset, prim);
     float3 w = float3(1 - bc.x - bc.y, bc.x, bc.y);
@@ -82,7 +83,7 @@ RayHit RayTraceClosest(float3 o, float3 d, float tmax, float width, float spread
         if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
         {
             if (RayCandidateKeeps(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics(),
-                width + spread * q.CandidateTriangleRayT(), q.CandidateObjectToWorld3x4(), d, rng))
+                width + spread * q.CandidateTriangleRayT(), q.CandidateObjectToWorld3x4(), d, false, rng))
                 q.CommitNonOpaqueTriangleHit();
         }
     }
@@ -113,7 +114,7 @@ bool RayVisible(float3 o, float3 d, float tmax, float width, inout RayRng rng)
         if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
         {
             if (RayCandidateKeeps(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics(),
-                width, q.CandidateObjectToWorld3x4(), d, rng))
+                width, q.CandidateObjectToWorld3x4(), d, true, rng))
                 q.CommitNonOpaqueTriangleHit();
         }
     }
@@ -124,6 +125,8 @@ struct RayShadingPoint
 {
     float3 P, Ng, Ns, Tangent, Bitangent;
     RaySurface S;
+    uint Mode;  //RayMaterial.AlphaMode
+    bool Front; //the ray came from the side the triangle (and its geometric normal) faces
 };
 
 RayShadingPoint RayShade(RayHit h, float3 dir, float coneWidth)
@@ -143,7 +146,8 @@ RayShadingPoint RayShade(RayHit h, float3 dir, float coneWidth)
     float3 ng = cross(p1 - p0, p2 - p0);
     float ngl = length(ng);
     ng = (ngl > 1e-20) ? ng / ngl : -dir;
-    if (dot(ng, dir) > 0) ng = -ng; //two-sided: face the ray
+    bool front = dot(ng, dir) <= 0;
+    if (!front) ng = -ng; //two-sided: face the ray
 
     float3x3 n2w = (float3x3)h.WorldToObject; //normals: mul(n, W)
     float3 n = RayLoadNormal(vb, l, t.x) * w.x + RayLoadNormal(vb, l, t.y) * w.y + RayLoadNormal(vb, l, t.z) * w.z;
@@ -177,6 +181,8 @@ RayShadingPoint RayShade(RayHit h, float3 dir, float coneWidth)
     if (dot(sp.Ns, ng) < 0) sp.Ns = normalize(sp.Ns - ng * (dot(sp.Ns, ng) * 1.01));
     sp.Ng = ng;
     sp.Tangent = tw; sp.Bitangent = bt;
+    sp.Mode = m.AlphaMode;
+    sp.Front = front;
     return sp;
 }
 
@@ -202,10 +208,38 @@ float3 RaySkyPoint(uint2 texel)
     return Tex2D[NonUniformResourceIndex(F.SkySrv)].Load(int3(texel, 0)).rgb * F.SkyScale;
 }
 
+//water: eta 1.33; absorption per metre (red goes first), and the light scattered back by the water body
+#define RAY_WATER_ETA 1.33
+static const float3 RayWaterSigma = float3(0.40, 0.09, 0.07);
+static const float3 RayWaterAlbedo = float3(0.03, 0.16, 0.20);
+
+//small wind waves on (near-)horizontal water: a sum of four sines; n faces the ray, so does the result
+float3 RayWaterNormal(float3 p, float3 n)
+{
+    if (abs(n.z) < 0.7) return n;
+    static const float4 W[4] = { float4(0.83, 0.55, 0.9, 0.035), float4(-0.42, 0.91, 1.7, 0.02), float4(0.97, -0.24, 3.1, 0.012), float4(-0.71, -0.70, 5.3, 0.006) };
+    float2 g = 0;
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        float k = W[i].z;
+        g += W[i].xy * (W[i].w * k * cos(dot(W[i].xy, p.xy) * k + i * 1.7));
+    }
+    float3 w = normalize(float3(-g, 1));
+    return (n.z < 0) ? float3(w.xy, -w.z) : w;
+}
+
 float3 RayOffset(float3 p, float3 n)
 {
     float m = max(max(abs(p.x), abs(p.y)), abs(p.z));
     return p + n * (0.0015 + m * 4e-6);
+}
+
+//under water: the transmittance of a straight path from p up to the water surface along wl
+float3 RayWaterPath(bool inWater, float waterZ, float3 p, float3 wl)
+{
+    if (!inWater) return 1;
+    if (wl.z <= 0.02) return 0;
+    return exp(-RayWaterSigma * (max(waterZ - p.z, 0) / wl.z));
 }
 
 //spread: the camera's pixel angle; the cone widens by it per metre, and by ~1° per metre after the first bounce
@@ -219,12 +253,24 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
     bool moon = (RayLuminance(F.MoonIlluminance) > 0) && (F.MoonDir.z > -F.SunRadius);
     float3 L = 0, T = 1;
     float lastPdf = 0;
-    for (uint bounce = 0; bounce <= F.MaxBounces; bounce++)
+    bool lastSpecular = true; //camera ray, or a mirror/glass/water event: what it sees counts in full (no MIS)
+    bool inWater = false;
+    float waterZ = 0;
+    int specularEvents = 0;
+    //light reaching into water from above (sun, moon, zenith sky), for the water body's own glow
+    float3 waterDown = F.SunIlluminance * max(F.SunDir.z, 0) + F.MoonIlluminance * max(F.MoonDir.z, 0) + RaySkyPoint(RaySkyTexel(float3(0, 0, 1))) * RAY_PI;
+    for (int bounce = 0; bounce <= (int)F.MaxBounces; bounce++)
     {
         RayHit h = RayTraceClosest(o, d, 1e7, width, spread, rng);
+        if (inWater)
+        {
+            float3 tr = exp(-RayWaterSigma * min(h.T, 200));
+            L += T * (1 - tr) * RayWaterAlbedo * waterDown / RAY_PI;
+            T *= tr;
+        }
         if (!h.Hit)
         {
-            if (bounce == 0)
+            if (lastSpecular)
             {
                 L += T * Tex2D[NonUniformResourceIndex(F.SkySrv)].SampleLevel(SampWrap, RaySkyMapUV(d), 0).rgb * F.SkyScale;
                 L += T * (RayDiscRadiance(d, F.SunDir, F.SunIlluminance, F.SunRadius) + RayDiscRadiance(d, F.MoonDir, F.MoonIlluminance, F.SunRadius));
@@ -240,7 +286,42 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
         width += spread * h.T;
         RayShadingPoint sp = RayShade(h, d, width);
         L += T * sp.S.Emission;
-        if (bounce == F.MaxBounces) break;
+
+        //glass (thin, no offset) and water (refracting): a smooth dielectric event, not counted as a bounce
+        bool water = sp.Mode == RAY_ALPHA_WATER;
+        if ((water || (sp.Mode == RAY_ALPHA_GLASS)) && (water || (RayRand(rng) >= sp.S.Opacity)) && (specularEvents < 12))
+        {
+            specularEvents++;
+            float3 n = water ? RayWaterNormal(sp.P, sp.Ns) : sp.Ns;
+            float cosI = saturate(dot(-d, n));
+            float eta = water ? (sp.Front ? RAY_WATER_ETA : 1.0 / RAY_WATER_ETA) : 1.5;
+            float fr = RayFresnelDielectric(cosI, eta);
+            float pr = water ? fr : 2 * fr / (1 + fr); //thin glass: the inter-reflections of its two faces summed
+            float3 nd;
+            float3 side;
+            if (RayRand(rng) < pr)
+            {
+                nd = reflect(d, n);
+                side = sp.Ng;
+            }
+            else
+            {
+                nd = water ? refract(d, n, 1.0 / eta) : d;
+                side = -sp.Ng;
+                if (water)
+                {
+                    inWater = sp.Front;
+                    waterZ = sp.P.z;
+                }
+            }
+            if (dot(nd, side) <= 0) nd = reflect(nd, side); //a wave normal tipped it back through the surface
+            o = RayOffset(sp.P, side);
+            d = normalize(nd);
+            lastSpecular = true;
+            bounce--;
+            continue;
+        }
+        if (bounce == (int)F.MaxBounces) break;
 
         float3 tt, bb;
         RayBasis(sp.Ns, tt, bb);
@@ -249,7 +330,8 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
         RayBsdf bsdf = RayMakeBsdf(sp.S, v.z);
         float3 po = RayOffset(sp.P, sp.Ng);
 
-        //next-event estimation
+        //next-event estimation; under water, light from above loses what the water absorbs on the way up to its surface
+        float3 nee = T;
         if (sun)
         {
             float3 wl = RayDiscSample(F.SunDir, F.SunRadius, RayRand2(rng));
@@ -258,7 +340,7 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
                 float pb;
                 float3 f = RayBsdfEval(bsdf, v, RayToLocal(wl, tt, bb, sp.Ns), pb);
                 if (any(f > 0) && RayVisible(po, wl, 1e7, width, rng))
-                    L += T * f * max(dot(wl, sp.Ns), 0) * F.SunIlluminance * RayPowerHeuristic(discPdf, pb);
+                    L += nee * RayWaterPath(inWater, waterZ, sp.P, wl) * f * max(dot(wl, sp.Ns), 0) * F.SunIlluminance * RayPowerHeuristic(discPdf, pb);
             }
         }
         if (moon)
@@ -269,7 +351,7 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
                 float pb;
                 float3 f = RayBsdfEval(bsdf, v, RayToLocal(wl, tt, bb, sp.Ns), pb);
                 if (any(f > 0) && RayVisible(po, wl, 1e7, width, rng))
-                    L += T * f * max(dot(wl, sp.Ns), 0) * F.MoonIlluminance * RayPowerHeuristic(discPdf, pb);
+                    L += nee * RayWaterPath(inWater, waterZ, sp.P, wl) * f * max(dot(wl, sp.Ns), 0) * F.MoonIlluminance * RayPowerHeuristic(discPdf, pb);
             }
         }
         if (sky)
@@ -282,7 +364,7 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
                 float pb;
                 float3 f = RayBsdfEval(bsdf, v, RayToLocal(wl, tt, bb, sp.Ns), pb);
                 if (any(f > 0) && RayVisible(po, wl, 1e7, width, rng))
-                    L += T * f * max(dot(wl, sp.Ns), 0) * RaySkyPoint(texel) / pl * RayPowerHeuristic(pl, pb);
+                    L += nee * RayWaterPath(inWater, waterZ, sp.P, wl) * f * max(dot(wl, sp.Ns), 0) * RaySkyPoint(texel) / pl * RayPowerHeuristic(pl, pb);
             }
         }
         if (F.LightCount > 0)
@@ -304,7 +386,7 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
                     //the shadow ray stops short of the lamp: its own housing and bulb must not shade it
                     float tmax = dd - max(0.5, 2 * lamp.Radius);
                     if ((att > 0) && any(f > 0) && ((tmax <= 0) || RayVisible(po, wl, tmax, width, rng)))
-                        L += T * f * max(dot(wl, sp.Ns), 0) * lamp.Intensity * att * W;
+                        L += nee * RayWaterPath(inWater, waterZ, sp.P, wl) * f * max(dot(wl, sp.Ns), 0) * lamp.Intensity * att * W;
                 }
             }
         }
@@ -318,6 +400,7 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
         if ((pdf <= 0) || (dot(wi, sp.Ng) <= 0)) break;
         T *= f * ll.z / pdf;
         lastPdf = pdf;
+        lastSpecular = false;
         if (bounce >= 3)
         {
             float q = clamp(max(T.x, max(T.y, T.z)), 0.05, 0.95);

@@ -22,6 +22,10 @@ namespace RenderLookTests
             Check("ray-ev-1", Math.Abs(RayIntegrator.AutoExposureEV(1) - 3) < 1e-5f, RayIntegrator.AutoExposureEV(1).ToString());
             Check("ray-ev-2", Math.Abs(RayIntegrator.AutoExposureEV(2) - 4) < 1e-5f, RayIntegrator.AutoExposureEV(2).ToString());
             Check("ray-ev-dark", float.IsFinite(RayIntegrator.AutoExposureEV(0)));
+            //night: the meter keeps a dark scene dark (+½ EV per stop under 1 cd/m², at most +2.5), so lamp pools don't flood white
+            Check("ray-ev-dusk", Math.Abs(RayIntegrator.AutoExposureEV(0.25f) - 2) < 1e-4f, RayIntegrator.AutoExposureEV(0.25f).ToString());
+            float night = (float)Math.Log2(0.01 * 100 / 12.5) + 2.5f;
+            Check("ray-ev-night", Math.Abs(RayIntegrator.AutoExposureEV(0.01f) - night) < 1e-4f, RayIntegrator.AutoExposureEV(0.01f) + " vs " + night);
             //film curve: black stays black, mid grey is mid, highlights roll off below white
             Check("ray-tonemap-curve", RayIntegrator.Tonemap(0) < 0.01f && RayIntegrator.Tonemap(0.18f) is var g && g > 0.3f && g < 0.7f
                 && RayIntegrator.Tonemap(100) > 0.95f && RayIntegrator.Tonemap(100) <= 1.0f, RayIntegrator.Tonemap(0.18f).ToString());

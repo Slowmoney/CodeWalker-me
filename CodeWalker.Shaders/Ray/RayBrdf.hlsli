@@ -100,6 +100,18 @@ float3 RayGgxSampleVndf(float3 ve, float alpha, float2 u)
     return normalize(float3(alpha * nh.x, alpha * nh.y, max(1e-6, nh.z)));
 }
 
+//RayMaterials.FresnelDielectric: unpolarised, eta = n(other side) / n(this side); 1 past the critical angle
+float RayFresnelDielectric(float cosI, float eta)
+{
+    cosI = saturate(cosI);
+    float sinT2 = (1 - cosI * cosI) / (eta * eta);
+    if (sinT2 >= 1) return 1;
+    float cosT = sqrt(1 - sinT2);
+    float rs = (cosI - eta * cosT) / (cosI + eta * cosT);
+    float rp = (eta * cosI - cosT) / (eta * cosI + cosT);
+    return 0.5 * (rs * rs + rp * rp);
+}
+
 float3 RayFresnelSchlick(float3 f0, float c)
 {
     float m = saturate(1 - c);

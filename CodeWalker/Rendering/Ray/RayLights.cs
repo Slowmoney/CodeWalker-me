@@ -28,7 +28,7 @@ namespace CodeWalker.Rendering.Ray
         public const float CellSize = 32;
         public const int MaxCells = 1 << 20;
         /// <summary>Candela per unit of game lamp intensity (× colour × lamp scale). Picked by eye on night downtown frames.</summary>
-        public const float CandelaPerUnit = 90;
+        public const float CandelaPerUnit = 30;
 
         private readonly RayDevice ray;
         private ID3D12Resource lightBuf, gridBuf;

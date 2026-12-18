@@ -16,6 +16,9 @@ namespace RenderLookTests
             Register("RayMaterialRules", T_RayMaterialRules);
             Register("RayTextures", T_RayTextures);
             Register("RayMaterialEval", T_RayMaterialEval);
+            Register("RayTerrainRules", T_RayTerrainRules);
+            Register("RayTerrainMaskEval", T_RayTerrainMaskEval);
+            Register("RayTintPaletteTexel", T_RayTintPaletteTexel);
         }
 
         static RenderableGeometry MakeShaderGeom(string sps, float falloff = 100, params (ShaderParamNames name, Texture tex)[] textures)
@@ -261,6 +264,116 @@ namespace RenderLookTests
             Check("ray-eval-roughness", Math.Abs(f[7] - 0.3f) < 1e-4f, f[7].ToString());
             Check("ray-eval-emission", Math.Abs(f[8] - lin * 2) < 0.02f, f[8].ToString());
             Check("ray-eval-opacity", Math.Abs(f[3] - 1) < 1e-4f, f[3].ToString());
+        }
+
+        /// <summary>Terrain layer weights as CodeWalker's TerrainPS: *_cm* from the lookup mask (tc1), *_lod from the 2nd vertex
+        /// colour, the others mask/colour mixed by vertex alpha when there is a mask; per-layer bump maps; detail normals.</summary>
+        static void T_RayTerrainRules()
+        {
+            var tx = new Texture[10];
+            for (int i = 0; i < tx.Length; i++) tx[i] = MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 4, 4, 1, new byte[64]);
+            (ShaderParamNames, Texture)[] layers =
+            {
+                (ShaderParamNames.TextureSampler_layer0, tx[0]), (ShaderParamNames.TextureSampler_layer1, tx[1]),
+                (ShaderParamNames.TextureSampler_layer2, tx[2]), (ShaderParamNames.TextureSampler_layer3, tx[3]),
+                (ShaderParamNames.BumpSampler_layer0, tx[4]), (ShaderParamNames.BumpSampler_layer1, tx[5]),
+                (ShaderParamNames.BumpSampler_layer2, tx[6]), (ShaderParamNames.BumpSampler_layer3, tx[7]),
+                (ShaderParamNames.lookupSampler, tx[8]),
+            };
+            var cm = MakeShaderGeom("terrain_cb_w_4lyr_cm_pxm.sps", 100, layers);
+            var m = RayMaterials.FromGeometry(cm, TexturesOf(cm), null, 1);
+            Check("ray-terrain-cm-mask-only", (m.Flags & RayMaterials.FlagTerrain) != 0 && (m.Flags & RayMaterials.FlagTerrainMaskOnly) != 0 && (m.Flags & RayMaterials.FlagTerrainMaskBlend) == 0, m.Flags.ToString());
+            Check("ray-terrain-bumps", (m.Flags & RayMaterials.FlagHasTerrainBump) != 0);
+            var lod = MakeShaderGeom("terrain_cb_w_4lyr_lod.sps", 100, layers);
+            var ml = RayMaterials.FromGeometry(lod, TexturesOf(lod), null, 1);
+            Check("ray-terrain-lod-colour", (ml.Flags & (RayMaterials.FlagTerrainMaskOnly | RayMaterials.FlagTerrainMaskBlend)) == 0, ml.Flags.ToString());
+            var bl = MakeShaderGeom("terrain_cb_w_4lyr_2tex_blend_pxm.sps", 100, layers);
+            var mb = RayMaterials.FromGeometry(bl, TexturesOf(bl), null, 1);
+            Check("ray-terrain-blend", (mb.Flags & RayMaterials.FlagTerrainMaskBlend) != 0 && (mb.Flags & RayMaterials.FlagTerrainMaskOnly) == 0, mb.Flags.ToString());
+            var nomask = MakeShaderGeom("terrain_cb_w_4lyr.sps", 100, layers[0], layers[1], layers[2], layers[3]);
+            var mn = RayMaterials.FromGeometry(nomask, TexturesOf(nomask), null, 1);
+            Check("ray-terrain-no-mask-colour", (mn.Flags & (RayMaterials.FlagTerrainMaskOnly | RayMaterials.FlagTerrainMaskBlend)) == 0 && (mn.Flags & RayMaterials.FlagHasTerrainBump) == 0, mn.Flags.ToString());
+
+            var det = MakeShaderGeom("normal_spec_detail.sps", 100, (ShaderParamNames.BumpSampler, tx[4]), (ShaderParamNames.DetailSampler, tx[9]));
+            det.detailSettings = new SharpDX.Vector4(0, 0.6f, 12, 14);
+            var md = RayMaterials.FromGeometry(det, TexturesOf(det), null, 1);
+            Check("ray-detail", (md.Flags & RayMaterials.FlagHasDetail) != 0 && md.DetailIntensity == 0.6f && md.DetailScaleU == 12 && md.DetailScaleV == 14, md.Flags + " " + md.DetailIntensity);
+            var nodet = MakeShaderGeom("normal_spec.sps", 100, (ShaderParamNames.BumpSampler, tx[4]));
+            Check("ray-no-detail", (RayMaterials.FromGeometry(nodet, TexturesOf(nodet), null, 1).Flags & RayMaterials.FlagHasDetail) == 0);
+        }
+
+        /// <summary>GPU: a *_cm* terrain whose lookup mask is (b 1, g 0) everywhere shows layer 1, whatever the vertex colours.</summary>
+        static void T_RayTerrainMaskEval()
+        {
+            var r = MakeRay();
+            if (RaySkip(r, "ray-terrain-mask-eval")) return;
+            using var tex = new RayTextures(r);
+            byte[] Solid(byte rr, byte gg, byte bb) { var d = new byte[64]; for (int i = 0; i < 16; i++) { d[i * 4] = bb; d[i * 4 + 1] = gg; d[i * 4 + 2] = rr; d[i * 4 + 3] = 255; } return d; }
+            uint l0 = tex.Get(MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 4, 4, 1, Solid(255, 0, 0)));
+            uint l1 = tex.Get(MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 4, 4, 1, Solid(0, 255, 0)));
+            uint l2 = tex.Get(MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 4, 4, 1, Solid(0, 0, 255)));
+            uint l3 = tex.Get(MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 4, 4, 1, Solid(255, 0, 255)));
+            uint mask = tex.Get(MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 4, 4, 1, Solid(0, 0, 255)));
+            tex.Flush();
+            var m = new RayMaterial
+            {
+                Diffuse = tex.Grey, Diffuse2 = tex.Grey, Normal = tex.FlatNormal, Spec = tex.White, Detail = tex.Grey,
+                TerrainLayer0 = l0, TerrainLayer1 = l1, TerrainLayer2 = l2, TerrainLayer3 = l3, TintPalette = tex.White,
+                Lookup = mask, TerrainBump0 = tex.FlatNormal, TerrainBump1 = tex.FlatNormal, TerrainBump2 = tex.FlatNormal, TerrainBump3 = tex.FlatNormal,
+                Bumpiness = 1, SpecIntensity = 0, Roughness = 1, AlphaMode = (uint)RayAlphaMode.Opaque,
+                Flags = RayMaterials.FlagTerrain | RayMaterials.FlagTerrainMaskOnly | RayMaterials.FlagHasTerrainBump, SpecMaskX = 1,
+            };
+            var f = EvalMaterialOnGpu(r, m);
+            Check("ray-terrain-mask-eval", f[0] < 0.01f && f[1] > 0.99f && f[2] < 0.01f, f[0] + " " + f[1] + " " + f[2]);
+            Check("ray-terrain-flat-bumps", f[6] > 0.999f, f[4] + " " + f[5] + " " + f[6]);
+        }
+
+        /// <summary>The tint palette's column is the vertex byte itself (texel-exact, as the raster): byte 254 must not bleed the
+        /// magenta "unused" texel 255 that GTA palettes end with (purple beaches at Del Perro).</summary>
+        static void T_RayTintPaletteTexel()
+        {
+            var r = MakeRay();
+            if (RaySkip(r, "ray-tint-texel")) return;
+            using var tex = new RayTextures(r);
+            var pd = new byte[256 * 4];
+            pd[254 * 4 + 2] = 255; pd[254 * 4 + 1] = 255; pd[254 * 4 + 3] = 255;
+            pd[255 * 4 + 2] = 255; pd[255 * 4 + 1] = 127; pd[255 * 4] = 255; pd[255 * 4 + 3] = 255;
+            uint pal = tex.Get(MakeTexture(TextureFormat.D3DFMT_A8R8G8B8, 256, 1, 1, pd));
+            tex.Flush();
+            var m = new RayMaterial
+            {
+                Diffuse = tex.White, Diffuse2 = tex.Grey, Normal = tex.FlatNormal, Spec = tex.White, Detail = tex.Grey,
+                TerrainLayer0 = tex.Grey, TerrainLayer1 = tex.Grey, TerrainLayer2 = tex.Grey, TerrainLayer3 = tex.Grey, TintPalette = pal,
+                Lookup = tex.White, TerrainBump0 = tex.FlatNormal, TerrainBump1 = tex.FlatNormal, TerrainBump2 = tex.FlatNormal, TerrainBump3 = tex.FlatNormal,
+                Bumpiness = 1, Roughness = 1, AlphaMode = (uint)RayAlphaMode.Opaque, Flags = RayMaterials.FlagTint, SpecMaskX = 1,
+            };
+            var f = EvalMaterialOnGpu(r, m);
+            Check("ray-tint-texel", f[0] > 0.99f && f[1] > 0.99f && f[2] < 0.01f, f[0] + " " + f[1] + " " + f[2]);
+        }
+
+        /// <summary>RayTexTestCS pass 1 on one material: albedo.rgb, opacity, normal.xyz, roughness, emission.rgb, metallic, specular.</summary>
+        static float[] EvalMaterialOnGpu(RayDevice r, RayMaterial m)
+        {
+            using var mb = r.CreateUpload(new[] { m });
+            int msrv = r.CreateRawSrv(mb, (ulong)RayMaterials.Stride);
+            using var outBuf = r.CreateBuffer(64, HeapType.Default, ResourceFlags.AllowUnorderedAccess, ResourceStates.UnorderedAccess);
+            int uav = r.CreateRawUav(outBuf, 64);
+            var cs = r.LoadCompute("RayTexTestCS");
+            r.ExecuteAndWait(cl =>
+            {
+                cl.SetPipelineState(cs);
+                cl.SetComputeRoot32BitConstant(0, (uint)msrv, 0);
+                cl.SetComputeRoot32BitConstant(0, (uint)uav, 1);
+                cl.SetComputeRoot32BitConstant(0, 1u, 4);
+                cl.SetComputeRoot32BitConstant(0, 1u, 7);
+                cl.Dispatch(1, 1, 1);
+            });
+            var bytes = r.ReadBack(outBuf, 64, ResourceStates.UnorderedAccess);
+            r.FreeDescriptor(uav);
+            r.FreeDescriptor(msrv);
+            var f = new float[16];
+            Buffer.BlockCopy(bytes, 0, f, 0, 64);
+            return f;
         }
     }
 }

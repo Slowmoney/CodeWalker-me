@@ -47,9 +47,11 @@ namespace CodeWalker.Rendering.Ray
             Textures = new RayTextures(ray);
         }
 
+        /// <summary>Only plain opaque materials skip the candidate test: cutout/stochastic need the alpha test,
+        /// glass and water must be let through by shadow rays.</summary>
         public static bool IsOpaque(RayMaterial m)
         {
-            return (m.AlphaMode != (uint)RayAlphaMode.Cutout) && (m.AlphaMode != (uint)RayAlphaMode.Stochastic);
+            return m.AlphaMode == (uint)RayAlphaMode.Opaque;
         }
 
         public void Set(IReadOnlyList<Item> list)

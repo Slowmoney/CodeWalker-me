@@ -147,7 +147,7 @@ namespace RenderLookTests
 
         static void T_RayTextures()
         {
-            using var r = MakeRay();
+            var r = MakeRay();
             if (RaySkip(r, "ray-textures")) return;
             using var tex = new RayTextures(r);
 
@@ -219,7 +219,7 @@ namespace RenderLookTests
         /// <summary>RayTexTestCS pass 1: RayEvalMaterial on one material (raw buffer) with fixed hit attributes.</summary>
         static void T_RayMaterialEval()
         {
-            using var r = MakeRay();
+            var r = MakeRay();
             if (RaySkip(r, "ray-material-eval")) return;
             using var tex = new RayTextures(r);
             tex.Flush();

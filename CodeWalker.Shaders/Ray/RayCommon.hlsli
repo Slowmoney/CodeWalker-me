@@ -1,3 +1,5 @@
+#ifndef RAY_COMMON_HLSLI
+#define RAY_COMMON_HLSLI
 //Shared by every Ray (DXR) compute shader. Shader Model 6.5 (the in-box D3D12 runtime of Windows 10 has no 6.6):
 //inline RayQuery (DXR 1.1) and bindless through unbounded descriptor tables, all aliasing the start of RayDevice.Descriptors
 //(Resource Binding Tier 3), so a resource is addressed by its descriptor index.
@@ -136,3 +138,5 @@ float4 RayLoadTangent(ByteAddressBuffer vb, RayVertexLayout l, uint index)
     if (l.TangentOffset < 0) return 0;
     return RayLoad4(vb, RayVertexAddr(l, index, l.TangentOffset), l.TangentType);
 }
+
+#endif

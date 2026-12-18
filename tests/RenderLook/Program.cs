@@ -64,6 +64,7 @@ namespace RenderLookTests
             RegisterRayAccel();
             RegisterRayScene();
             RegisterRayMaterials();
+            RegisterRaySky();
         }
 
         static void T_Harness()

@@ -42,6 +42,7 @@ namespace CodeWalker.Rendering.Ray
         private RayScene sceneShown;
         private int sceneVersion = -1;
         private string settingsKey;
+        private string lastLightKey;
         private float[] lastCam;
         private int passes = 1;
         /// <summary>Tracing stops here (the picture is kept).</summary>
@@ -153,6 +154,14 @@ namespace CodeWalker.Rendering.Ray
                 fc.MoonIlluminance = RaySky.MoonIlluminance(fc.MoonDir, input.MoonPhase) * ((1 - cloud) * (1 - cloud));
                 fc.EmissiveScale = Settings.EmissiveScale;
                 fc.ManualEV = Settings.AutoExposure ? -1000 : Settings.ExposureEV;
+                fc.MinEV = RayIntegrator.SunMinEV(RaySky.Luminance(fc.SunIlluminance));
+                fc.Bloom = Settings.Bloom;
+                fc.HazeDensity = (Settings.Haze < 0) ? RaySky.HazeDensity(input.Weather) : Settings.Haze;
+                fc.HazeFar = Settings.Radius;
+                if (RaySky.Wet(input.Weather)) fc.Flags |= RayFrameConstants.FlagWet;
+                //what changes the traced light starts the picture over (the glow is applied afresh every frame)
+                string lightKey = fc.HazeDensity.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + fc.HazeFar.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + fc.Flags;
+                if (lightKey != lastLightKey) { lastLightKey = lightKey; reset = true; }
                 gpuScene.Bind(ref fc);
                 skyMap.Bind(ref fc);
                 lamps.Bind(ref fc);

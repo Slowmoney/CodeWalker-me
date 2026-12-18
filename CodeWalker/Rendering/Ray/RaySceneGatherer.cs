@@ -525,6 +525,12 @@ namespace CodeWalker.Rendering.Ray
             return (memoryMB > 0) ? ((long)memoryMB << 20) : Math.Max(freeVideoBytes / 2, 256L << 20);
         }
 
+        /// <summary>The world's water quads once loaded; null while the loading thread is still filling the list.</summary>
+        public static IReadOnlyList<WaterQuad> ReadyWater(CodeWalker.World.Water water)
+        {
+            return ((water != null) && water.Inited) ? water.WaterQuads : null;
+        }
+
         /// <summary>The water quads that reach into the circle around the centre (in plan).</summary>
         public static List<RayWaterQuad> WaterInRadius(IEnumerable<WaterQuad> quads, Vector3 centre, float radius)
         {

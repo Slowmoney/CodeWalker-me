@@ -87,10 +87,11 @@ float3 RaySrgbToLinear(float3 c)
     return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
 }
 
+//specularFalloffMult is a Blinn-Phong exponent n: GGX alpha = sqrt(2/(n+2)), roughness = sqrt(alpha) (RayMaterials twin)
 float RayRoughnessFromFalloff(float falloff)
 {
     if (!(falloff > 1.0)) return 1.0;
-    return clamp(1.0 - log2(falloff) / 12.0, 0.05, 1.0);
+    return clamp(sqrt(sqrt(2.0 / (falloff + 2.0))), 0.05, 1.0);
 }
 
 //ray cones (Akenine-Möller et al. 2019): ½·log2(uv area / world area) + log2(cone width / |cos|), without the texture's size

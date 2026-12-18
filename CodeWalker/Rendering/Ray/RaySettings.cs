@@ -26,10 +26,14 @@ namespace CodeWalker.Rendering.Ray
         public float BudgetMs = 12;
         /// <summary>GPU memory the Ray scene may use, MB; 0 = half the free video memory.</summary>
         public int MemoryMB = 0;
+        /// <summary>Share of the image spread as glow (before exposure, the total kept), 0..1.</summary>
+        public float Bloom = 0.04f;
+        /// <summary>Haze density, 1/m; below 0 = by weather (RaySky.HazeDensity).</summary>
+        public float Haze = -1;
 
         public event Action Changed;
 
-        public static readonly string[] Keys = { "bounces", "radius", "exposure", "lampscale", "emissivescale", "budget", "memory" };
+        public static readonly string[] Keys = { "bounces", "radius", "exposure", "lampscale", "emissivescale", "budget", "memory", "bloom", "haze" };
 
         public static bool IsKey(string key)
         {
@@ -83,6 +87,17 @@ namespace CodeWalker.Rendering.Ray
                         return false;
                     }
                     changed = mb != MemoryMB; MemoryMB = mb; break;
+                case "bloom":
+                    if (!TryRange(value, 0, 1, out f, out error)) return false;
+                    changed = f != Bloom; Bloom = f; break;
+                case "haze":
+                    if (string.Equals(value, "auto", StringComparison.OrdinalIgnoreCase)) f = -1;
+                    else if (!TryRange(value, 0, 0.05f, out f, out error))
+                    {
+                        error = "\"" + value + "\" must be \"auto\" or a density (1/m) from 0 to 0.05";
+                        return false;
+                    }
+                    changed = f != Haze; Haze = f; break;
                 default:
                     error = "Unknown key \"" + key + "\". Keys: " + string.Join(", ", Keys);
                     return false;
@@ -100,6 +115,8 @@ namespace CodeWalker.Rendering.Ray
             d["emissivescale"] = EmissiveScale;
             d["budget"] = BudgetMs;
             d["memory"] = (MemoryMB == 0) ? "auto" : MemoryMB.ToString(CultureInfo.InvariantCulture);
+            d["bloom"] = Bloom;
+            d["haze"] = (Haze < 0) ? "auto" : Haze.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>Reads the saved values; a broken saved value keeps the default.</summary>
@@ -116,6 +133,8 @@ namespace CodeWalker.Rendering.Ray
             TrySet("emissivescale", d.RayEmissiveScale.ToString(ic), out err);
             TrySet("budget", d.RayBudgetMs.ToString(ic), out err);
             TrySet("memory", d.RayMemoryMB.ToString(ic), out err);
+            TrySet("bloom", d.RayBloom.ToString(ic), out err);
+            TrySet("haze", (d.RayHaze < 0) ? "auto" : d.RayHaze.ToString(ic), out err);
         }
 
         /// <summary>Copies the values into Settings.Default (the caller saves).</summary>
@@ -130,6 +149,8 @@ namespace CodeWalker.Rendering.Ray
             d.RayEmissiveScale = EmissiveScale;
             d.RayBudgetMs = BudgetMs;
             d.RayMemoryMB = MemoryMB;
+            d.RayBloom = Bloom;
+            d.RayHaze = Haze;
         }
 
         private static bool TryRange(string value, float min, float max, out float result, out string error)

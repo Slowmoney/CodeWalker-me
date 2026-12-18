@@ -172,6 +172,12 @@ namespace RenderLookTests
             Check("ray-water-count", w.Count == 2, w.Count.ToString());
             Check("ray-water-quad", w.Count > 0 && w[0].Min == new Vector2(-10, -10) && w[0].Max == new Vector2(10, 10) && w[0].Z == 1 && w[0].Type == 0);
             Check("ray-water-noz", w.Count > 1 && w[1].Z == 0 && w[1].Type == 3);
+            //the water list fills on the loading thread: Ray takes it only once loaded (enumerating it mid-load threw every frame)
+            var loading = new Water();
+            loading.WaterQuads.AddRange(quads);
+            Check("ray-water-loading", RaySceneGatherer.ReadyWater(loading) == null && RaySceneGatherer.ReadyWater(null) == null);
+            loading.Inited = true;
+            Check("ray-water-ready", RaySceneGatherer.ReadyWater(loading) == loading.WaterQuads);
         }
     }
 }

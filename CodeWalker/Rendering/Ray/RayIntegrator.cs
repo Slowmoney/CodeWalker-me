@@ -22,11 +22,20 @@ namespace CodeWalker.Rendering.Ray
         public uint AccumUav, InstSrv, MatSrv, SkySrv;
         public uint CdfSrv, LightSrv, OutputUav, ExposureUav;
         public float ExposureComp, ManualEV, SunRadius, EmissiveScale;
-        public uint Flags, GridSrv, Pad1, Pad2;
+        /// <summary>FlagWet: rain on upward surfaces.</summary>
+        public uint Flags, GridSrv;
+        /// <summary>Glow share (RaySettings.Bloom); haze density, 1/m.</summary>
+        public float Bloom, HazeDensity;
+        /// <summary>Haze is lit along the camera ray up to this distance (the sky is that far away).</summary>
+        public float HazeFar;
+        /// <summary>Auto exposure never goes below this EV (SunMinEV); −1000 = no floor.</summary>
+        public float MinEV;
+        public uint Pad2, Pad3;
         /// <summary>Not in the constant buffer: the TLAS bound as root SRV t0.</summary>
         public ulong TlasAddress;
 
-        public const int GpuBytes = 192;
+        public const int GpuBytes = 208;
+        public const uint FlagWet = 1;
     }
 
     /// <summary>The accumulation target: R32G32B32A32_Float, rgb = radiance sum, a = passes.</summary>
@@ -62,12 +71,19 @@ namespace CodeWalker.Rendering.Ray
     }
 
     /// <summary>
-    /// Progressive path tracing into RayAccum (RayTraceCS), then exposure (EV100 from the log-average luminance, or manual) and
+    /// Progressive path tracing into RayAccum (RayTraceCS), then exposure (EV100 from the log-average luminance, or manual), the
+    /// glow (RayBloomCS: a half-size pyramid mixed in by RayFrameConstants.Bloom, the total radiance kept) into Composite, and
     /// the ACES film curve into the output (RayTonemapCS). Dispatch records into the caller's list; the caller runs it.
     /// </summary>
     public class RayIntegrator : IDisposable
     {
         public RayAccum Accum;
+        /// <summary>The image after the glow (rgb, a = 1), what the film curve reads.</summary>
+        public RayAccum Composite;
+        /// <summary>The glow pyramid: half size, then halving while the smaller side stays at least BloomMinSize.</summary>
+        public readonly System.Collections.Generic.List<RayAccum> BloomLevels = new System.Collections.Generic.List<RayAccum>();
+        public const int BloomMinSize = 16;
+        public const int BloomMaxLevels = 7;
         public int Samples;
         public int Width => Accum.Width;
         public int Height => Accum.Height;
@@ -99,6 +115,16 @@ namespace CodeWalker.Rendering.Ray
             return Math.Clamp(-Math.Log2(averageLuminance) * 0.5, 0, 2.5);
         }
 
+        /// <summary>
+        /// The exposure floor in sunlight ("sunny 16"): a 30% grey facing a sun of this illuminance (lux) lands at 0.6 before the
+        /// film curve, so a backlit, mostly shadowed frame does not burn the sunlit ground white. Under 1 lux: no floor (−1000).
+        /// </summary>
+        public static float SunMinEV(float sunIlluminance)
+        {
+            if (!(sunIlluminance >= 1)) return -1000;
+            return (float)Math.Log2(sunIlluminance * 0.3 / Math.PI / (1.2 * 0.6));
+        }
+
         /// <summary>The film curve on a grey value (exposure applied), display-encoded (sRGB) — the CPU twin of RayTonemapCS.</summary>
         public static float Tonemap(float x)
         {
@@ -116,6 +142,16 @@ namespace CodeWalker.Rendering.Ray
             if ((Accum != null) && (Accum.Width == w) && (Accum.Height == h)) return;
             Accum?.Dispose();
             Accum = new RayAccum(ray, w, h);
+            Composite?.Dispose();
+            Composite = new RayAccum(ray, w, h);
+            foreach (var l in BloomLevels) l.Dispose();
+            BloomLevels.Clear();
+            int lw = (w + 1) / 2, lh = (h + 1) / 2;
+            while ((Math.Min(lw, lh) >= BloomMinSize) && (BloomLevels.Count < BloomMaxLevels))
+            {
+                BloomLevels.Add(new RayAccum(ray, lw, lh));
+                lw = (lw + 1) / 2; lh = (lh + 1) / 2;
+            }
             exposureGroups = ((w + 15) / 16) * ((h + 15) / 16);
             ray.FreeDescriptor(exposureUav);
             exposure?.Dispose();
@@ -131,9 +167,9 @@ namespace CodeWalker.Rendering.Ray
             Samples = 0;
         }
 
-        private unsafe ulong WriteConstants(RayFrameConstants c, int slot)
+        private unsafe ulong WriteConstants(RayFrameConstants c, int slot, RayAccum image = null)
         {
-            c.AccumUav = (uint)Accum.Uav;
+            c.AccumUav = (uint)(image ?? Accum).Uav;
             c.ExposureUav = (uint)exposureUav;
             c.Width = (uint)Accum.Width;
             c.Height = (uint)Accum.Height;
@@ -167,8 +203,52 @@ namespace CodeWalker.Rendering.Ray
             c.OutputUav = (uint)outputUav;
             var cb = WriteConstants(c, 1);
             RecordExposure(cl, cb);
+            RecordBloom(cl, cb, c.Bloom);
+            cl.SetPipelineState(ray.LoadCompute("RayTonemapCS"));
+            cl.SetComputeRootConstantBufferView(1, WriteConstants(c, 2, Composite));
             cl.SetComputeRoot32BitConstant(0, 2u, 7);
             cl.Dispatch((uint)(Accum.Width + 15) / 16, (uint)(Accum.Height + 15) / 16, 1);
+        }
+
+        private void BloomPass(ID3D12GraphicsCommandList4 cl, uint pass, RayAccum src, RayAccum dst, int count)
+        {
+            cl.SetComputeRoot32BitConstant(0, (uint)src.Uav, 0);
+            cl.SetComputeRoot32BitConstant(0, (uint)dst.Uav, 1);
+            cl.SetComputeRoot32BitConstant(0, (uint)count, 4);
+            cl.SetComputeRoot32BitConstant(0, (uint)dst.Width, 5);
+            cl.SetComputeRoot32BitConstant(0, (uint)dst.Height, 6);
+            cl.SetComputeRoot32BitConstant(0, pass, 7);
+            cl.SetComputeRoot32BitConstant(0, (uint)src.Width, 8);
+            cl.SetComputeRoot32BitConstant(0, (uint)src.Height, 9);
+            cl.Dispatch((uint)(dst.Width + 7) / 8, (uint)(dst.Height + 7) / 8, 1);
+            cl.ResourceBarrierUnorderedAccessView(dst.Resource);
+        }
+
+        /// <summary>Records the glow into Composite (after the exposure passes: the cap follows the EV); bloom 0 copies the image.</summary>
+        private void RecordBloom(ID3D12GraphicsCommandList4 cl, ulong cb, float bloom)
+        {
+            cl.SetPipelineState(ray.LoadCompute("RayBloomCS"));
+            cl.SetComputeRootConstantBufferView(1, cb);
+            int n = (bloom > 0) ? BloomLevels.Count : 0;
+            if (n > 0)
+            {
+                BloomPass(cl, 0, Accum, BloomLevels[0], 0);
+                for (int i = 0; i + 1 < n; i++) BloomPass(cl, 1, BloomLevels[i], BloomLevels[i + 1], 0);
+                for (int i = n - 2; i >= 0; i--) BloomPass(cl, 2, BloomLevels[i + 1], BloomLevels[i], 0);
+            }
+            BloomPass(cl, 3, (n > 0) ? BloomLevels[0] : Accum, Composite, n);
+        }
+
+        /// <summary>Runs exposure and glow now and returns Composite as floats (rgba per pixel) — tests.</summary>
+        public float[] ReadComposite(RayFrameConstants c)
+        {
+            ray.ExecuteAndWait(cl =>
+            {
+                var cb = WriteConstants(c, 1);
+                RecordExposure(cl, cb);
+                RecordBloom(cl, cb, c.Bloom);
+            });
+            return ReadImage(Composite);
         }
 
         private void RecordExposure(ID3D12GraphicsCommandList4 cl, ulong cb)
@@ -193,9 +273,14 @@ namespace CodeWalker.Rendering.Ray
         }
 
         /// <summary>The accumulation as floats (rgba per pixel, rows packed) — tests.</summary>
-        public unsafe float[] ReadAccum()
+        public float[] ReadAccum()
         {
-            var desc = Accum.Resource.Description;
+            return ReadImage(Accum);
+        }
+
+        private unsafe float[] ReadImage(RayAccum img)
+        {
+            var desc = img.Resource.Description;
             var fp = new PlacedSubresourceFootPrint[1];
             var rows = new uint[1];
             var rowSize = new ulong[1];
@@ -203,18 +288,18 @@ namespace CodeWalker.Rendering.Ray
             using var rb = ray.CreateBuffer(total, HeapType.Readback);
             ray.ExecuteAndWait(cl =>
             {
-                cl.ResourceBarrierTransition(Accum.Resource, ResourceStates.UnorderedAccess, ResourceStates.CopySource);
-                cl.CopyTextureRegion(new TextureCopyLocation(rb, fp[0]), 0, 0, 0, new TextureCopyLocation(Accum.Resource, 0), null);
-                cl.ResourceBarrierTransition(Accum.Resource, ResourceStates.CopySource, ResourceStates.UnorderedAccess);
+                cl.ResourceBarrierTransition(img.Resource, ResourceStates.UnorderedAccess, ResourceStates.CopySource);
+                cl.CopyTextureRegion(new TextureCopyLocation(rb, fp[0]), 0, 0, 0, new TextureCopyLocation(img.Resource, 0), null);
+                cl.ResourceBarrierTransition(img.Resource, ResourceStates.CopySource, ResourceStates.UnorderedAccess);
             });
-            var result = new float[Accum.Width * Accum.Height * 4];
+            var result = new float[img.Width * img.Height * 4];
             byte* p;
             rb.Map(0, null, &p).CheckError();
             fixed (float* d = result)
             {
-                for (int y = 0; y < Accum.Height; y++)
+                for (int y = 0; y < img.Height; y++)
                 {
-                    Buffer.MemoryCopy(p + (long)fp[0].Footprint.RowPitch * y, (byte*)d + (long)y * Accum.Width * 16, Accum.Width * 16, Accum.Width * 16);
+                    Buffer.MemoryCopy(p + (long)fp[0].Footprint.RowPitch * y, (byte*)d + (long)y * img.Width * 16, img.Width * 16, img.Width * 16);
                 }
             }
             rb.Unmap(0);
@@ -225,6 +310,10 @@ namespace CodeWalker.Rendering.Ray
         {
             Accum?.Dispose();
             Accum = null;
+            Composite?.Dispose();
+            Composite = null;
+            foreach (var l in BloomLevels) l.Dispose();
+            BloomLevels.Clear();
             ray.FreeDescriptor(exposureUav);
             exposureUav = -1;
             exposure?.Dispose();

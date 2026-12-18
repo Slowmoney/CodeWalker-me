@@ -84,7 +84,7 @@ namespace RenderLookTests
             float r0 = Mat("normal_spec.sps", 0).Roughness;
             Check("ray-mat-roughness-monotonic", r100 > r4000, r100 + " " + r4000);
             Check("ray-mat-roughness-range", r4000 >= 0.05f && r100 <= 1 && r0 == 1, r100 + " " + r4000 + " " + r0);
-            Check("ray-mat-roughness-formula", Math.Abs(r100 - (1 - (float)Math.Log2(100) / 12)) < 1e-5f, r100.ToString());
+            Check("ray-mat-roughness-formula", Math.Abs(r100 - (float)Math.Sqrt(Math.Sqrt(2.0 / 102))) < 1e-5f, r100.ToString());
 
             var unknown = MakeShaderGeom("no_such_shader_xyz.sps");
             bool ok;
@@ -287,6 +287,10 @@ namespace RenderLookTests
             var lod = MakeShaderGeom("terrain_cb_w_4lyr_lod.sps", 100, layers);
             var ml = RayMaterials.FromGeometry(lod, TexturesOf(lod), null, 1);
             Check("ray-terrain-lod-colour", (ml.Flags & (RayMaterials.FlagTerrainMaskOnly | RayMaterials.FlagTerrainMaskBlend)) == 0, ml.Flags.ToString());
+            //the distant hills: TerrainPS mixes the mask into 2tex_blend_lod too (only terrain_cb_w_4lyr_lod has no mask)
+            var blod = MakeShaderGeom("terrain_cb_w_4lyr_2tex_blend_lod.sps", 100, layers);
+            var mbl = RayMaterials.FromGeometry(blod, TexturesOf(blod), null, 1);
+            Check("ray-terrain-blend-lod", (mbl.Flags & RayMaterials.FlagTerrainMaskBlend) != 0, mbl.Flags.ToString());
             var bl = MakeShaderGeom("terrain_cb_w_4lyr_2tex_blend_pxm.sps", 100, layers);
             var mb = RayMaterials.FromGeometry(bl, TexturesOf(bl), null, 1);
             Check("ray-terrain-blend", (mb.Flags & RayMaterials.FlagTerrainMaskBlend) != 0 && (mb.Flags & RayMaterials.FlagTerrainMaskOnly) == 0, mb.Flags.ToString());

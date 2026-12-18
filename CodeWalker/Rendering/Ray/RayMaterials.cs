@@ -137,7 +137,8 @@ namespace CodeWalker.Rendering.Ray
                     }
                 }
             }
-            if (terrain && !name.Contains("_lod") && hasLookup)
+            //TerrainPS: only terrain_cb_w_4lyr_lod blends by the vertex colour alone; every other variant with a mask uses it
+            if (terrain && !name.StartsWith("terrain_cb_w_4lyr_lod") && hasLookup)
             {
                 m.Flags |= name.Contains("_cm") ? FlagTerrainMaskOnly : FlagTerrainMaskBlend;
             }
@@ -173,10 +174,23 @@ namespace CodeWalker.Rendering.Ray
             return 0.5f * (rs * rs + rp * rp);
         }
 
+        /// <summary>specularFalloffMult is a Blinn–Phong exponent n: GGX α = √(2/(n+2)), roughness = √α (RayMaterial.hlsli twin).</summary>
         public static float RoughnessFromFalloff(float falloff)
         {
             if (!(falloff > 1)) return 1;
-            return Math.Clamp(1 - (float)Math.Log2(falloff) / 12.0f, 0.05f, 1.0f);
+            double alpha = Math.Sqrt(2.0 / (falloff + 2.0));
+            return Math.Clamp((float)Math.Sqrt(alpha), 0.05f, 1.0f);
+        }
+
+        /// <summary>Upward surface normal z from which rain makes a surface wet.</summary>
+        public const float WetMinUp = 0.7f;
+
+        /// <summary>Rain (RaySky.Wet): an upward surface gets roughness × 0.35 and specular × 1.5 (at most 1) — RayTraceCS twin.</summary>
+        public static void WetSurface(ref float roughness, ref float specular, float upZ)
+        {
+            if (upZ < WetMinUp) return;
+            roughness *= 0.35f;
+            specular = Math.Min(specular * 1.5f, 1);
         }
 
         /// <summary>The shader file name (lower case, e.g. "trees_normal_spec.sps"); "" when unknown.</summary>

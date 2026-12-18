@@ -45,6 +45,44 @@ namespace CodeWalker.Rendering.Ray
             }
         }
 
+        /// <summary>
+        /// Density of the air's haze, 1/m (scattering only): clear air sees ~20 km, fog a few hundred metres. Lights the camera
+        /// ray by single scattering (sun shafts through trees and between towers).
+        /// </summary>
+        public static float HazeDensity(string weather)
+        {
+            switch ((weather ?? "").Trim().ToUpperInvariant())
+            {
+                case "EXTRASUNNY": return 5e-5f;
+                case "CLEAR": return 8e-5f;
+                case "CLOUDS": return 1.2e-4f;
+                case "OVERCAST": return 2e-4f;
+                case "CLEARING": return 2e-4f;
+                case "RAIN": return 3e-4f;
+                case "THUNDER": return 4e-4f;
+                case "SMOG": return 5e-4f;
+                case "FOGGY": return 2e-3f;
+                case "SNOW":
+                case "BLIZZARD":
+                case "SNOWLIGHT":
+                case "XMAS":
+                    return 6e-4f;
+                default: return 1e-4f;
+            }
+        }
+
+        /// <summary>Rain on the ground: upward surfaces turn glossy (RayMaterials.WetSurface).</summary>
+        public static bool Wet(string weather)
+        {
+            switch ((weather ?? "").Trim().ToUpperInvariant())
+            {
+                case "RAIN":
+                case "THUNDER":
+                    return true;
+                default: return false;
+            }
+        }
+
         /// <summary>Haze per weather: smog and fog make a whiter, hazier sky.</summary>
         public static float Turbidity(string weather)
         {

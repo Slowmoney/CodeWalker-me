@@ -64,7 +64,7 @@ namespace CodeWalker
             InitTimecycleModifierPicker();
             ApplyRenderLookMode();
             Load += (s, e) => ApplyRenderLookMode(); //the renderer is made after the toolbar
-            Load += (s, e) => Renderer.RayWaterSource = () => (RenderGtaMap && renderwaterquads && (water != null)) ? water.WaterQuads : null;
+            Load += (s, e) => Renderer.RayWaterSource = () => (RenderGtaMap && renderwaterquads) ? Rendering.Ray.RaySceneGatherer.ReadyWater(water) : null;
             return renderLookButton;
         }
 

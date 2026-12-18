@@ -125,6 +125,7 @@ struct RayBsdf
 {
     float3 Diffuse;   //albedo × (1 − metallic) × (1 − F(n·v)), Lambert
     float3 F0;
+    float SpecScale;  //GTA's spec intensity scales the whole highlight, grazing Fresnel included (metals: 1)
     float Alpha;      //GGX alpha = roughness²
     float SpecProb;   //chance to sample the specular lobe
 };
@@ -132,10 +133,11 @@ struct RayBsdf
 RayBsdf RayMakeBsdf(RaySurface s, float nov)
 {
     RayBsdf b;
-    float3 f0 = lerp(0.04 * saturate(s.Specular).xxx, s.Albedo, saturate(s.Metallic));
+    float3 f0 = lerp(0.04.xxx, s.Albedo, saturate(s.Metallic));
     b.F0 = f0;
+    b.SpecScale = lerp(saturate(s.Specular), 1.0, saturate(s.Metallic));
     b.Alpha = max(s.Roughness * s.Roughness, 0.002);
-    float3 fv = RayFresnelSchlick(f0, nov);
+    float3 fv = b.SpecScale * RayFresnelSchlick(f0, nov);
     b.Diffuse = s.Albedo * (1 - saturate(s.Metallic)) * (1 - fv);
     float ws = RayLuminance(fv), wd = RayLuminance(b.Diffuse);
     if (ws <= 0) b.SpecProb = 0;
@@ -157,7 +159,7 @@ float3 RayBsdfEval(RayBsdf b, float3 v, float3 l, out float pdf)
         float a2 = b.Alpha * b.Alpha;
         float d = RayGgxD(h.z, a2);
         float voh = saturate(dot(v, h));
-        f += d * RayGgxG2(v.z, l.z, a2) * RayFresnelSchlick(b.F0, voh) / (4 * v.z * l.z);
+        f += d * RayGgxG2(v.z, l.z, a2) * b.SpecScale * RayFresnelSchlick(b.F0, voh) / (4 * v.z * l.z);
         pdf += b.SpecProb * RayGgxG1(v.z, a2) * d / (4 * v.z);
     }
     return f;

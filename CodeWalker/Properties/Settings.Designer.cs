@@ -1250,5 +1250,29 @@ namespace CodeWalker.Properties {
                 this["RayMemoryMB"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.04")]
+        public float RayBloom {
+            get {
+                return ((float)(this["RayBloom"]));
+            }
+            set {
+                this["RayBloom"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("-1")]
+        public float RayHaze {
+            get {
+                return ((float)(this["RayHaze"]));
+            }
+            set {
+                this["RayHaze"] = value;
+            }
+        }
     }
 }

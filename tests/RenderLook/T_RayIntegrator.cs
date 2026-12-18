@@ -138,7 +138,7 @@ namespace RenderLookTests
             {
                 CamPos = pos, CamRight = right, CamUp = up, CamForward = f,
                 TanHalfFov = tanHalf, Aspect = (float)w / h, Width = (uint)w, Height = (uint)h,
-                MaxBounces = 6, SkyScale = 1, SunRadius = RaySky.SunAngularRadius, ManualEV = -1000,
+                MaxBounces = 6, SkyScale = 1, SunRadius = RaySky.SunAngularRadius, ManualEV = -1000, MinEV = -1000,
             };
         }
 

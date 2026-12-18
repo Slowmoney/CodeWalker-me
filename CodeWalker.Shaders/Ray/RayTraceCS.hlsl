@@ -177,6 +177,12 @@ RayShadingPoint RayShade(RayHit h, float3 dir, float coneWidth)
     a.TintV = r.TintV;
     a.Lod = RayLodBase(p0, p1, p2, RayLoadUV(vb, l, t.x, 0), RayLoadUV(vb, l, t.y, 0), RayLoadUV(vb, l, t.z, 0), coneWidth, dot(ng, dir));
     sp.S = RayEvalMaterial(m, a);
+    if (((F.Flags & RAY_FRAME_WET) != 0) && (m.AlphaMode != RAY_ALPHA_GLASS) && (m.AlphaMode != RAY_ALPHA_WATER) && (ng.z >= 0.7))
+    {
+        //rain: an upward surface turns glossy (RayMaterials.WetSurface)
+        sp.S.Roughness *= 0.35;
+        sp.S.Specular = min(sp.S.Specular * 1.5, 1);
+    }
     sp.Ns = sp.S.Normal;
     if (dot(sp.Ns, ng) < 0) sp.Ns = normalize(sp.Ns - ng * (dot(sp.Ns, ng) * 1.01));
     sp.Ng = ng;
@@ -206,6 +212,37 @@ float3 RayDiscSample(float3 lightDir, float radius, float2 u)
 float3 RaySkyPoint(uint2 texel)
 {
     return Tex2D[NonUniformResourceIndex(F.SkySrv)].Load(int3(texel, 0)).rgb * F.SkyScale;
+}
+
+//haze: Henyey-Greenstein phase (strong forward peak: bright shafts looking towards the sun); cosTheta between the light's
+//travel and the view ray's, i.e. dot(direction to the light, ray direction)
+#define RAY_HAZE_G 0.76
+float RayHazePhase(float cosTheta)
+{
+    float g = RAY_HAZE_G;
+    return (1 - g * g) / (4 * RAY_PI * pow(max(1 + g * g - 2 * g * cosTheta, 1e-6), 1.5));
+}
+
+//single scattering of the sun, the moon and the sky in the air along a camera ray segment [0, seg]: one point by distance
+//sampling (pdf ∝ σ·e^(−σt) on the segment), so the estimate is (1 − e^(−σ·seg)) × the light scattered towards the eye there
+float3 RayHazeInscatter(float3 o, float3 d, float seg, float3 skyAmbient, bool sun, bool moon, inout RayRng rng)
+{
+    float sigma = F.HazeDensity;
+    float a = 1 - exp(-sigma * seg);
+    float t = -log(max(1 - RayRand(rng) * a, 1e-12)) / sigma;
+    float3 p = o + d * t;
+    float3 Ls = skyAmbient; //an even sky: the phase integrates to 1
+    if (sun)
+    {
+        float3 wl = RayDiscSample(F.SunDir, F.SunRadius, RayRand2(rng));
+        if (RayVisible(p, wl, 1e7, 0, rng)) Ls += F.SunIlluminance * RayHazePhase(dot(wl, d));
+    }
+    if (moon)
+    {
+        float3 wl = RayDiscSample(F.MoonDir, F.SunRadius, RayRand2(rng));
+        if (RayVisible(p, wl, 1e7, 0, rng)) Ls += F.MoonIlluminance * RayHazePhase(dot(wl, d));
+    }
+    return a * Ls;
 }
 
 //water: eta 1.33; absorption per metre (red goes first), and the light scattered back by the water body
@@ -258,10 +295,19 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
     float waterZ = 0;
     int specularEvents = 0;
     //light reaching into water from above (sun, moon, zenith sky), for the water body's own glow
-    float3 waterDown = F.SunIlluminance * max(F.SunDir.z, 0) + F.MoonIlluminance * max(F.MoonDir.z, 0) + RaySkyPoint(RaySkyTexel(float3(0, 0, 1))) * RAY_PI;
+    float3 zenith = RaySkyPoint(RaySkyTexel(float3(0, 0, 1)));
+    float3 waterDown = F.SunIlluminance * max(F.SunDir.z, 0) + F.MoonIlluminance * max(F.MoonDir.z, 0) + zenith * RAY_PI;
+    bool hazeRay = F.HazeDensity > 0; //the camera ray, through its glass and water events
     for (int bounce = 0; bounce <= (int)F.MaxBounces; bounce++)
     {
         RayHit h = RayTraceClosest(o, d, 1e7, width, spread, rng);
+        if (hazeRay && !inWater)
+        {
+            //the air between here and the hit (or the sky, HazeFar away) glows and dims what lies behind it
+            float seg = min(h.Hit ? h.T : F.HazeFar, F.HazeFar);
+            L += T * RayHazeInscatter(o, d, seg, zenith, sun, moon, rng);
+            T *= exp(-F.HazeDensity * seg);
+        }
         if (inWater)
         {
             float3 tr = exp(-RayWaterSigma * min(h.T, 200));
@@ -315,12 +361,14 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
                 }
             }
             if (dot(nd, side) <= 0) nd = reflect(nd, side); //a wave normal tipped it back through the surface
+            //the haze stays on a path seen straight through glass and in mirrors: shafts behind windows and on the water
             o = RayOffset(sp.P, side);
             d = normalize(nd);
             lastSpecular = true;
             bounce--;
             continue;
         }
+        hazeRay = false;
         if (bounce == (int)F.MaxBounces) break;
 
         float3 tt, bb;

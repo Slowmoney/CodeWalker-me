@@ -27,7 +27,7 @@ namespace RenderLookTests
             Check("mode-game", s.TrySet("mode", "game", out err) && s.Mode == RenderLookMode.Game && s.ForcesDeferredHdr, err);
             Check("mode-case", s.TrySet("Mode", "DEFAULT", out err) && s.Mode == RenderLookMode.Default, err);
             Check("mode-rtx-rejected", !s.TrySet("mode", "rtx", out err) && !string.IsNullOrEmpty(err) && s.Mode == RenderLookMode.Default, err);
-            Check("key-unknown", !s.TrySet("bloom", "1", out err) && !string.IsNullOrEmpty(err), err);
+            Check("key-unknown", !s.TrySet("vignette", "1", out err) && !string.IsNullOrEmpty(err), err);
         }
 
         static void T_SettingsValues()

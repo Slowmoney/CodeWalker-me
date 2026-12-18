@@ -114,4 +114,67 @@ float3 RaySkyMapDirection(float2 uv)
     return float3(st * cos(phi), st * sin(phi), cos(theta));
 }
 
+//---------------------------------------------------------------- importance sampling the baked map (RaySkyMap CDF buffer)
+
+#define RAY_SKY_W 512
+#define RAY_SKY_H 256
+
+float RaySkyCdf(ByteAddressBuffer c, uint i) { return asfloat(c.Load(i * 4)); }
+
+//first index in [base, base + n) whose CDF value is > u
+uint RaySkyFind(ByteAddressBuffer c, uint base, uint n, float u)
+{
+    uint lo = 0, hi = n - 1;
+    while (lo < hi)
+    {
+        uint mid = (lo + hi) / 2;
+        if (RaySkyCdf(c, base + mid) > u) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
+
+float RaySkyIntegral(ByteAddressBuffer c) { return RaySkyCdf(c, RAY_SKY_W * RAY_SKY_H + RAY_SKY_H); }
+
+//probability of texel (x, y)
+float RaySkyTexelProb(ByteAddressBuffer c, uint x, uint y)
+{
+    uint m = RAY_SKY_W * RAY_SKY_H;
+    float py = RaySkyCdf(c, m + y) - ((y > 0) ? RaySkyCdf(c, m + y - 1) : 0);
+    float px = RaySkyCdf(c, y * RAY_SKY_W + x) - ((x > 0) ? RaySkyCdf(c, y * RAY_SKY_W + x - 1) : 0);
+    return max(px, 0) * max(py, 0);
+}
+
+uint2 RaySkyTexel(float3 dir)
+{
+    float2 uv = RaySkyMapUV(dir);
+    return min(uint2(uv * float2(RAY_SKY_W, RAY_SKY_H)), uint2(RAY_SKY_W - 1, RAY_SKY_H - 1));
+}
+
+//pdf per solid angle of sampling dir (uniform inside the chosen texel in φ, θ)
+float RaySkyPdf(ByteAddressBuffer c, float3 dir)
+{
+    uint2 t = RaySkyTexel(dir);
+    float st = sqrt(saturate(1 - dir.z * dir.z));
+    float area = (2 * RAY_PI / RAY_SKY_W) * (RAY_PI / RAY_SKY_H) * max(st, 1e-6);
+    return RaySkyTexelProb(c, t.x, t.y) / area;
+}
+
+float3 RaySkySample(ByteAddressBuffer c, float2 u, out float pdf, out uint2 texel)
+{
+    uint m = RAY_SKY_W * RAY_SKY_H;
+    uint y = RaySkyFind(c, m, RAY_SKY_H, u.y);
+    float y0 = (y > 0) ? RaySkyCdf(c, m + y - 1) : 0, y1 = RaySkyCdf(c, m + y);
+    uint x = RaySkyFind(c, y * RAY_SKY_W, RAY_SKY_W, u.x);
+    float x0 = (x > 0) ? RaySkyCdf(c, y * RAY_SKY_W + x - 1) : 0, x1 = RaySkyCdf(c, y * RAY_SKY_W + x);
+    float jx = saturate((u.x - x0) / max(x1 - x0, 1e-12));
+    float jy = saturate((u.y - y0) / max(y1 - y0, 1e-12));
+    float2 uv = float2((x + jx) / RAY_SKY_W, (y + jy) / RAY_SKY_H);
+    float3 dir = RaySkyMapDirection(uv);
+    float st = sqrt(saturate(1 - dir.z * dir.z));
+    float area = (2 * RAY_PI / RAY_SKY_W) * (RAY_PI / RAY_SKY_H) * max(st, 1e-6);
+    pdf = max(x1 - x0, 0) * max(y1 - y0, 0) / area;
+    texel = uint2(x, y);
+    return dir;
+}
+
 #endif

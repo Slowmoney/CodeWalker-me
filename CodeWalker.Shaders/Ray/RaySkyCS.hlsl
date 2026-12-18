@@ -1,6 +1,7 @@
 //Bakes the sky map and its importance table (RaySkyMap.cs).
 //RC: Index0 = sky map UAV (RWTex2D), Index1 = CDF raw UAV, Index2 = star texture (Tex2D) or 0xFFFFFFFF, Width/Height = map size,
-//Extra[0] = sun dir, turbidity; Extra[1] = moon dir, cloudiness; Extra[2].x = moon ratio × phase function, .y = star scale (cd/m²).
+//Extra[0] = sun dir, turbidity; Extra[1] = moon dir, cloudiness; Extra[2].x = moon ratio × phase function, .y = star scale (cd/m²),
+//.z != 0: a uniform sky of radiance Extra[3].xyz instead (tests).
 //Pass 0 (one thread per texel): radiance → map, luminance × sinθ → CDF[texel] (weights).
 //Pass 1 (one thread per row): the row's weights → its normalised CDF; the row sum → CDF[W·H + row].
 //Pass 2 (one thread): row sums → the marginal CDF; the luminance integral over the sphere → CDF[W·H + H].
@@ -30,6 +31,7 @@ void main(uint3 id : SV_DispatchThreadID)
             float3 st = RaySrgbToLinear(Tex2D[RC.Index2].SampleLevel(SampWrap, suv, 0).rgb);
             L += st * asfloat(RC.Extra[2].y) * (1 - saturate(c)) * saturate(dir.z * 5);
         }
+        if (RC.Extra[2].z != 0) L = asfloat(RC.Extra[3].xyz); //uniform sky (tests)
         RWTex2D[RC.Index0][uint2(x, y)] = float4(L, 1);
         cdf.Store(id.x * 4, asuint(RayLuminance(L) * sin(uv.y * RAY_PI) + 1e-12));
         return;

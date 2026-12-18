@@ -4553,8 +4553,8 @@ namespace CodeWalker.Rendering
             var drawable = rndbl.Key;
             MetaHash texDict = (arche != null) ? arche.TextureDict.Hash : 0;
             var extraTexDict = (drawable?.Owner as YptFile)?.PtfxList?.TextureDictionary;
-            ResolveTxdLists(rndbl, arche, texDict, hd);
-            allLoaded = true;
+            //a hierarchy still loading isn't kept (SDtxds is dropped), so its lookups find nothing yet: not final
+            allLoaded = ResolveTxdLists(rndbl, arche, texDict, hd);
             var res = new Texture[geoms.Count][];
             for (int g = 0; g < geoms.Count; g++)
             {
@@ -4576,8 +4576,8 @@ namespace CodeWalker.Rendering
             return res;
         }
 
-        /// <summary>Caches the renderable's SD (and, when hd is set, HD) txd hierarchies; dropped again while any of them is still loading.</summary>
-        private void ResolveTxdLists(Renderable rndbl, Archetype arche, MetaHash texDict, bool hd)
+        /// <summary>Caches the renderable's SD (and, when hd is set, HD) txd hierarchies; dropped again while any of them is still loading (then false).</summary>
+        private bool ResolveTxdLists(Renderable rndbl, Archetype arche, MetaHash texDict, bool hd)
         {
             bool txdsAllLoaded = true;
 
@@ -4694,6 +4694,7 @@ namespace CodeWalker.Rendering
                     rndbl.HDtxds = null;
                 }
             }
+            return txdsAllLoaded;
         }
 
         /// <summary>The texture in slot i of the geometry: looked up in the txd hierarchy when the slot only holds a reference (and kept in the slot once found); null while it can't be had yet.</summary>

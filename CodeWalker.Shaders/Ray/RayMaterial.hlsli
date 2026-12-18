@@ -57,7 +57,7 @@ struct RayHitAttribs
     float4 Colour0;
     float4 Colour1;
     float TintV;  //tint palette row of the entity: (TintPaletteIndex + 0.5) / palette height
-    float Lod;    //texture mip level (ray cone)
+    float Lod;    //ray-cone mip base: a texture's mip = Lod + ½·log2(width·height) (RayLodBase)
 };
 
 struct RaySurface
@@ -83,9 +83,21 @@ float RayRoughnessFromFalloff(float falloff)
     return clamp(1.0 - log2(falloff) / 12.0, 0.05, 1.0);
 }
 
-float4 RayTex(uint index, float2 uv, float lod)
+//ray cones (Akenine-Möller et al. 2019): ½·log2(uv area / world area) + log2(cone width / |cos|), without the texture's size
+float RayLodBase(float3 p0, float3 p1, float3 p2, float2 t0, float2 t1, float2 t2, float coneWidth, float cosTheta)
 {
-    return Tex2D[NonUniformResourceIndex(index)].SampleLevel(SampWrap, uv, lod);
+    float pa = length(cross(p1 - p0, p2 - p0));
+    float ta = abs((t1.x - t0.x) * (t2.y - t0.y) - (t2.x - t0.x) * (t1.y - t0.y));
+    if (!(pa > 1e-12) || !(ta > 1e-14) || !(coneWidth > 0)) return -100;
+    return 0.5 * log2(ta / pa) + log2(coneWidth / max(abs(cosTheta), 0.05));
+}
+
+float4 RayTex(uint index, float2 uv, float lodBase)
+{
+    Texture2D<float4> t = Tex2D[NonUniformResourceIndex(index)];
+    uint w, h, m;
+    t.GetDimensions(0, w, h, m);
+    return t.SampleLevel(SampWrap, uv, max(lodBase + 0.5 * log2(float(w) * float(h)), 0));
 }
 
 //The diffuse texture's alpha after the 2nd layer (decals); enough for alpha tests in any-hit / candidate loops.

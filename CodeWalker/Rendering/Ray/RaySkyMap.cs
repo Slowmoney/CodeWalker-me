@@ -71,7 +71,26 @@ namespace CodeWalker.Rendering.Ray
                 if (same) return false;
             }
             last = key;
+            Bake(sunDir, moonDir, moonPhase, turbidity, cloudiness, starTex, null);
+            return true;
+        }
 
+        /// <summary>A sky of one radiance everywhere, no sun or moon in it (tests: the furnace).</summary>
+        public void FillUniform(Vector3 radiance)
+        {
+            last = null;
+            Bake(Vector3.UnitZ, -Vector3.UnitZ, 0, RaySky.DefaultTurbidity, 0, uint.MaxValue, radiance);
+        }
+
+        /// <summary>Puts the map and its table into the frame constants.</summary>
+        public void Bind(ref RayFrameConstants fc)
+        {
+            fc.SkySrv = SkySRV;
+            fc.CdfSrv = CdfSRV;
+        }
+
+        private void Bake(Vector3 sunDir, Vector3 moonDir, float moonPhase, float turbidity, float cloudiness, uint starTex, Vector3? uniform)
+        {
             var cs = ray.LoadCompute("RaySkyCS");
             float moonScale = RaySky.MoonRatio * RaySky.MoonPhaseFunction(moonPhase);
             ray.ExecuteAndWait(cl =>
@@ -94,6 +113,11 @@ namespace CodeWalker.Rendering.Ray
                 cl.SetComputeRoot32BitConstant(0, F(cloudiness), 15);
                 cl.SetComputeRoot32BitConstant(0, F(moonScale), 16);
                 cl.SetComputeRoot32BitConstant(0, F(StarScale), 17);
+                cl.SetComputeRoot32BitConstant(0, uniform.HasValue ? 1u : 0u, 18);
+                var u = uniform ?? Vector3.Zero;
+                cl.SetComputeRoot32BitConstant(0, F(u.X), 20);
+                cl.SetComputeRoot32BitConstant(0, F(u.Y), 21);
+                cl.SetComputeRoot32BitConstant(0, F(u.Z), 22);
 
                 cl.SetComputeRoot32BitConstant(0, 0u, 7);
                 cl.SetComputeRoot32BitConstant(0, (uint)(Width * Height), 4);
@@ -112,7 +136,6 @@ namespace CodeWalker.Rendering.Ray
                 cl.ResourceBarrierUnorderedAccessView(cdf);
                 cl.ResourceBarrierTransition(sky, ResourceStates.UnorderedAccess, ResourceStates.AllShaderResource);
             });
-            return true;
         }
 
         /// <summary>The CDF buffer (tests).</summary>

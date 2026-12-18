@@ -44,6 +44,66 @@ namespace CodeWalker.World
             LoadAdvancedSettings();
 
             AddWorldCheckBoxes();
+
+            AddThemeTab();
+        }
+
+        private TabPage ThemeTabPage;
+        private ComboBox ProjectThemeComboBox;
+        private bool themeLoading = false;
+        private void AddThemeTab()
+        {
+            //The theme of the Project window used to be in that window's View menu; it lives here now
+            ThemeTabPage = new TabPage("Theme");
+            ThemeTabPage.UseVisualStyleBackColor = true;
+
+            var grp = new GroupBox();
+            grp.Text = "Window";
+            grp.Location = new Point(6, 6);
+            grp.Size = new Size(430, 110);
+
+            var lbl = new Label();
+            lbl.AutoSize = true;
+            lbl.Text = "Colour theme:";
+            lbl.Location = new Point(12, 28);
+
+            ProjectThemeComboBox = new ComboBox();
+            ProjectThemeComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            ProjectThemeComboBox.Items.AddRange(new object[] { "Blue", "Light", "Dark" });
+            ProjectThemeComboBox.Location = new Point(100, 24);
+            ProjectThemeComboBox.Size = new Size(140, 21);
+            themeLoading = true;
+            var cur = Settings.Default.ProjectWindowTheme;
+            ProjectThemeComboBox.SelectedItem = (cur == "Light" || cur == "Dark") ? cur : "Blue";
+            themeLoading = false;
+            ProjectThemeComboBox.SelectedIndexChanged += ProjectThemeComboBox_SelectedIndexChanged;
+
+            var note = new Label();
+            note.AutoSize = false;
+            note.Location = new Point(12, 56);
+            note.Size = new Size(404, 44);
+            note.Text = "Applies to the main window at once, and to the docking panels and menus of the Project window. An open project stays open; its editor panels are closed and the project tree is built again.";
+
+            grp.Controls.Add(lbl);
+            grp.Controls.Add(ProjectThemeComboBox);
+            grp.Controls.Add(note);
+            ThemeTabPage.Controls.Add(grp);
+            MainTabControl.TabPages.Add(ThemeTabPage);
+        }
+
+        private void ProjectThemeComboBox_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (themeLoading) return;
+            var theme = ProjectThemeComboBox.SelectedItem as string;
+            if (string.IsNullOrEmpty(theme)) return;
+            if (!worldForm.ApplyProjectTheme(theme))
+            {
+                //the user said no to closing the project: show the theme that is still in use
+                themeLoading = true;
+                var cur = Settings.Default.ProjectWindowTheme;
+                ProjectThemeComboBox.SelectedItem = (cur == "Light" || cur == "Dark") ? cur : "Blue";
+                themeLoading = false;
+            }
         }
 
         private CheckBox SkipWorldLoadCheckBox;
@@ -128,6 +188,9 @@ namespace CodeWalker.World
             {
                 case "Controls":
                     MainTabControl.SelectedTab = ControlsTabPage;
+                    break;
+                case "Theme":
+                    MainTabControl.SelectedTab = ThemeTabPage;
                     break;
                 case "Advanced":
                     MainTabControl.SelectedTab = AdvancedTabPage;

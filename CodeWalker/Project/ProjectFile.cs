@@ -27,6 +27,7 @@ namespace CodeWalker.Project
         public List<string> YddFilenames { get; set; } = new List<string>();
         public List<string> YftFilenames { get; set; } = new List<string>();
         public List<string> YtdFilenames { get; set; } = new List<string>();
+        public List<string> MapResourceFilenames { get; set; } = new List<string>(); //files and folders for the map emulator (minimap tiles, minimap.ymt, interior movies...)
 
         //fields not stored
         public string Filename { get; set; } //filename without path
@@ -127,6 +128,12 @@ namespace CodeWalker.Project
             foreach (string ytdfilename in YtdFilenames)
             {
                 Xml.AddChildWithInnerText(doc, ytdselem, "Item", ytdfilename);
+            }
+
+            var mapresselem = Xml.AddChild(doc, projelem, "MapResources");
+            foreach (string mapresfilename in MapResourceFilenames)
+            {
+                Xml.AddChildWithInnerText(doc, mapresselem, "Item", mapresfilename);
             }
 
             doc.Save(Filepath);
@@ -340,6 +347,20 @@ namespace CodeWalker.Project
                 }
             }
 
+            MapResourceFilenames.Clear();
+            var mapresselem = Xml.GetChild(projelem, "MapResources");
+            if (mapresselem != null)
+            {
+                foreach (var node in mapresselem.SelectNodes("Item"))
+                {
+                    XmlElement mapresel = node as XmlElement;
+                    if ((mapresel != null) && !string.IsNullOrEmpty(mapresel.InnerText))
+                    {
+                        MapResourceFilenames.Add(mapresel.InnerText);
+                    }
+                }
+            }
+
         }
 
 
@@ -403,6 +424,11 @@ namespace CodeWalker.Project
             for (int i = 0; i < YtdFilenames.Count; i++)
             {
                 YtdFilenames[i] = GetUpdatedFilePath(YtdFilenames[i], oldprojpath);
+                nameSets.Clear();
+            }
+            for (int i = 0; i < MapResourceFilenames.Count; i++)
+            {
+                if (!Path.IsPathRooted(MapResourceFilenames[i])) MapResourceFilenames[i] = GetUpdatedFilePath(MapResourceFilenames[i], oldprojpath);
                 nameSets.Clear();
             }
         }
@@ -1299,6 +1325,51 @@ namespace CodeWalker.Project
             }
             return false;
         }
+        /// <summary>Adds a file or a folder to the map emulator's resources (kept as a path relative to the project, like the other lists). False when it is already there.</summary>
+        public bool AddMapResource(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return false;
+            string relpath = MapResourceKey(fullPath);
+            if (HasName(MapResourceFilenames, relpath)) return false;
+            MapResourceFilenames.Add(relpath); NoteName(MapResourceFilenames, relpath);
+            HasChanged = true;
+            return true;
+        }
+        public bool RemoveMapResource(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return false;
+            string relpath = MapResourceKey(fullPath);
+            int i = MapResourceFilenames.FindIndex(f => string.Equals(f, relpath, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) return false;
+            MapResourceFilenames.RemoveAt(i);
+            nameSets.Clear();
+            HasChanged = true;
+            return true;
+        }
+        /// <summary>The full paths of the map resources (what is on disk now isn't checked: the list may hold a folder or a file that has gone).</summary>
+        public List<string> GetMapResourcePaths()
+        {
+            var res = new List<string>();
+            foreach (var f in MapResourceFilenames)
+            {
+                if (string.IsNullOrWhiteSpace(f)) continue;
+                try { res.Add(Path.IsPathRooted(f) ? f : GetFullFilePath(f)); }
+                catch (Exception) { res.Add(f); } //an entry that is no path: the set will note it as not found, the rest is still used
+            }
+            return res;
+        }
+        /// <summary>How a map resource is kept in the list: relative to the project (lower case, like the other lists), but whole when it is on another drive, which has no relative form.</summary>
+        private string MapResourceKey(string fullPath)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(Filepath) && !string.Equals(Path.GetPathRoot(Filepath), Path.GetPathRoot(fullPath), StringComparison.OrdinalIgnoreCase)) return fullPath;
+            }
+            catch (Exception) { return fullPath; }
+            string relpath = GetRelativePath(fullPath);
+            return string.IsNullOrEmpty(relpath) ? fullPath : relpath;
+        }
+
         public bool RenameYtd(string oldfilename, string newfilename)
         {
             oldfilename = oldfilename.ToLowerInvariant();

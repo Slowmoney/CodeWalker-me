@@ -117,19 +117,60 @@ namespace CodeWalker.Project
         private bool WorldSelectionChangeInProcess = false;
 
 
+        //message boxes and file dialogs belong to the main window when there is one (this form is then never shown)
+        private IWin32Window DialogOwner { get { return (IWin32Window)WorldForm ?? this; } }
+        private bool closingWithMainWindow = false;
+
+        /// <summary>The menu of this form (the main window lists its commands in the Project menu while this form is hidden).</summary>
+        public MenuStrip CommandMenu { get { return MainMenu; } }
+
+        /// <summary>
+        /// For the File tab of the main window: takes the docking area (the editors of the files, in tabs) out of this form (which is then never shown)
+        /// and returns the panel that holds it. The form stays alive and keeps the project, its menu and toolbar (the main window lists their
+        /// commands in its Project menu) and everything that works on it.
+        /// </summary>
+        public Control DetachContent()
+        {
+            var host = new Panel { Dock = DockStyle.Fill, Tag = "keepall" }; //"keepall": the colour theme of the main window leaves all of it alone
+            Controls.Remove(MainDockPanel);
+            host.Controls.Add(MainDockPanel);
+            var handle = Handle; //BeginInvoke / Invoke from loading threads need a window handle, shown or not
+            return host;
+        }
+
+        /// <summary>The main window is closing: asks about unsaved changes, then closes. False when the user said no.</summary>
+        public bool CloseWithMainWindow()
+        {
+            closingWithMainWindow = true;
+            Close();
+            closingWithMainWindow = false;
+            return IsDisposed;
+        }
+
         public ProjectForm(WorldForm worldForm = null)
         {
             WorldForm = worldForm;
 
             InitializeComponent();
 
+            if (WorldForm != null)
+            {
+                //inside the main window the documents are ordinary panes, not windows of an MDI client: that client belongs to this (never shown) form and would keep them out of sight
+                IsMdiContainer = false;
+                MainDockPanel.DocumentStyle = DocumentStyle.DockingSdi;
+            }
+
             var viewProblemsMenu = new ToolStripMenuItem("Problems") { Name = "ViewProblemsMenu" };
             viewProblemsMenu.Click += (s, e) => ShowProblemsPanel(false); //only opens it: what to check is picked first, "Check the project" starts it
             ViewMenu.DropDownItems.Add(viewProblemsMenu);
+            var viewMapEmuMenu = new ToolStripMenuItem("Map emulator") { Name = "ViewMapEmulatorMenu" };
+            viewMapEmuMenu.Click += (s, e) => ShowMapEmulator();
+            ViewMenu.DropDownItems.Add(viewMapEmuMenu);
             var viewLightsMenu = new ToolStripMenuItem("Lights") { Name = "ViewLightsMenu" };
             viewLightsMenu.Click += (s, e) => ShowLightsPanel();
             ViewMenu.DropDownItems.Add(viewLightsMenu);
 
+            ViewThemeMenu.Visible = false; //the theme is chosen in Settings -> Theme
             SetTheme(Settings.Default.ProjectWindowTheme, false);
             ShowDefaultPanels();
 
@@ -172,18 +213,17 @@ namespace CodeWalker.Project
         }
 
 
+        /// <summary>Called from the Settings window.</summary>
+        public bool ChangeTheme(string themestr)
+        {
+            if (themestr == Settings.Default.ProjectWindowTheme) return true;
+            SetTheme(themestr, true); //the open project stays open: only the panels are rebuilt
+            return true;
+        }
+
         private void SetTheme(string themestr, bool changing = true)
         {
-            if (changing && (CurrentProjectFile != null))
-            {
-                if (MessageBox.Show("Project will be closed before changing the theme. Are you sure you want to continue?", "Theme change", MessageBoxButtons.YesNo) != DialogResult.Yes)
-                {
-                    return;
-                }
-            }
-
-
-            CloseProject();
+            //the project itself is left alone (nothing is lost or asked): the panels are closed and made again in the new theme, and the tree is filled again below
 
             //string configFile = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "DockPanel.temp.config");
             //MainDockPanel.SaveAsXml(configFile);
@@ -240,6 +280,7 @@ namespace CodeWalker.Project
             if (changing)
             {
                 ShowDefaultPanels();
+                if (CurrentProjectFile != null) LoadProjectTree();
             }
 
 
@@ -274,8 +315,10 @@ namespace CodeWalker.Project
                 ProjectExplorer.OnItemActivated += ProjectExplorer_OnItemActivated;
                 ProjectExplorer.SetTheme(Theme);
                 ProjectExplorer.Show(MainDockPanel, DockState.DockLeft);
+                //inside the main window (File tab) only the editors are shown: the tree stays behind (the Projects tab of the main window is the tree)
+                if (WorldForm != null) ProjectExplorer.Hide();
             }
-            else
+            else if (WorldForm == null)
             {
                 ProjectExplorer.Show();
             }
@@ -4271,7 +4314,7 @@ namespace CodeWalker.Project
             }
             catch (Exception e)
             {
-                MessageBox.Show(this, e.Message, "Create MLO Entity Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(DialogOwner, e.Message, "Create MLO Entity Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return null;
             }
 
@@ -4499,7 +4542,7 @@ namespace CodeWalker.Project
             }
             catch (Exception e) // various failures could happen so we'll use a trycatch for when an exception is thrown.
             {
-                MessageBox.Show(this, "Cannot delete entity: " + Environment.NewLine + e.Message);
+                MessageBox.Show(DialogOwner, "Cannot delete entity: " + Environment.NewLine + e.Message);
                 return false;
             }
 
@@ -4817,6 +4860,21 @@ namespace CodeWalker.Project
                 (p) => { panel = p; }, //updateFunc
                 (p) => { return true; }); //findFunc
             panel?.Refresh_();
+        }
+        private CodeWalker.Minimap.MapEmuForm mapEmuForm;
+        /// <summary>The map emulator window (radar, pause map, interiors, and what the map needs), over the map resources listed in the project</summary>
+        public void ShowMapEmulator()
+        {
+            if ((mapEmuForm == null) || mapEmuForm.IsDisposed)
+            {
+                var model = new CodeWalker.Minimap.MapEmuModel(() => CurrentProjectFile, GameFileCache);
+                mapEmuForm = new CodeWalker.Minimap.MapEmuForm(model);
+                mapEmuForm.Show(this);
+            }
+            else
+            {
+                mapEmuForm.Activate();
+            }
         }
         /// <summary>The problems list (LOD hierarchy, missing assets...); run = starts the check right away</summary>
         public void ShowProblemsPanel(bool run)
@@ -10229,7 +10287,7 @@ namespace CodeWalker.Project
         {
             SaveFileDialog.FileName = filename;
             SaveFileDialog.Filter = filter;
-            if (SaveFileDialog.ShowDialog(this) != DialogResult.OK)
+            if (SaveFileDialog.ShowDialog(DialogOwner) != DialogResult.OK)
             {
                 return string.Empty;
             }
@@ -10240,7 +10298,7 @@ namespace CodeWalker.Project
             OpenFileDialog.FileName = filename;
             OpenFileDialog.Filter = filter;
             OpenFileDialog.Multiselect = false;
-            if (OpenFileDialog.ShowDialog(this) != DialogResult.OK)
+            if (OpenFileDialog.ShowDialog(DialogOwner) != DialogResult.OK)
             {
                 return string.Empty;
             }
@@ -10251,7 +10309,7 @@ namespace CodeWalker.Project
             OpenFileDialog.FileName = filename;
             OpenFileDialog.Filter = filter;
             OpenFileDialog.Multiselect = true;
-            if (OpenFileDialog.ShowDialog(this) != DialogResult.OK)
+            if (OpenFileDialog.ShowDialog(DialogOwner) != DialogResult.OK)
             {
                 return null;
             }
@@ -10272,7 +10330,7 @@ namespace CodeWalker.Project
             {
                 var msg = "Are you sure you want to close the project window?";
                 var tit = "Confirm close";
-                if (e.CloseReason == CloseReason.FormOwnerClosing)
+                if (e.CloseReason == CloseReason.FormOwnerClosing || closingWithMainWindow)
                 {
                     msg = "Are you sure you want to quit CodeWalker?";
                     tit = "Confirm quit";

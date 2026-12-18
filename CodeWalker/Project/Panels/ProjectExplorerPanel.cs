@@ -26,7 +26,7 @@ namespace CodeWalker.Project.Panels
         private readonly Dictionary<TreeNode, Action> lazyFill = new Dictionary<TreeNode, Action>();
         private const string LazyPlaceholderName = "\u0001lazy";
         private const int LazyCategoryThreshold = 300; //file lists longer than this are split into pages
-        private const int AutoExpandMax = 25; //file lists up to this size are built and opened at once; everything else is built when it is opened
+        private const int AutoExpandMax = 25; //file lists up to this size are built at once (collapsed); everything else is built when it is opened
         private int revealing; //> 0 while a lookup may build the nodes on the way to an item (selecting, revealing); otherwise lookups only see what is built
 
         private void LazyChildren(TreeNode node, Action fill)
@@ -52,7 +52,7 @@ namespace CodeWalker.Project.Panels
                 ProjectTreeView.EndUpdate();
             }
         }
-        //a few items are built and opened right away; anything longer is only built when the user opens it
+        //a few items are built right away (left collapsed: the user opens what they want); anything longer is only built when the user opens it
         private void FillOrDefer(TreeNode node, int count, Action fill)
         {
             if (count > AutoExpandMax)
@@ -62,7 +62,6 @@ namespace CodeWalker.Project.Panels
             else
             {
                 fill();
-                node.Expand();
             }
         }
 
@@ -81,7 +80,6 @@ namespace CodeWalker.Project.Panels
             if (files.Count <= AutoExpandMax)
             {
                 fill(cat, 0, files.Count);
-                cat.Expand();
                 return;
             }
             if (files.Count <= LazyCategoryThreshold)
@@ -557,6 +555,13 @@ namespace CodeWalker.Project.Panels
                     }
                 };
                 FillOrDefer(ytdsnode, CurrentProjectFile.YtdFiles.Count, fill);
+            }
+
+            if (CurrentProjectFile.MapResourceFilenames.Count > 0)
+            {
+                var mapresnode = projnode.Nodes.Add("Map Resources");
+                mapresnode.Name = "MapResources";
+                foreach (var mr in CurrentProjectFile.MapResourceFilenames) mapresnode.Nodes.Add(mr);
             }
 
             if ((CurrentProjectFile.YmapFiles.Count > 0) || (CurrentProjectFile.YtypFiles.Count > 0))

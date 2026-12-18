@@ -79,6 +79,7 @@ namespace CodeWalker.World
             updateStatus("Loading paths...");
 
             InitNodeGrid();
+            ReapplyPatchedYnds();
 
 
             updateStatus("Loading nav meshes...");
@@ -114,6 +115,7 @@ namespace CodeWalker.World
             BoundsStore.Init(new List<BoundsStoreItem>());
             NodeGrid = new SpaceNodeGrid();
             NavGrid = new SpaceNavGrid();
+            ReapplyPatchedYnds();
 
             Inited = true;
             updateStatus("World not loaded (disabled in Settings > Advanced).");
@@ -528,7 +530,19 @@ namespace CodeWalker.World
         {
             //ideally we should be able to revert to the vanilla ynd's after closing the project window,
             //but codewalker can always just be restarted, so who cares really
-            NodeGrid.UpdateYnd(ynd);
+            //remembered, because the world may not be initialised yet (no node grid), or may still be filling its grid with the game's ynds
+            lock (patchedYnds) { if (!patchedYnds.Contains(ynd)) patchedYnds.Add(ynd); }
+            NodeGrid?.UpdateYnd(ynd);
+        }
+
+        private readonly List<YndFile> patchedYnds = new List<YndFile>();
+
+        //puts the ynds patched in (by the project) back over the game's ones once the grid is built
+        private void ReapplyPatchedYnds()
+        {
+            YndFile[] l;
+            lock (patchedYnds) { l = patchedYnds.ToArray(); }
+            foreach (var y in l) NodeGrid?.UpdateYnd(y);
         }
 
         private void AddRpfYnds(RpfFile rpffile, Dictionary<uint, RpfFileEntry> yndentries)
@@ -2257,6 +2271,7 @@ namespace CodeWalker.World
 
             var x = ynd.CellX;
             var y = ynd.CellY;
+            if ((x < 0) || (x >= CellCountX) || (y < 0) || (y >= CellCountY)) return; //nodesNNNN.ynd with a number outside the 32x32 grid has no cell
             Cells[x, y].Ynd = ynd;
         }
     }

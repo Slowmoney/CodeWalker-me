@@ -258,10 +258,15 @@ namespace CodeWalker.ParticleViewer
                     float want = Math.Max(s.Hw, s.Hh) * 2.0f;
                     int level = (want > 0.5f) ? (int)Math.Floor(Math.Log(Math.Max(1.0f, cellPx / want), 2)) : td.Mips.Length - 1;
                     level = Math.Max(0, Math.Min(td.Mips.Length - 1, level));
-                    s.Texels = td.Mips[level]; s.TexW = td.W[level]; s.TexH = td.H[level];
-                    int fr = (int)p.Frame;
                     int cols = Math.Max(1, atlas.X), rows = Math.Max(1, atlas.Y);
+                    //a small mip can be smaller than the atlas grid: its cells would be 1 px wide but start beyond the end of the row
+                    while ((level > 0) && ((td.W[level] < cols) || (td.H[level] < rows))) level--;
+                    s.Texels = td.Mips[level]; s.TexW = td.W[level]; s.TexH = td.H[level];
+                    if ((s.TexW < cols) || (s.TexH < rows) || (s.Texels == null) || (s.Texels.Length < s.TexW * s.TexH)) s.Texels = null; //unusable: drawn untextured
+                    float frf = p.Frame;
+                    int fr = (float.IsNaN(frf) || float.IsInfinity(frf)) ? 0 : (int)frf;
                     int cell = fr % (cols * rows);
+                    if (cell < 0) cell += cols * rows; //negative frames wrap around instead of indexing before the texture
                     s.CellW = Math.Max(1, s.TexW / cols); s.CellH = Math.Max(1, s.TexH / rows);
                     s.CellX = (cell % cols) * s.CellW; s.CellY = (cell / cols) * s.CellH;
                 }
@@ -321,7 +326,8 @@ namespace CodeWalker.ParticleViewer
                         int x0 = (int)Math.Floor(fu), y0 = (int)Math.Floor(fv);
                         float tx = fu - x0, ty = fv - y0;
                         int x1 = Math.Min(x0 + 1, s.CellW - 1), y1 = Math.Min(y0 + 1, s.CellH - 1);
-                        x0 = Math.Max(x0, 0); y0 = Math.Max(y0, 0);
+                        x0 = Math.Max(Math.Min(x0, s.CellW - 1), 0); y0 = Math.Max(Math.Min(y0, s.CellH - 1), 0);
+                        x1 = Math.Max(x1, 0); y1 = Math.Max(y1, 0);
                         int c00 = s.Texels[(s.CellY + y0) * s.TexW + s.CellX + x0];
                         int c10 = s.Texels[(s.CellY + y0) * s.TexW + s.CellX + x1];
                         int c01 = s.Texels[(s.CellY + y1) * s.TexW + s.CellX + x0];

@@ -216,7 +216,11 @@ namespace CodeWalker
         public WorldForm()
         {
             InitializeComponent();
+            InitTopBar(); //toolbar on top, the 3D view in its own panel below it
             InitViewOptionsMenu();
+            InitMenuBar(); //File Edit View World Window Project Tools Help, above the toolbar
+            InitToolbarLayout();
+            InitDocks(); //left and right docks
             if (Settings.Default.UiWatchdog) UiWatchdog.Start(); //logs the UI thread's call stack to %LOCALAPPDATA%\CodeWalker\ui-stalls.log when the window hangs
             InitProgressBar();
             LoadProgress.Enabled = true; //start-up progress: scanning archives, caches, world
@@ -352,8 +356,8 @@ namespace CodeWalker
 
         public void InitScene(Device device)
         {
-            int width = ClientSize.Width;
-            int height = ClientSize.Height;
+            int width = renderPanel.ClientSize.Width;
+            int height = renderPanel.ClientSize.Height;
 
             try
             {
@@ -364,6 +368,7 @@ namespace CodeWalker
                 MessageBox.Show("Error loading shaders!\n" + ex.ToString());
                 return;
             }
+            sceneInited = true;
 
             if (Icons != null)
             {
@@ -411,8 +416,10 @@ namespace CodeWalker
                 count++;
             }
         }
+        private bool sceneInited = false; //the shaders exist once InitScene has run
         public void BuffersResized(int w, int h)
         {
+            if (!sceneInited) return; //the window gets its final size while it is created, before the scene: InitScene reads the size itself
             Renderer.BuffersResized(w, h);
         }
         public void RenderScene(DeviceContext context)
@@ -526,6 +533,7 @@ namespace CodeWalker
             int im = v - (ih * 60);
             if (ih == 24) ih = 0;
             TimeOfDayLabel.Text = string.Format("{0:00}:{1:00}", ih, im);
+            UpdateToolbarTime();
         }
 
         private void UpdateControlInputs(float elapsed)
@@ -2368,11 +2376,11 @@ namespace CodeWalker
                 camera.Smoothness = 20.0f;
 
                 //center the mouse in the window
-                System.Drawing.Point centerp = new System.Drawing.Point(ClientSize.Width / 2, ClientSize.Height / 2);
+                System.Drawing.Point centerp = new System.Drawing.Point(renderPanel.ClientSize.Width / 2, renderPanel.ClientSize.Height / 2);
                 MouseLastPoint = centerp;
                 MouseX = centerp.X;
                 MouseY = centerp.Y;
-                Cursor.Position = PointToScreen(centerp);
+                Cursor.Position = renderPanel.PointToScreen(centerp);
                 Cursor.Hide();
             }
 
@@ -4202,21 +4210,8 @@ namespace CodeWalker
 
         private void ShowProjectForm()
         {
-            if (ProjectForm == null)
-            {
-                ProjectForm = new ProjectForm(this);
-                ProjectForm.Show(this);
-                ProjectForm.OnWorldSelectionChanged(SelectedItem); // so that the project form isn't stuck on the welcome window.
-            }
-            else
-            {
-                if (ProjectForm.WindowState == FormWindowState.Minimized)
-                {
-                    ProjectForm.WindowState = FormWindowState.Normal;
-                }
-                ProjectForm.Focus();
-            }
-            ToolbarProjectWindowButton.Checked = true;
+            EnsureProjectForm();
+            ShowFileTab();
         }
         public void OnProjectFormClosed()
         {
@@ -4825,7 +4820,9 @@ namespace CodeWalker
             {
                 if (InvokeRequired)
                 {
-                    Invoke(new Action(() => { LogError(text); }));
+                    //posted, not waited for: this is called by loader threads (some of them inside a lock), and waiting for the UI
+                    //thread from there deadlocks as soon as the UI thread wants the same lock
+                    BeginInvoke(new Action(() => { LogError(text); }));
                 }
                 else
                 {
@@ -5943,12 +5940,12 @@ namespace CodeWalker
                 {
                     case "World space":
                         Widget.ObjectSpace = false;
-                        ToolbarTransformSpaceButton.Image = ToolbarWorldSpaceButton.Image;
+                        SetIcon(ToolbarTransformSpaceButton, "world");
                         ToolbarWorldSpaceButton.Checked = true;
                         break;
                     case "Object space":
                         Widget.ObjectSpace = true;
-                        ToolbarTransformSpaceButton.Image = ToolbarObjectSpaceButton.Image;
+                        SetIcon(ToolbarTransformSpaceButton, "local");
                         ToolbarObjectSpaceButton.Checked = true;
                         break;
                 }
@@ -6134,7 +6131,6 @@ namespace CodeWalker
             if (selItem != null)
             {
                 selItem.Checked = true;
-                ToolbarSnapButton.Image = selItem.Image;
                 ToolbarSnapButton.Text = selItem.Text;
                 ToolbarSnapButton.ToolTipText = selItem.ToolTipText;
             }
@@ -6218,17 +6214,17 @@ namespace CodeWalker
             {
                 case "Perspective":
                     MapViewEnabled = false;
-                    ToolbarCameraModeButton.Image = ToolbarCameraPerspectiveButton.Image;
+                    UpdateCameraModeText("Perspective");
                     ToolbarCameraPerspectiveButton.Checked = true;
                     break;
                 case "Orthographic":
                     MapViewEnabled = false;
-                    ToolbarCameraModeButton.Image = ToolbarCameraOrthographicButton.Image;
+                    UpdateCameraModeText("Orthographic");
                     ToolbarCameraOrthographicButton.Checked = true;
                     break;
                 case "2D Map":
                     MapViewEnabled = true;
-                    ToolbarCameraModeButton.Image = ToolbarCameraMapViewButton.Image;
+                    UpdateCameraModeText("2D map");
                     ToolbarCameraMapViewButton.Checked = true;
                     break;
             }
@@ -6253,8 +6249,7 @@ namespace CodeWalker
 
         private void ToggleToolbar()
         {
-            ToolbarPanel.Visible = !ToolbarPanel.Visible;
-            ShowToolbarCheckBox.Checked = ToolbarPanel.Visible;
+            //the toolbar is always shown now (it sits on top of the window); the key is kept so old key settings still load
         }
 
 
@@ -6401,6 +6396,11 @@ namespace CodeWalker
 
         private void WorldForm_FormClosing(object sender, FormClosingEventArgs e)
         {
+            //the project lives in the File tab: asks about unsaved changes, and the window stays when the answer is no
+            if ((ProjectForm != null) && !ProjectForm.IsDisposed && !ProjectForm.CloseWithMainWindow())
+            {
+                e.Cancel = true;
+            }
         }
 
         private void WorldForm_FormClosed(object sender, FormClosedEventArgs e)
@@ -6645,7 +6645,7 @@ namespace CodeWalker
                     MouseControlY += dy;
                     //MouseControlButtons = e.Button;
                 }
-                var newpos = PointToScreen(MouseLastPoint);
+                var newpos = renderPanel.PointToScreen(MouseLastPoint);
                 if (Cursor.Position != newpos)
                 {
                     Cursor.Position = newpos;
@@ -7851,7 +7851,7 @@ namespace CodeWalker
 
         private void ShowToolbarCheckBox_CheckedChanged(object sender, EventArgs e)
         {
-            ToolbarPanel.Visible = ShowToolbarCheckBox.Checked;
+            ToolbarPanel.Visible = true; //always shown
         }
 
         private void ToolbarNewButton_ButtonClick(object sender, EventArgs e)
@@ -8138,17 +8138,13 @@ namespace CodeWalker
 
         private void ToolbarRotationSnappingCustomButton_Click(object sender, EventArgs e)
         {
-            ToolsPanel.Visible = true;
-            ToolsTabControl.SelectedTab = OptionsTabPage;
-            OptionsTabControl.SelectedTab = OptionsHelpersTabPage;
+            ShowToolsPage(OptionsTabPage, OptionsHelpersTabPage);
             SnapAngleUpDown.Focus();
         }
 
         private void ToolbarSnapGridSizeButton_Click(object sender, EventArgs e)
         {
-            ToolsPanel.Visible = true;
-            ToolsTabControl.SelectedTab = OptionsTabPage;
-            OptionsTabControl.SelectedTab = OptionsHelpersTabPage;
+            ShowToolsPage(OptionsTabPage, OptionsHelpersTabPage);
             SnapGridSizeUpDown.Focus();
         }
 
@@ -8352,7 +8348,8 @@ namespace CodeWalker
 
         private void SubtitleLabel_SizeChanged(object sender, EventArgs e)
         {
-            SubtitleLabel.Left = (ClientSize.Width - SubtitleLabel.Size.Width) / 2; //keep subtitle label centered
+            if (renderPanel == null) return; //the label can change size while the window is still being built
+            SubtitleLabel.Left = (renderPanel.ClientSize.Width - SubtitleLabel.Size.Width) / 2; //keep subtitle label centered
         }
 
         private void SubtitleTimer_Tick(object sender, EventArgs e)

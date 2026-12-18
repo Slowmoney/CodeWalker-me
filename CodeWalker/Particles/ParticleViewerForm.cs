@@ -43,6 +43,9 @@ namespace CodeWalker.ParticleViewer
         private NumericUpDown atlasCols, atlasRows;
         private TabControl tabs;
         private Label status;
+        private PtfxProblemsPanel problems;
+        private TabPage problemsPage;
+        private TabControl bottomTabs;
 
         private readonly Timer timer = new Timer();
         private readonly Stopwatch clock = new Stopwatch();
@@ -124,10 +127,10 @@ namespace CodeWalker.ParticleViewer
             timeline.MuteChanged += () => { Resim(); };
 
             grid = new PropertyGrid { Dock = DockStyle.Fill, BackColor = Dark, ViewBackColor = Darker, ViewForeColor = Color.Gainsboro, LineColor = Color.FromArgb(60, 60, 66), CategoryForeColor = Color.Silver, HelpBackColor = Dark, HelpForeColor = Color.Silver, CommandsBackColor = Dark, SelectedItemWithFocusBackColor = Color.FromArgb(60, 90, 140), SelectedItemWithFocusForeColor = Color.White, ToolbarVisible = false, PropertySort = PropertySort.NoSort };
-            grid.PropertyValueChanged += (s, e) => { dirty = true; RefreshGraphList(); };
+            grid.PropertyValueChanged += (s, e) => { dirty = true; RefreshGraphList(); problems?.Schedule(); };
 
             graph = new KeyframeGraphControl { Dock = DockStyle.Fill };
-            graph.Changed += () => { dirty = true; };
+            graph.Changed += () => { dirty = true; problems?.Schedule(); };
 
             var texPanel = new Panel { Dock = DockStyle.Fill, BackColor = Darker };
             texPic = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(18, 18, 20) };
@@ -154,7 +157,24 @@ namespace CodeWalker.ParticleViewer
 
             var centerSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, BackColor = Color.FromArgb(60, 60, 66), SplitterWidth = 5 };
             centerSplit.Panel1.Controls.Add(view);
-            centerSplit.Panel2.Controls.Add(timeline);
+            problems = new PtfxProblemsPanel();
+            problems.CurrentEffectName = () => sim?.Effect?.Name.ToString();
+            problems.OpenProblem += pr => { tabs.SelectedIndex = 0; SelectTreeNodeFor(pr.Target); };
+            problems.Fixed += () => { dirty = true; grid.Refresh(); };
+            problems.SummaryChanged += t => { if (problemsPage != null) problemsPage.Text = "Problems (" + t + ")"; };
+            var timelinePage = new TabPage("Timeline") { BackColor = Dark, Padding = new Padding(0) };
+            timelinePage.Controls.Add(timeline);
+            problemsPage = new TabPage("Problems") { BackColor = Dark, Padding = new Padding(0) };
+            problemsPage.Controls.Add(problems);
+            bottomTabs = new TabControl { Dock = DockStyle.Fill };
+            bottomTabs.TabPages.AddRange(new[] { timelinePage, problemsPage });
+            centerSplit.Panel2.Controls.Add(bottomTabs);
+            bottomTabs.SelectedIndexChanged += (s2, e2) =>
+            {
+                //the list needs more room than the timeline
+                if ((bottomTabs.SelectedTab == problemsPage) && (centerSplit.Panel2.Height < 240) && (centerSplit.Height > 480))
+                    centerSplit.SplitterDistance = Math.Max(200, centerSplit.Height - 260);
+            };
             var rightSplit = new SplitContainer { Dock = DockStyle.Fill, BackColor = Color.FromArgb(60, 60, 66), SplitterWidth = 5 };
             rightSplit.Panel1.Controls.Add(centerSplit);
             rightSplit.Panel2.Controls.Add(tabs);
@@ -233,6 +253,7 @@ namespace CodeWalker.ParticleViewer
             if (list != null) effects.AddRange(list.Where(x => x != null));
             renderer = new ParticleSoftRenderer(y);
             renderer.ShowGrid = true;
+            problems.SetFile(y, name);
 
             updatingUi = true;
             cmbEffect.Items.Clear();
@@ -266,6 +287,7 @@ namespace CodeWalker.ParticleViewer
             chkPre.Checked = sim.PreUpdate;
             updatingUi = false;
             timeline.Sim = sim;
+            problems?.EffectChanged();
             playing = false; btnPlay.Text = "Play";
             sim.SeekTo(0);
             if (frame)

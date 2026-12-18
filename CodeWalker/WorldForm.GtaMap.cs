@@ -41,11 +41,7 @@ namespace CodeWalker
             //the same two switches on the toolbar: a button and its check box in Options always show the same state
             loadGtaButton = new ToolStripButton("Load GTA") { CheckOnClick = true, Checked = true, DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = "Load the GTA map around the camera (off: it is released from memory)" };
             renderGtaButton = new ToolStripButton("Render GTA") { CheckOnClick = true, Checked = true, DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = "Draw the GTA map (off: it stays loaded but is not drawn)" };
-            Toolbar.Items.Add(new ToolStripSeparator());
-            Toolbar.Items.Add(loadGtaButton);
-            Toolbar.Items.Add(renderGtaButton);
-            Toolbar.SizeChanged += (s, e) => ToolbarPanel.Width = Toolbar.Right + 3; //the panel was made for the original buttons
-            ToolbarPanel.Width = Toolbar.Right + 3;
+            //the two switches are in the World menu now; the buttons stay as the objects that keep the state, but are not on the bar
 
             loadGtaCheck.CheckedChanged += (s, e) =>
             {

@@ -170,6 +170,31 @@ namespace CodeWalker.Project.Panels
             worker.Start();
         }
 
+        /// <summary>The problems as CSV text with the list separator of the culture. Coordinates stay numbers; only text that looks like a formula gets an apostrophe.</summary>
+        public static string BuildCsv(IEnumerable<ProjectProblem> rows, System.Globalization.CultureInfo ci)
+        {
+            char sep = CodeWalker.Minimap.CsvTable.Separator(ci);
+            var sb = new System.Text.StringBuilder();
+            sb.Append(CodeWalker.Minimap.CsvTable.Line(sep, new[] { "Severity", "Check", "File", "Name", "X", "Y", "Z", "Problem" }));
+            foreach (var p in rows)
+            {
+                string x = "", y = "", z = "";
+                if (p.Position.HasValue)
+                {
+                    x = CodeWalker.Minimap.CsvTable.Number(p.Position.Value.X, ci);
+                    y = CodeWalker.Minimap.CsvTable.Number(p.Position.Value.Y, ci);
+                    z = CodeWalker.Minimap.CsvTable.Number(p.Position.Value.Z, ci);
+                }
+                sb.Append(CodeWalker.Minimap.CsvTable.Line(sep, new[]
+                {
+                    CodeWalker.Minimap.CsvTable.Raw(p.Severity.ToString(), sep), CodeWalker.Minimap.CsvTable.Text(p.Check, sep), CodeWalker.Minimap.CsvTable.Text(p.File, sep),
+                    CodeWalker.Minimap.CsvTable.Text(p.Name, sep), CodeWalker.Minimap.CsvTable.Raw(x, sep), CodeWalker.Minimap.CsvTable.Raw(y, sep), CodeWalker.Minimap.CsvTable.Raw(z, sep),
+                    CodeWalker.Minimap.CsvTable.Text(p.Text, sep),
+                }));
+            }
+            return sb.ToString();
+        }
+
         /// <summary>Writes the problems in the list (what the severity filters show, in the order of the list) to a CSV file that Excel opens</summary>
         private void ExportCsv()
         {
@@ -182,36 +207,15 @@ namespace CodeWalker.Project.Panels
             using (var dlg = new SaveFileDialog { Filter = "CSV file (*.csv)|*.csv", FileName = "problems.csv", DefaultExt = "csv", Title = "Export the problems" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                try
+                string err;
+                if (CodeWalker.Minimap.CsvTable.TryWrite(dlg.FileName, BuildCsv(rows, System.Globalization.CultureInfo.CurrentCulture), out err))
                 {
-                    var ci = System.Globalization.CultureInfo.CurrentCulture;
-                    string sep = ci.TextInfo.ListSeparator;
-                    if (string.IsNullOrEmpty(sep) || (sep.Length != 1)) sep = ";";
-                    Func<string, string> q = s =>
-                    {
-                        s = s ?? "";
-                        if ((s.Length > 0) && ("=+-@\t\r".IndexOf(s[0]) >= 0)) s = "'" + s;   //a cell that starts like a formula stays text
-                        return (s.IndexOfAny(new[] { sep[0], '"', '\r', '\n' }) >= 0) ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-                    };
-                    var sb = new System.Text.StringBuilder();
-                    sb.Append(string.Join(sep, "Severity", "Check", "File", "Name", "X", "Y", "Z", "Problem")).Append("\r\n");
-                    foreach (var p in rows)
-                    {
-                        string x = "", y = "", z = "";
-                        if (p.Position.HasValue)
-                        {
-                            x = p.Position.Value.X.ToString("0.###", ci);
-                            y = p.Position.Value.Y.ToString("0.###", ci);
-                            z = p.Position.Value.Z.ToString("0.###", ci);
-                        }
-                        sb.Append(string.Join(sep, q(p.Severity.ToString()), q(p.Check), q(p.File), q(p.Name), q(x), q(y), q(z), q(p.Text))).Append("\r\n");
-                    }
-                    System.IO.File.WriteAllText(dlg.FileName, sb.ToString(), new System.Text.UTF8Encoding(true));
                     statusLabel.Text = "Exported " + rows.Count + " problem" + (rows.Count == 1 ? "" : "s") + " to " + dlg.FileName;
                 }
-                catch (Exception ex)
+                else
                 {
-                    statusLabel.Text = "Couldn't write the file: " + ex.Message;
+                    statusLabel.Text = err;
+                    MessageBox.Show(this, err, "Export the problems", MessageBoxButtons.OK, MessageBoxIcon.Warning); //not only the status line: a file Excel holds open must not look like a silent success
                 }
             }
         }

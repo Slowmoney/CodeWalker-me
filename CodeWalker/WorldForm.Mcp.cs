@@ -498,32 +498,54 @@ namespace CodeWalker
         }
 
         //Composites the 3D frame with the form's child controls (panels, toolbars, status bar), since the swap chain
-        //covers the whole client area and the controls are drawn over it.
+        //is drawn under the controls. When the 3D view has its own panel (IDXHost) the frame goes at that panel's place, and the
+        //controls that float over it are drawn on top, relative to it.
         private System.Drawing.Bitmap McpComposeWindow(Form form, System.Drawing.Bitmap frame)
         {
             var cs = form.ClientSize;
             var bmp = new System.Drawing.Bitmap(cs.Width, cs.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var host = (form as IDXHost)?.RenderControl;
+            if (host == form) host = null;
             using (var g = System.Drawing.Graphics.FromImage(bmp))
             {
                 g.Clear(System.Drawing.Color.Black);
-                g.DrawImage(frame, 0, 0, cs.Width, cs.Height);
-                for (int i = form.Controls.Count - 1; i >= 0; i--) //last child is the bottom-most
+                if (host != null)
                 {
-                    var c = form.Controls[i];
-                    if (!c.Visible || (c.Width <= 0) || (c.Height <= 0)) continue;
-                    if ((c.BackColor == System.Drawing.Color.Transparent) && (c.Dock == DockStyle.Fill)) continue;
-                    try
-                    {
-                        using (var cb = new System.Drawing.Bitmap(c.Width, c.Height))
-                        {
-                            c.DrawToBitmap(cb, new System.Drawing.Rectangle(0, 0, c.Width, c.Height));
-                            g.DrawImage(cb, c.Location);
-                        }
-                    }
-                    catch { }
+                    var o = form.PointToClient(host.PointToScreen(System.Drawing.Point.Empty));
+                    g.DrawImage(frame, o.X, o.Y, host.ClientSize.Width, host.ClientSize.Height);
                 }
+                else
+                {
+                    g.DrawImage(frame, 0, 0, cs.Width, cs.Height);
+                }
+                McpComposeChildren(g, form, System.Drawing.Point.Empty, host);
             }
             return bmp;
+        }
+
+        private static void McpComposeChildren(System.Drawing.Graphics g, Control parent, System.Drawing.Point offset, Control host)
+        {
+            for (int i = parent.Controls.Count - 1; i >= 0; i--) //last child is the bottom-most
+            {
+                var c = parent.Controls[i];
+                if (!c.Visible || (c.Width <= 0) || (c.Height <= 0)) continue;
+                var at = new System.Drawing.Point(offset.X + c.Left, offset.Y + c.Top);
+                if (c == host) //the frame is already drawn: only what floats over it
+                {
+                    McpComposeChildren(g, c, at, null);
+                    continue;
+                }
+                if ((c.BackColor == System.Drawing.Color.Transparent) && (c.Dock == DockStyle.Fill)) continue;
+                try
+                {
+                    using (var cb = new System.Drawing.Bitmap(c.Width, c.Height))
+                    {
+                        c.DrawToBitmap(cb, new System.Drawing.Rectangle(0, 0, c.Width, c.Height));
+                        g.DrawImage(cb, at);
+                    }
+                }
+                catch { }
+            }
         }
 
         private McpToolResult McpScreenshot(McpArgs a)

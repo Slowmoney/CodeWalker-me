@@ -11,8 +11,7 @@ using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
-using Device = SharpDX.Direct3D11.Device;
+using Vortice.Direct3D11;
 
 namespace CodeWalker.Studio
 {
@@ -423,7 +422,7 @@ namespace CodeWalker.Studio
 
         //------------------------------------------------------------------ DXForm
 
-        public void InitScene(Device device)
+        public void InitScene(ID3D11Device device)
         {
             renderer.DeviceCreated(device, surface.ClientSize.Width, surface.ClientSize.Height);
             camera.FollowEntity = camEntity;
@@ -460,7 +459,7 @@ namespace CodeWalker.Studio
             finally { if (locked) Monitor.Exit(renderer.RenderSyncRoot); }
         }
 
-        public void RenderScene(DeviceContext deviceContext)
+        public void RenderScene(ID3D11DeviceContext deviceContext)
         {
             var v = vehicle;
             if (!open) return;

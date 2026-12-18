@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using SharpDX;
 using System.IO;
 
@@ -30,20 +30,20 @@ namespace CodeWalker.Rendering
 
     public class WidgetShader : Shader
     {
-        VertexShader vs;
-        PixelShader ps;
+        ID3D11VertexShader vs;
+        ID3D11PixelShader ps;
 
         GpuVarsBuffer<WidgetShaderSceneVars> SceneVars;
         GpuCBuffer<WidgetShaderVertex> Vertices;
         
 
-        public WidgetShader(Device device)
+        public WidgetShader(ID3D11Device device)
         {
             byte[] vsbytes = PathUtil.ReadAllBytes("Shaders\\WidgetVS.cso");
             byte[] psbytes = PathUtil.ReadAllBytes("Shaders\\WidgetPS.cso");
 
-            vs = new VertexShader(device, vsbytes);
-            ps = new PixelShader(device, psbytes);
+            vs = device.CreateVertexShader(vsbytes);
+            ps = device.CreatePixelShader(psbytes);
 
             SceneVars = new GpuVarsBuffer<WidgetShaderSceneVars>(device);
 
@@ -58,45 +58,45 @@ namespace CodeWalker.Rendering
             vs.Dispose();
         }
 
-        public override void SetShader(DeviceContext context)
+        public override void SetShader(ID3D11DeviceContext context)
         {
-            context.VertexShader.Set(vs);
-            context.PixelShader.Set(ps);
+            context.VSSetShader(vs);
+            context.PSSetShader(ps);
         }
 
-        public override bool SetInputLayout(DeviceContext context, VertexType type)
+        public override bool SetInputLayout(ID3D11DeviceContext context, VertexType type)
         {
-            context.InputAssembler.InputLayout = null;
-            context.InputAssembler.SetIndexBuffer(null, SharpDX.DXGI.Format.Unknown, 0);
+            context.IASetInputLayout(null);
+            context.IASetIndexBuffer(null, Vortice.DXGI.Format.Unknown, 0);
             return true;
         }
-        public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap shadowmap, ShaderGlobalLights lights)
+        public override void SetSceneVars(ID3D11DeviceContext context, Camera camera, Shadowmap shadowmap, ShaderGlobalLights lights)
         {
             SceneVars.Vars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
             SceneVars.Update(context);
             SceneVars.SetVSCBuffer(context, 0);
 
         }
-        public override void SetEntityVars(DeviceContext context, ref RenderableInst rend)
+        public override void SetEntityVars(ID3D11DeviceContext context, ref RenderableInst rend)
         {
         }
-        public override void SetModelVars(DeviceContext context, RenderableModel model)
+        public override void SetModelVars(ID3D11DeviceContext context, RenderableModel model)
         {
         }
-        public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
+        public override void SetGeomVars(ID3D11DeviceContext context, RenderableGeometry geom)
         {
         }
 
-        public override void UnbindResources(DeviceContext context)
+        public override void UnbindResources(ID3D11DeviceContext context)
         {
-            context.VertexShader.SetConstantBuffer(0, null);
-            context.VertexShader.SetShaderResource(0, null);
-            context.VertexShader.Set(null);
-            context.PixelShader.Set(null);
+            context.VSSetConstantBuffer(0, null);
+            context.VSSetShaderResource(0, null);
+            context.VSSetShader(null);
+            context.PSSetShader(null);
         }
 
 
-        public void DrawDefaultWidget(DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size)
+        public void DrawDefaultWidget(ID3D11DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size)
         {
             SetShader(context);
             SetInputLayout(context, VertexType.Default);
@@ -147,13 +147,13 @@ namespace CodeWalker.Rendering
             Vertices.Update(context);
             Vertices.SetVSResource(context, 0);
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
             context.Draw(Vertices.CurrentCount, 0);
 
             UnbindResources(context);
         }
 
-        public void DrawPositionWidget(DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size, WidgetAxis selax)
+        public void DrawPositionWidget(ID3D11DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size, WidgetAxis selax)
         {
             SetShader(context);
             SetInputLayout(context, VertexType.Default);
@@ -231,7 +231,7 @@ namespace CodeWalker.Rendering
             Vertices.Update(context);
             Vertices.SetVSResource(context, 0);
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
             context.Draw(Vertices.CurrentCount, 0);
 
 
@@ -283,13 +283,13 @@ namespace CodeWalker.Rendering
             Vertices.Update(context);
             Vertices.SetVSResource(context, 0);
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);
             context.Draw(Vertices.CurrentCount, 0);
 
             UnbindResources(context);
         }
 
-        public void DrawRotationWidget(DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size, WidgetAxis selax, WidgetAxis drawax)
+        public void DrawRotationWidget(ID3D11DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size, WidgetAxis selax, WidgetAxis drawax)
         {
             SetShader(context);
             SetInputLayout(context, VertexType.Default);
@@ -335,13 +335,13 @@ namespace CodeWalker.Rendering
             Vertices.Update(context);
             Vertices.SetVSResource(context, 0);
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
             context.Draw(Vertices.CurrentCount, 0);
 
 
 
             //linestrip for arcs and circles
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineStrip;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineStrip);
 
             Vector3 sdir = Vector3.Normalize(camrel);
             //if (cam.IsMapView || cam.IsOrthographic)
@@ -419,7 +419,7 @@ namespace CodeWalker.Rendering
             UnbindResources(context);
         }
 
-        public void DrawScaleWidget(DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size, WidgetAxis selax)
+        public void DrawScaleWidget(ID3D11DeviceContext context, Camera cam, Vector3 camrel, Quaternion ori, float size, WidgetAxis selax)
         {
             SetShader(context);
             SetInputLayout(context, VertexType.Default);
@@ -495,7 +495,7 @@ namespace CodeWalker.Rendering
             Vertices.SetVSResource(context, 0);
 
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.LineList;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
             context.Draw(Vertices.CurrentCount, 0);
 
 
@@ -587,7 +587,7 @@ namespace CodeWalker.Rendering
             Vertices.Update(context);
             Vertices.SetVSResource(context, 0);
 
-            context.InputAssembler.PrimitiveTopology = SharpDX.Direct3D.PrimitiveTopology.TriangleList;
+            context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);
             context.Draw(Vertices.CurrentCount, 0);
 
 

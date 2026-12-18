@@ -1,16 +1,12 @@
 ﻿using SharpDX;
-using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Resource = SharpDX.Direct3D11.Resource;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
 using CodeWalker.World;
 using CodeWalker.Properties;
 
@@ -18,12 +14,12 @@ namespace CodeWalker.Rendering
 {
     public class Shadowmap
     {
-        Texture2D DepthTexture;
-        SamplerState DepthTextureSS;
-        ShaderResourceView DepthTextureSRV;
-        DepthStencilView DepthTextureDSV;
-        RasterizerState DepthRenderRS;
-        DepthStencilState DepthRenderDS;
+        ID3D11Texture2D DepthTexture;
+        ID3D11SamplerState DepthTextureSS;
+        ID3D11ShaderResourceView DepthTextureSRV;
+        ID3D11DepthStencilView DepthTextureDSV;
+        ID3D11RasterizerState DepthRenderRS;
+        ID3D11DepthStencilState DepthRenderDS;
         ViewportF DepthRenderVP;
         GpuVarsBuffer<ShadowmapVars> ShadowVars;
         RenderTargetSwitch RTS = new RenderTargetSwitch();
@@ -35,6 +31,25 @@ namespace CodeWalker.Rendering
         public int CascadeCount;
         int PCFSize;
         float PCFOffset;
+        /// <summary>The shadow filter's reach in texels (1 = default); the game look widens it at night (dir_shadow_softness).</summary>
+        public float FilterRadius = 1.0f;
+
+        /// <summary>
+        /// A square PCF kernel that reaches radius texels from the centre: odd size, the step between samples at most 2 texels
+        /// (each comparison sample is bilinear, 2 texels wide, so a bigger step would leave gaps: banded edges). Radius 1 = 3x3, step 1.
+        /// </summary>
+        public static (int size, float step) PcfKernel(float radius)
+        {
+            radius = Math.Max(radius, 1e-3f);
+            int half = Math.Max(1, (int)Math.Ceiling(radius / 2.0f - 1e-5f));
+            return (half * 2 + 1, radius / half);
+        }
+
+        /// <summary>How far from a cascade's edge (in texture coordinates) a pixel must be for a filter of this reach to stay inside it.</summary>
+        public static float BorderPadding(float reach, float textureSize)
+        {
+            return Math.Max(reach, 1.0f) / textureSize;
+        }
         float BlurBetweenCascades;
         Vector3 WorldMin;
         Vector3 WorldMax;
@@ -58,7 +73,7 @@ namespace CodeWalker.Rendering
             }
         }
 
-        public Shadowmap(Device device)
+        public Shadowmap(ID3D11Device device)
         {
             TextureSize = 1024; //todo: make this a setting...
             CascadeCount = Math.Min(Settings.Default.ShadowCascades, 8);// 6; //use setting
@@ -70,7 +85,7 @@ namespace CodeWalker.Rendering
 
 
             DepthTexture = DXUtility.CreateTexture2D(device, TextureSize* CascadeCount, TextureSize, 1, 1, Format.R32_Typeless, 1, 0, ResourceUsage.Default, BindFlags.DepthStencil | BindFlags.ShaderResource, 0, 0);
-            DepthTextureSS = DXUtility.CreateSamplerState(device, TextureAddressMode.Border, new Color4(0.0f), Comparison.Less, Filter.ComparisonMinMagLinearMipPoint, 0, 0.0f, 0.0f, 0.0f);
+            DepthTextureSS = DXUtility.CreateSamplerState(device, TextureAddressMode.Border, new Color4(0.0f), ComparisonFunction.Less, Filter.ComparisonMinMagLinearMipPoint, 0, 0.0f, 0.0f, 0.0f);
             DepthTextureSRV = DXUtility.CreateShaderResourceView(device, DepthTexture, Format.R32_Float, ShaderResourceViewDimension.Texture2D, 1, 0, 0, 0);
             DepthTextureDSV = DXUtility.CreateDepthStencilView(device, DepthTexture, Format.D32_Float, DepthStencilViewDimension.Texture2D);
 
@@ -155,7 +170,7 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void BeginUpdate(DeviceContext context, Camera cam, Vector3 lightDir, List<RenderableGeometryInst> items)
+        public void BeginUpdate(ID3D11DeviceContext context, Camera cam, Vector3 lightDir, List<RenderableGeometryInst> items)
         {
             //items should be potential shadow casters.
 
@@ -326,27 +341,27 @@ namespace CodeWalker.Rendering
 
             context.ClearDepthStencilView(DepthTextureDSV, DepthStencilClearFlags.Depth, 1.0f, 0);
             // Set a null render target so as not to render color.
-            context.OutputMerger.SetRenderTargets(DepthTextureDSV, (RenderTargetView)null);
+            context.OMSetRenderTargets((ID3D11RenderTargetView)null, DepthTextureDSV);
 
-            context.OutputMerger.SetDepthStencilState(DepthRenderDS);
+            context.OMSetDepthStencilState(DepthRenderDS);
 
-            context.Rasterizer.State = DepthRenderRS;
+            context.RSSetState(DepthRenderRS);
 
         }
 
-        public void BeginDepthRender(DeviceContext context, int cascadeIndex)
+        public void BeginDepthRender(ID3D11DeviceContext context, int cascadeIndex)
         {
             ShadowmapCascade cascade = Cascades[cascadeIndex];
 
-            context.Rasterizer.SetViewport(cascade.DepthRenderVP);
+            context.RSSetViewport(cascade.DepthRenderVP);
         }
 
-        public void EndUpdate(DeviceContext context)
+        public void EndUpdate(ID3D11DeviceContext context)
         {
             RTS.Reset(context);
         }
 
-        public void SetFinalRenderResources(DeviceContext context)
+        public void SetFinalRenderResources(ID3D11DeviceContext context)
         {
 
             ShadowVars.Vars.CamScenePos = new Vector4(SceneCamPos, 0.0f); //in shadow scene coords
@@ -370,14 +385,21 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.CascadeCount = CascadeCount;
             ShadowVars.Vars.CascadeVisual = 0;
 
-            ShadowVars.Vars.PCFLoopStart = (PCFSize) / -2;
-            ShadowVars.Vars.PCFLoopEnd = (PCFSize) / 2 + 1;
+            int pcfSize = PCFSize;
+            float pcfStep = 1.0f, pcfReach = 1.0f;
+            if (FilterRadius > 1.0f) //the game look's softer shadows: more samples, so no gaps and no reading past the cascade
+            {
+                var k = PcfKernel(FilterRadius);
+                pcfSize = k.size; pcfStep = k.step; pcfReach = FilterRadius;
+            }
+            ShadowVars.Vars.PCFLoopStart = (pcfSize) / -2;
+            ShadowVars.Vars.PCFLoopEnd = (pcfSize) / 2 + 1;
 
 
             // The border padding values keep the pixel shader from reading the borders during PCF filtering.
             float txs = (float)TextureSize;
-            ShadowVars.Vars.BorderPaddingMax = (txs - 1.0f) / txs;
-            ShadowVars.Vars.BorderPaddingMin = 1.0f / txs;
+            ShadowVars.Vars.BorderPaddingMax = 1.0f - BorderPadding(pcfReach, txs);
+            ShadowVars.Vars.BorderPaddingMin = BorderPadding(pcfReach, txs);
 
             ShadowVars.Vars.Bias = PCFOffset;
             ShadowVars.Vars.BlurBetweenCascades = BlurBetweenCascades;
@@ -385,6 +407,7 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.TexelSize = 1.0f / txs;
             ShadowVars.Vars.TexelSizeX = ShadowVars.Vars.TexelSize / (float)CascadeCount;
             ShadowVars.Vars.ShadowMaxDistance = maxShadowDistance;
+            ShadowVars.Vars.PCFStepScale = pcfStep;
 
             ShadowVars.Update(context);
 
@@ -393,12 +416,12 @@ namespace CodeWalker.Rendering
 
         }
 
-        public void SetBuffers(DeviceContext context)
+        public void SetBuffers(ID3D11DeviceContext context)
         {
-            context.VertexShader.SetConstantBuffer(1, ShadowVars.Buffer); //todo: set resource slots
-            context.PixelShader.SetConstantBuffer(1, ShadowVars.Buffer);
-            context.PixelShader.SetShaderResource(1, DepthTextureSRV);
-            context.PixelShader.SetSampler(1, DepthTextureSS);
+            context.VSSetConstantBuffer(1, ShadowVars.Buffer); //todo: set resource slots
+            context.PSSetConstantBuffer(1, ShadowVars.Buffer);
+            context.PSSetShaderResource(1, DepthTextureSRV);
+            context.PSSetSampler(1, DepthTextureSS);
         }
 
 
@@ -837,6 +860,10 @@ namespace CodeWalker.Rendering
         public float TexelSize;
         public float TexelSizeX;
         public float ShadowMaxDistance;
+        public float PCFStepScale;
+        public float Pad0;
+        public float Pad1;
+        public float Pad2;
     }
 
     public struct ShadowmapVarsCascadeData

@@ -1,6 +1,6 @@
 ﻿using CodeWalker.Properties;
 using SharpDX;
-using SharpDX.XInput;
+using Vortice.XInput;
 using System;
 using System.Collections.Specialized;
 using System.Windows.Forms;
@@ -8,6 +8,18 @@ using System.Windows.Forms;
 namespace CodeWalker
 {
 
+
+
+    //SharpDX had a Controller object per XInput slot; Vortice.XInput is a static API, this keeps the old shape
+    public enum UserIndex { One = 0, Two = 1, Three = 2, Four = 3 }
+    public class Controller
+    {
+        private readonly uint index;
+        public Controller(UserIndex i) { index = (uint)i; }
+        public bool IsConnected { get { return XInput.GetState(index, out _); } }
+        public State GetState() { XInput.GetState(index, out var s); return s; }
+        public bool GetState(out State s) { return XInput.GetState(index, out s); }
+    }
 
 
     public class InputManager
@@ -241,11 +253,11 @@ namespace CodeWalker
             float rt = Math.Max((gp.RightTrigger - tt) / trng, 0);
             return new Vector2(lt, rt);
         }
-        public bool ControllerButtonPressed(GamepadButtonFlags b)
+        public bool ControllerButtonPressed(GamepadButtons b)
         {
             return ((xbcontrollerstate.Gamepad.Buttons & b) != 0);
         }
-        public bool ControllerButtonJustPressed(GamepadButtonFlags b)
+        public bool ControllerButtonJustPressed(GamepadButtons b)
         {
             return (((xbcontrollerstate.Gamepad.Buttons & b) != 0) && ((xbcontrollerstateprev.Gamepad.Buttons & b) == 0));
         }

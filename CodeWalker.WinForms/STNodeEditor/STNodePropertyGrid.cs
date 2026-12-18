@@ -756,7 +756,7 @@ namespace ST.Library.UI.NodeEditor
         protected virtual void OnProcessInfoMouseDown(MouseEventArgs e) {
             try {
                 if (m_rect_link.Contains(e.Location)) {
-                    System.Diagnostics.Process.Start(m_node_attribute.Link);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(m_node_attribute.Link) { UseShellExecute = true });
                 } else if (m_rect_help.Contains(e.Location)) {
                     STNodeAttribute.ShowHelp(m_type);
                 }

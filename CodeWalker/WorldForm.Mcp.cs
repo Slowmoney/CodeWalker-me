@@ -382,6 +382,7 @@ namespace CodeWalker
                     { "no_sun", S("boolean", "Turn the sun / moon light off or on") },
                 }), a => McpRenderMode(a));
 
+            RegisterRenderLookMcp(mcp);
             McpFileTools.Register(mcp, () => gameFileCache);
         }
 

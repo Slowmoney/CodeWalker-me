@@ -13,7 +13,7 @@ cbuffer VSEntityVars : register(b2)
     uint HasSkeleton;
     uint HasTransforms;
     uint TintPaletteIndex;
-    uint Pad1;
+    uint IsInterior; //the game look only (else 0): passed on in Shadows.w for the G-buffer
     float3 Scale;
     uint IsInstanced;
 }

@@ -1,8 +1,8 @@
 ﻿using CodeWalker.GameFiles;
 
 using SharpDX;
-using SharpDX.Multimedia;
-using SharpDX.XAudio2;
+using Vortice.Multimedia;
+using Vortice.XAudio2;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -27,10 +27,11 @@ namespace CodeWalker.Utils
         private bool stop;
         private Random rnd = new Random();
 
-        private XAudio2 xAudio2;
-        private MasteringVoice masteringVoice;
+        private IXAudio2 xAudio2;
+        private IXAudio2MasteringVoice masteringVoice;
         private WaveFormat waveFormat;
-        private SourceVoice sourceVoice;
+        private IXAudio2SourceVoice sourceVoice;
+        private readonly Queue<AudioBuffer> submitted = new Queue<AudioBuffer>(); //native copies, freed when played
         private bool disposed;
 
         public event EventHandler Stopped;
@@ -38,11 +39,12 @@ namespace CodeWalker.Utils
 
         public Synthesizer()
         {
-            xAudio2 = new XAudio2();
-            masteringVoice = new MasteringVoice(xAudio2);
+            xAudio2 = XAudio2.XAudio2Create();
+            masteringVoice = xAudio2.CreateMasteringVoice();
             waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 1);
-            sourceVoice = new SourceVoice(xAudio2, waveFormat);
+            sourceVoice = xAudio2.CreateSourceVoice(waveFormat, true);
             sourceVoice.BufferStart += _ => SubmitNextFrame();
+            sourceVoice.BufferEnd += _ => { lock (submitted) { if (submitted.Count > 0) submitted.Dequeue().Dispose(); } };
         }
 
         public void Dispose()
@@ -53,6 +55,7 @@ namespace CodeWalker.Utils
             sourceVoice.Dispose();
             masteringVoice.Dispose();
             xAudio2.Dispose();
+            lock (submitted) { while (submitted.Count > 0) submitted.Dequeue().Dispose(); }
 
             disposed = true;
         }
@@ -95,13 +98,8 @@ namespace CodeWalker.Utils
             var bufferIndex = Synth.OutputsIndices[0];
             if ((bufferIndex < 0) || (bufferIndex >= Buffers.Length)) bufferIndex = 0;
 
-            var audioDataStream = DataStream.Create(Buffers[bufferIndex], true, false);
-            var audioBuffer = new AudioBuffer
-            {
-                Stream = audioDataStream,
-                AudioBytes = (int)audioDataStream.Length,
-                Flags = BufferFlags.EndOfStream,
-            };
+            var audioBuffer = AudioBuffer.Create(Buffers[bufferIndex], BufferFlags.EndOfStream); //copies into native memory
+            lock (submitted) { submitted.Enqueue(audioBuffer); }
             sourceVoice.SubmitSourceBuffer(audioBuffer, null);
         }
 

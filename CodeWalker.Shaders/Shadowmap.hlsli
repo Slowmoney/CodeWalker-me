@@ -26,6 +26,10 @@ cbuffer ShadowmapVars : register(b1)
     float TexelSize;
     float TexelSizeX;
     float ShadowMaxDistance; //2000 or so
+    float PCFStepScale; //1 = the default filter; the game look widens it by dir_shadow_softness
+    float ShadowPad0;
+    float ShadowPad1;
+    float ShadowPad2;
 };
 
 
@@ -68,8 +72,8 @@ void ShadowmapCalculatePCFPercentLit(in float4 vShadowTexCoord,
             //fPercentLit += Depthmap.SampleLevel(DepthmapSS,
             fPercentLit += Depthmap.SampleCmpLevelZero(DepthmapSS,
                 float2(
-                    vShadowTexCoord.x + (((float)x) * TexelSizeX),
-                    vShadowTexCoord.y + (((float)y) * TexelSize)//,
+                    vShadowTexCoord.x + (((float)x) * TexelSizeX * PCFStepScale),
+                    vShadowTexCoord.y + (((float)y) * TexelSize * PCFStepScale)//,
                     ), depthcompare);
                     //fCascade
                     //), 0).r > depthcompare ? 1.0 : 0.0;// , depthcompare);//== 1.0)?1:0;//

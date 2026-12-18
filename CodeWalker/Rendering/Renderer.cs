@@ -2,7 +2,7 @@ using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -21,12 +21,28 @@ namespace CodeWalker.Rendering
 
         private DXManager dxman = new DXManager();
         public DXManager DXMan { get { return dxman; } }
-        private Device currentdevice;
-        public Device Device { get { return currentdevice; } }
+        private ID3D11Device currentdevice;
+        public ID3D11Device Device { get { return currentdevice; } }
         private object rendersyncroot = new object();
         public object RenderSyncRoot { get { return rendersyncroot; } }
 
         public ShaderManager shaders;
+        /// <summary>The game look needs deferred shading and HDR: while set, both are kept on every frame (survives ReloadShaders and settings loads).</summary>
+        public bool ForceDeferredHdr = false;
+        /// <summary>The render look settings (set by the world view); the game look reads the timecycle with them each frame.</summary>
+        public RenderLookSettings Look;
+        /// <summary>The «Ray» mode (made when the mode is first chosen; its D3D12 side is freed when the mode is left).</summary>
+        public Ray.RayRenderer Ray;
+        /// <summary>Where the Ray scene gets the water quads from (the world view sets it; null = no water).</summary>
+        public Func<IReadOnlyList<WaterQuad>> RayWaterSource;
+        internal RenderLodManager RayLods => LodManager;
+        internal GameFileCache RayGameFiles => gameFileCache;
+        /// <summary>Whether the world view would draw this entity at all (time-of-day archetypes, proxies).</summary>
+        internal bool RayIncludes(YmapEntityDef ent) => RenderIsEntityFinalRender(ent);
+        /// <summary>Whether the world view draws this model (reflection/shadow proxies only with "show proxies").</summary>
+        internal bool RayModelIncluded(RenderableModel model) => RenderIsModelFinalRender(model) || renderproxies;
+        /// <summary>The window shows the Ray picture: the D3D11 scene, overlays and widgets are not drawn.</summary>
+        public bool RayActive => (Look != null) && (Look.Mode == RenderLookMode.Ray) && (Ray != null) && Ray.Supported;
 
         public Camera camera;
 
@@ -36,7 +52,7 @@ namespace CodeWalker.Rendering
         private float fcelapsed = 0.0f;
         private int fps = 0;
 
-        private DeviceContext context;
+        private ID3D11DeviceContext context;
 
 
         public float timeofday = 12.0f;
@@ -212,7 +228,7 @@ namespace CodeWalker.Rendering
             dxman.Start();
         }
 
-        public void DeviceCreated(Device device, int width, int height)
+        public void DeviceCreated(ID3D11Device device, int width, int height)
         {
             currentdevice = device;
 
@@ -230,6 +246,9 @@ namespace CodeWalker.Rendering
 
         public void DeviceDestroyed()
         {
+            Ray?.Dispose();
+            Ray = null;
+
             renderableCache.OnDeviceDestroyed();
 
             markerquad.Dispose();
@@ -258,6 +277,56 @@ namespace CodeWalker.Rendering
         }
 
 
+        /// <summary>The game look's final pass constants for this frame (null in the default look).</summary>
+        private void UpdateGameLook()
+        {
+            var hdrpp = shaders?.HDR;
+            if (hdrpp == null) return;
+            if ((Look == null) || (Look.Mode != RenderLookMode.Game) || (weather == null) || !weather.Inited)
+            {
+                hdrpp.GameLook = null;
+                return;
+            }
+            Func<string, float> tc = weather.GetLookValue;
+            float ev = GameLookParams.ExposureEV(hdrpp.AverageLuminance, tc("postfx_exposure"), tc("postfx_exposure_min"), tc("postfx_exposure_max"));
+            var v = GameLookParams.Compute(tc, Look, ev);
+            v.NoiseParams.Z = (float)(currentRealTime % 1000.0);
+            hdrpp.GameLook = v;
+        }
+
+        /// <summary>Makes the Ray renderer when the mode is chosen and frees its D3D12 side when the mode is left.</summary>
+        private void UpdateRayMode()
+        {
+            bool want = (Look != null) && (Look.Mode == RenderLookMode.Ray) && (currentdevice != null);
+            if (want)
+            {
+                if (Ray == null) Ray = new Ray.RayRenderer(currentdevice);
+                Ray.Settings = Look.Ray;
+            }
+            else if (Ray != null)
+            {
+                Ray.Release();
+            }
+        }
+
+        private Ray.RaySceneInput RayInput()
+        {
+            return new Ray.RaySceneInput
+            {
+                Centre = camera.Position,
+                Radius = Look.Ray.Radius,
+                TimeOfDay = timeofday,
+                Weather = weathertype ?? "",
+                SunDir = globalLights.CurrentSunDir,
+                MoonDir = globalLights.CurrentMoonDir,
+                MoonPhase = 1,
+                ShowInteriors = renderinteriors,
+                ShowProps = renderentities,
+                ShowWater = true,
+                WaterQuads = RayWaterSource?.Invoke(),
+            };
+        }
+
         public void Update(float elapsed, int mouseX, int mouseY)
         {
             framecount++;
@@ -273,6 +342,14 @@ namespace CodeWalker.Rendering
             currentElapsedTime = elapsed;
 
 
+
+            if (ForceDeferredHdr && (shaders != null))
+            {
+                shaders.deferred = true;
+                shaders.hdr = true;
+            }
+            UpdateGameLook();
+            UpdateRayMode();
 
             UpdateTimeOfDay(elapsed);
 
@@ -293,7 +370,7 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void BeginRender(DeviceContext ctx)
+        public void BeginRender(ID3D11DeviceContext ctx)
         {
             context = ctx;
 
@@ -335,6 +412,8 @@ namespace CodeWalker.Rendering
 
         public void RenderSkyAndClouds()
         {
+            if (RayActive) return;
+
             RenderSky();
 
             RenderClouds();
@@ -344,6 +423,8 @@ namespace CodeWalker.Rendering
 
         public void RenderQueued()
         {
+            if (RayActive) return; //the queues are cleared at the next BeginFrame
+
             shaders.RenderQueued(context, camera, currentWindVec);
 
             RenderSkeletons();
@@ -351,6 +432,17 @@ namespace CodeWalker.Rendering
 
         public void RenderFinalPass()
         {
+            if (RayActive)
+            {
+                var bb = dxman.backbuffer.Description;
+                Ray.Frame(context, camera, RayInput(), (int)bb.Width, (int)bb.Height, this);
+                if (Ray.Supported && (Ray.OutputSRV != null))
+                {
+                    shaders.RenderRayOutput(context, Ray.OutputSRV);
+                    return;
+                }
+                //it failed this frame (Supported is now false): the next frame draws the normal look
+            }
             shaders.RenderFinalPass(context);
         }
 
@@ -643,6 +735,25 @@ namespace CodeWalker.Rendering
             globalLights.Params.LightNaturalAmbDown = (rendernaturalambientlight && !only) ? lightnaturaldowncolour : Color4.Black;
             globalLights.Params.LightArtificialAmbUp = (renderartificialambientlight && !only) ? lightartificialupcolour : Color4.Black;
             globalLights.Params.LightArtificialAmbDown = (renderartificialambientlight && !only) ? lightartificialdowncolour : Color4.Black;
+            globalLights.Look = null;
+            if ((Look != null) && (Look.Mode == RenderLookMode.Game) && (weather != null) && weather.Inited)
+            {
+                //the game look: the same direction, the game's colours (GameLookLighting); the debug switches still apply
+                var g = GameLookLighting.Compute(weather.GetLookValue, lightdir, Look.ShadowSoftness);
+                g.AoQuality = Look.Ao;
+                var p = g.Params;
+                if (nosun || only) p.LightDirColour = Color4.Black;
+                if (only) p.LightDirAmbColour = Color4.Black;
+                if (!rendernaturalambientlight || only) { p.LightNaturalAmbUp = Color4.Black; p.LightNaturalAmbDown = Color4.Black; }
+                if (!renderartificialambientlight || only)
+                {
+                    p.LightArtificialAmbUp = Color4.Black; p.LightArtificialAmbDown = Color4.Black;
+                    g.ArtificialIntUp = Vector4.Zero; g.ArtificialIntDown = Vector4.Zero;
+                }
+                g.Params = p;
+                globalLights.Params = p;
+                globalLights.Look = g;
+            }
 
 
             if (shaders != null)
@@ -688,6 +799,7 @@ namespace CodeWalker.Rendering
 
         public void RenderMarkers(List<MapMarker> batch)
         {
+            if (RayActive) return;
 
             shaders.SetRasterizerMode(context, RasterizerMode.SolidDblSided); //hmm they are backwards
             shaders.SetDepthStencilMode(context, markerdepthclip ? DepthStencilMode.Enabled : DepthStencilMode.DisableAll);
@@ -718,6 +830,7 @@ namespace CodeWalker.Rendering
 
         public void RenderTransformWidget(TransformWidget widget)
         {
+            if (RayActive) return;
             var dsmode = DepthStencilMode.Enabled;
             if (widget.Mode == WidgetMode.Rotation)
             {
@@ -1318,6 +1431,7 @@ namespace CodeWalker.Rendering
 
         public void RenderSelectionGeometry(MapSelectionMode mode)
         {
+            if (RayActive) return;
 
             bool clip = true;
             switch (mode)
@@ -1437,6 +1551,7 @@ namespace CodeWalker.Rendering
 
         public void RenderBounds(MapSelectionMode mode)
         {
+            if (RayActive) return;
             //immediately render the entity bounding boxes/spheres - depending on boundsmode
 
             bool clip = renderboundsclip;
@@ -2032,6 +2147,12 @@ namespace CodeWalker.Rendering
             ArchetypeRenderables.Clear();
             RequiredParents.Clear();
             RenderEntities.Clear();
+
+            if (RayActive) //the Ray scene is gathered on its own (nothing is drawn or picked in D3D11)
+            {
+                Scene?.PublishCamera(camera); //the LOD tree it is gathered from still follows the camera
+                return;
+            }
 
             //the scene thread already walked the LOD tree for the camera
             if (snap != null)
@@ -3819,6 +3940,7 @@ namespace CodeWalker.Rendering
                 rginst.Inst.Radius = radius;
                 rginst.Inst.Distance = distance;
                 rginst.Inst.CastShadow = castshadow;
+                rginst.Inst.IsInterior = (entity?.MloParent != null);
 
 
                 RenderableModel[] models = isselected ? rndbl.AllModels : rndbl.HDModels;
@@ -4361,6 +4483,102 @@ namespace CodeWalker.Rendering
             var extraTexDict = (drawable.Owner as YptFile)?.PtfxList?.TextureDictionary;
             if (extraTexDict == null) extraTexDict = txdExtra;
 
+            ResolveTxdLists(rndbl, arche, texDict, renderhdtextures);
+
+            bool alltexsloaded = true;
+
+
+            for (int mi = 0; mi < rndbl.AllModels.Length; mi++)
+            {
+                var model = rndbl.AllModels[mi];
+
+                if (!RenderIsModelFinalRender(model) && !renderproxies)
+                {
+                    continue; //filter out reflection proxy models...
+                }
+
+
+                foreach (var geom in model.Geometries)
+                {
+                    if (geom.Textures != null)
+                    {
+                        for (int i = 0; i < geom.Textures.Length; i++)
+                        {
+                            if (diffOverride != null)
+                            {
+                                var texParamHash = (i < geom.TextureParamHashes?.Length) ? geom.TextureParamHashes[i] : 0;
+                                if (texParamHash == ShaderParamNames.DiffuseSampler)
+                                {
+                                    geom.Textures[i] = diffOverride;
+                                }
+                            }
+
+                            var ttex = ResolveTexture(rndbl, drawable, extraTexDict, geom, i, ref alltexsloaded);
+                            RenderableTexture rdtex = null;
+                            if (ttex != null) //ensure renderable texture
+                            {
+                                rdtex = renderableCache.GetRenderableTexture(ttex);
+                            }
+                            geom.RenderableTextures[i] = rdtex;
+
+                            RenderableTexture rhdtex = null;
+                            if (renderhdtextures)
+                            {
+                                var hdtex = ResolveHDTexture(rndbl, geom, i);
+                                if (hdtex != null)
+                                {
+                                    rhdtex = renderableCache.GetRenderableTexture(hdtex);
+                                }
+                            }
+                            geom.RenderableTexturesHD[i] = rhdtex;
+                        }
+                    }
+                }
+            }
+
+
+            rndbl.AllTexturesLoaded = alltexsloaded;
+
+
+            return rndbl;
+        }
+
+        /// <summary>
+        /// The CPU half of TryGetRenderable, for the Ray mode: the textures of the given geometries of rndbl, looked up in the
+        /// archetype's txd hierarchy (the HD one when hd is set and it has the texture). No D3D11 textures are made. allLoaded is
+        /// false while a dictionary is still loading.
+        /// </summary>
+        public Texture[][] ResolveGeometryTextures(Renderable rndbl, Archetype arche, IReadOnlyList<RenderableGeometry> geoms, bool hd, out bool allLoaded)
+        {
+            var drawable = rndbl.Key;
+            MetaHash texDict = (arche != null) ? arche.TextureDict.Hash : 0;
+            var extraTexDict = (drawable?.Owner as YptFile)?.PtfxList?.TextureDictionary;
+            //a hierarchy still loading isn't kept (SDtxds is dropped), so its lookups find nothing yet: not final
+            allLoaded = ResolveTxdLists(rndbl, arche, texDict, hd);
+            var res = new Texture[geoms.Count][];
+            for (int g = 0; g < geoms.Count; g++)
+            {
+                var geom = geoms[g];
+                int n = geom.Textures?.Length ?? 0;
+                var arr = new Texture[n];
+                for (int i = 0; i < n; i++)
+                {
+                    var tex = ResolveTexture(rndbl, drawable, extraTexDict, geom, i, ref allLoaded);
+                    if (hd)
+                    {
+                        var hdtex = ResolveHDTexture(rndbl, geom, i);
+                        if (hdtex != null) tex = hdtex;
+                    }
+                    arr[i] = tex;
+                }
+                res[g] = arr;
+            }
+            return res;
+        }
+
+        /// <summary>Caches the renderable's SD (and, when hd is set, HD) txd hierarchies; dropped again while any of them is still loading (then false).</summary>
+        private bool ResolveTxdLists(Renderable rndbl, Archetype arche, MetaHash texDict, bool hd)
+        {
             bool txdsAllLoaded = true;
 
             //project gtxd.meta relationships changed since this hierarchy was cached - rebuild it
@@ -4376,7 +4594,7 @@ namespace CodeWalker.Rendering
             //turn up later, so the hierarchy is built again every frame instead of being remembered
             bool liteTxds = !gameFileCache.IsInited;
             bool cacheSD = (rndbl.SDtxds == null) || rndbl.TxdsRefresh; //(once the full cache is there, the lite lists are rebuilt one last time)
-            bool cacheHD = (renderhdtextures && ((rndbl.HDtxds == null) || rndbl.TxdsRefresh));
+            bool cacheHD = (hd && ((rndbl.HDtxds == null) || rndbl.TxdsRefresh));
             if (cacheSD || cacheHD)
             {
                 //cache the txd hierarchies for this renderable
@@ -4476,179 +4694,124 @@ namespace CodeWalker.Rendering
                     rndbl.HDtxds = null;
                 }
             }
+            return txdsAllLoaded;
+        }
 
-
-
-
-
-            bool alltexsloaded = true;
-
-
-            for (int mi = 0; mi < rndbl.AllModels.Length; mi++)
+        /// <summary>The texture in slot i of the geometry: looked up in the txd hierarchy when the slot only holds a reference (and kept in the slot once found); null while it can't be had yet.</summary>
+        private Texture ResolveTexture(Renderable rndbl, DrawableBase drawable, TextureDictionary extraTexDict, RenderableGeometry geom, int i, ref bool alltexsloaded)
+        {
+            var tex = geom.Textures[i];
+            var ttex = tex as Texture;
+            Texture dtex = null;
+            if ((tex != null) && (ttex == null))
             {
-                var model = rndbl.AllModels[mi];
-
-                if (!RenderIsModelFinalRender(model) && !renderproxies)
+                //TextureRef means this RenderableTexture needs to be loaded from texture dict...
+                if (extraTexDict != null) //for ypt files, first try the embedded tex dict..
                 {
-                    continue; //filter out reflection proxy models...
+                    dtex = extraTexDict.Lookup(tex.NameHash);
                 }
 
-
-                foreach (var geom in model.Geometries)
+                if (dtex == null) //else //if (texDict != 0)
                 {
-                    if (geom.Textures != null)
+                    bool waitingforload = false;
+                    if (rndbl.SDtxds != null)
                     {
-                        for (int i = 0; i < geom.Textures.Length; i++)
+                        //check the SD texture hierarchy
+                        for (int j = 0; j < rndbl.SDtxds.Length; j++)
                         {
-                            if (diffOverride != null)
+                            var txd = rndbl.SDtxds[j];
+                            if (txd.Loaded)
                             {
-                                var texParamHash = (i < geom.TextureParamHashes?.Length) ? geom.TextureParamHashes[i] : 0;
-                                if (texParamHash == ShaderParamNames.DiffuseSampler)
+                                dtex = txd.TextureDict?.Lookup(tex.NameHash);
+                            }
+                            else
+                            {
+                                txd = gameFileCache.GetYtd(txd.Key.Hash);//keep trying to load it - sometimes resuests can get lost (!)
+                                waitingforload = true;
+                            }
+                            if (dtex != null) break;
+                        }
+
+                        if (waitingforload)
+                        {
+                            alltexsloaded = false;
+                        }
+                    }
+
+                    if ((dtex == null) && (!waitingforload))
+                    {
+                        //not present in dictionary... check already loaded texture dicts... (maybe resident?)
+                        var ytd2 = gameFileCache.TryGetTextureDictForTexture(tex.NameHash);
+                        if (ytd2 != null)
+                        {
+                            if (ytd2.Loaded)
+                            {
+                                if (ytd2.TextureDict != null)
                                 {
-                                    geom.Textures[i] = diffOverride;
+                                    dtex = ytd2.TextureDict.Lookup(tex.NameHash);
                                 }
                             }
-
-                            var tex = geom.Textures[i];
-                            var ttex = tex as Texture;
-                            Texture dtex = null;
-                            RenderableTexture rdtex = null;
-                            if ((tex != null) && (ttex == null))
+                            else
                             {
-                                //TextureRef means this RenderableTexture needs to be loaded from texture dict...
-                                if (extraTexDict != null) //for ypt files, first try the embedded tex dict..
-                                {
-                                    dtex = extraTexDict.Lookup(tex.NameHash);
-                                }
+                                alltexsloaded = false;
+                            }
+                        }
 
-                                if (dtex == null) //else //if (texDict != 0)
-                                {
-                                    bool waitingforload = false;
-                                    if (rndbl.SDtxds != null)
-                                    {
-                                        //check the SD texture hierarchy
-                                        for (int j = 0; j < rndbl.SDtxds.Length; j++)
-                                        {
-                                            var txd = rndbl.SDtxds[j];
-                                            if (txd.Loaded)
-                                            {
-                                                dtex = txd.TextureDict?.Lookup(tex.NameHash);
-                                            }
-                                            else
-                                            {
-                                                txd = gameFileCache.GetYtd(txd.Key.Hash);//keep trying to load it - sometimes resuests can get lost (!)
-                                                waitingforload = true;
-                                            }
-                                            if (dtex != null) break;
-                                        }
+                        //else { } //couldn't find texture dict?
 
-                                        if (waitingforload)
-                                        {
-                                            alltexsloaded = false;
-                                        }
-                                    }
-
-                                    if ((dtex == null) && (!waitingforload))
-                                    {
-                                        //not present in dictionary... check already loaded texture dicts... (maybe resident?)
-                                        var ytd2 = gameFileCache.TryGetTextureDictForTexture(tex.NameHash);
-                                        if (ytd2 != null)
-                                        {
-                                            if (ytd2.Loaded)
-                                            {
-                                                if (ytd2.TextureDict != null)
-                                                {
-                                                    dtex = ytd2.TextureDict.Lookup(tex.NameHash);
-                                                }
-                                            }
-                                            else
-                                            {
-                                                alltexsloaded = false;
-                                            }
-                                        }
-
-                                        //else { } //couldn't find texture dict?
-
-                                        if ((dtex == null) && (ytd2 == null))// rndbl.SDtxds.Length == 0)//texture not found..
-                                        {
-                                            if (drawable.ShaderGroup?.TextureDictionary != null)//check any embedded texdict
-                                            {
-                                                dtex = drawable.ShaderGroup.TextureDictionary.Lookup(tex.NameHash);
-                                                if (dtex != null)
-                                                { } //this shouldn't really happen as embedded textures should already be loaded! (not as TextureRef)
-                                            }
-                                        }
-                                    }
-                                }
-
+                        if ((dtex == null) && (ytd2 == null))// rndbl.SDtxds.Length == 0)//texture not found..
+                        {
+                            if (drawable.ShaderGroup?.TextureDictionary != null)//check any embedded texdict
+                            {
+                                dtex = drawable.ShaderGroup.TextureDictionary.Lookup(tex.NameHash);
                                 if (dtex != null)
-                                {
-                                    geom.Textures[i] = dtex; //cache it for next time to avoid the lookup...
-                                    ttex = dtex;
-                                }
+                                { } //this shouldn't really happen as embedded textures should already be loaded! (not as TextureRef)
                             }
-
-
-                            if (ttex != null) //ensure renderable texture
-                            {
-                                rdtex = renderableCache.GetRenderableTexture(ttex);
-                            }
-
-                            //if ((rdtex != null) && (rdtex.IsLoaded == false))
-                            //{
-                            //    alltexsloaded = false;
-                            //}
-
-
-                            geom.RenderableTextures[i] = rdtex;
-
-
-
-                            RenderableTexture rhdtex = null;
-                            if (renderhdtextures)
-                            {
-                                Texture hdtex = geom.TexturesHD[i];
-                                if (hdtex == null)
-                                {
-                                    //look for a replacement HD texture...
-                                    if (rndbl.HDtxds != null)
-                                    {
-                                        for (int j = 0; j < rndbl.HDtxds.Length; j++)
-                                        {
-                                            var txd = rndbl.HDtxds[j];
-                                            if (txd.Loaded)
-                                            {
-                                                hdtex = txd.TextureDict?.Lookup(tex.NameHash);
-                                            }
-                                            else
-                                            {
-                                                txd = gameFileCache.GetYtd(txd.Key.Hash);//keep trying to load it - sometimes resuests can get lost (!)
-                                            }
-                                            if (hdtex != null) break;
-                                        }
-                                    }
-                                    if (hdtex != null)
-                                    {
-                                        geom.TexturesHD[i] = hdtex;
-                                    }
-                                }
-                                if (hdtex != null)
-                                {
-                                    rhdtex = renderableCache.GetRenderableTexture(hdtex);
-                                }
-                            }
-                            geom.RenderableTexturesHD[i] = rhdtex;
-
                         }
                     }
                 }
+
+
+                if (dtex != null)
+                {
+                    geom.Textures[i] = dtex; //cache it for next time to avoid the lookup...
+                    ttex = dtex;
+                }
             }
+            return ttex;
+        }
 
+        /// <summary>The HD replacement for slot i of the geometry, from the HD txd hierarchy (kept in TexturesHD once found); null when there is none.</summary>
+        private Texture ResolveHDTexture(Renderable rndbl, RenderableGeometry geom, int i)
+        {
+            Texture hdtex = geom.TexturesHD[i];
+            var tex = geom.Textures[i];
+            if ((hdtex == null) && (tex != null))
+            {
+                //look for a replacement HD texture...
+                if (rndbl.HDtxds != null)
+                {
+                    for (int j = 0; j < rndbl.HDtxds.Length; j++)
+                    {
+                        var txd = rndbl.HDtxds[j];
+                        if (txd.Loaded)
+                        {
+                            hdtex = txd.TextureDict?.Lookup(tex.NameHash);
+                        }
+                        else
+                        {
+                            txd = gameFileCache.GetYtd(txd.Key.Hash);//keep trying to load it - sometimes resuests can get lost (!)
+                        }
+                        if (hdtex != null) break;
+                    }
+                }
 
-            rndbl.AllTexturesLoaded = alltexsloaded;
-
-
-            return rndbl;
+                if (hdtex != null)
+                {
+                    geom.TexturesHD[i] = hdtex;
+                }
+            }
+            return hdtex;
         }
 
 
@@ -4732,6 +4895,8 @@ namespace CodeWalker.Rendering
         private List<MetaHash> RemoveYmaps = new List<MetaHash>();
         public Dictionary<YmapEntityDef, YmapEntityDef> RootEntities = new Dictionary<YmapEntityDef, YmapEntityDef>();
         public List<YmapEntityDef> VisibleLeaves = new List<YmapEntityDef>();
+        /// <summary>Changes whenever ymaps enter or leave the tree (the Ray scene gathers again then).</summary>
+        public volatile int StructureVersion;
 
         public Dictionary<uint, YmapLODLight> LodLightsDict = new Dictionary<uint, YmapLODLight>();
         public HashSet<YmapEntityDef.LightInstance> VisibleLights = new HashSet<YmapEntityDef.LightInstance>();
@@ -4771,6 +4936,7 @@ namespace CodeWalker.Rendering
                     RemoveYmaps.Add(kvp.Key);
                 }
             }
+            if (RemoveYmaps.Count > 0) StructureVersion++;
             foreach (var remYmap in RemoveYmaps)
             {
                 var ymap = CurrentYmaps[remYmap];
@@ -4811,6 +4977,7 @@ namespace CodeWalker.Rendering
                 { continue; }
                 if (!CurrentYmaps.ContainsKey(kvp.Key))
                 {
+                    StructureVersion++;
                     CurrentYmaps.Add(kvp.Key, kvp.Value);
                     if (ymap.AllEntities != null)    // add this ymap's entities to the tree...
                     {
@@ -4923,6 +5090,66 @@ namespace CodeWalker.Rendering
         }
 
 
+
+        /// <summary>
+        /// For the Ray mode: the leaves of the LOD tree around a point, with the same LOD rules as UpdateVisibility but a sphere
+        /// instead of the camera frustum (what is behind the camera lights and shadows the frame too). Entities further than
+        /// hdRadius stay at their LOD level. Only reads the tree: VisibleLeaves and the entities' Distance are left alone.
+        /// </summary>
+        public void CollectLeavesInRadius(Vector3 centre, float radius, List<YmapEntityDef> outLeaves, float hdRadius = float.MaxValue)
+        {
+            foreach (var kvp in RootEntities)
+            {
+                var ent = kvp.Key;
+                if (!EntityVisibleAtMaxLodLevel(ent)) continue;
+                float dist = (ent.Position - centre).Length();
+                if (dist <= (ent.LodDist * LodDistMult))
+                {
+                    RecurseAddLeavesInRadius(ent, dist, centre, radius, hdRadius, outLeaves);
+                }
+            }
+        }
+
+        private void RecurseAddLeavesInRadius(YmapEntityDef ent, float dist, Vector3 centre, float radius, float hdRadius, List<YmapEntityDef> outLeaves)
+        {
+            var clist = (dist <= hdRadius) ? GetEntityChildrenAt(ent, dist, centre) : null;
+            if (clist != null)
+            {
+                var cnode = clist.First;
+                while (cnode != null)
+                {
+                    var child = cnode.Value;
+                    RecurseAddLeavesInRadius(child, (child.Position - centre).Length(), centre, radius, hdRadius, outLeaves);
+                    cnode = cnode.Next;
+                }
+            }
+            else
+            {
+                //the entity's box touches the sphere
+                var c = Vector3.Clamp(centre, ent.BBMin, ent.BBMax);
+                if ((c - centre).LengthSquared() <= radius * radius)
+                {
+                    outLeaves.Add(ent);
+                }
+            }
+        }
+
+        /// <summary>GetEntityChildren for a given point, with the distances kept locally.</summary>
+        private LinkedList<YmapEntityDef> GetEntityChildrenAt(YmapEntityDef ent, float dist, Vector3 centre)
+        {
+            if (!EntityChildrenVisibleAtMaxLodLevel(ent)) return null;
+            var clist = ent.LodManagerChildren;
+            if ((clist == null) || (clist.Count < ent._CEntityDef.numChildren)) return null;
+            if (dist <= (ent.ChildLodDist * LodDistMult)) return clist;
+            var cnode = clist.First;
+            while (cnode != null)
+            {
+                var child = cnode.Value;
+                if ((child.Position - centre).Length() <= (child.LodDist * LodDistMult)) return clist;
+                cnode = cnode.Next;
+            }
+            return null;
+        }
 
         private LinkedList<YmapEntityDef> GetEntityChildren(YmapEntityDef ent)
         {

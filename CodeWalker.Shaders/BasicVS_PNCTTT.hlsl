@@ -24,7 +24,7 @@ VS_OUTPUT main(VS_INPUT input, uint iid : SV_InstanceID)
     float4 lightspacepos;
     float shadowdepth = ShadowmapSceneDepth(opos, lightspacepos);
     output.LightShadow = lightspacepos;
-    output.Shadows = float4(shadowdepth, 0, 0, 0);
+    output.Shadows = float4(shadowdepth, 0, 0, (float)IsInterior);
 
     output.Position = cpos;
     output.CamRelPos = opos;

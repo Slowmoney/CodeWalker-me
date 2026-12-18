@@ -3,8 +3,8 @@ using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
-using SharpDX.XInput;
+using Vortice.Direct3D11;
+using Vortice.XInput;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -117,7 +117,7 @@ namespace CodeWalker
         }
 
 
-        public void InitScene(Device device)
+        public void InitScene(ID3D11Device device)
         {
             int width = ClientSize.Width;
             int height = ClientSize.Height;
@@ -168,7 +168,7 @@ namespace CodeWalker
                 count++;
             }
         }
-        public void RenderScene(DeviceContext context)
+        public void RenderScene(ID3D11DeviceContext context)
         {
             float elapsed = (float)frametimer.Elapsed.TotalSeconds;
             frametimer.Restart();
@@ -1055,7 +1055,7 @@ namespace CodeWalker
 
             if (Input.xbenable)
             {
-                //if (ControllerButtonJustPressed(GamepadButtonFlags.Start))
+                //if (ControllerButtonJustPressed(GamepadButtons.Start))
                 //{
                 //    SetControlMode(ControlMode == WorldControlMode.Free ? WorldControlMode.Ped : WorldControlMode.Free);
                 //}
@@ -1079,7 +1079,7 @@ namespace CodeWalker
                 movevec.X += Input.xblx;
                 movevec.Z -= Input.xbly;
                 moveSpeed *= (1.0f + (Math.Min(Math.Max(Input.xblt, 0.0f), 1.0f) * 15.0f)); //boost with left trigger
-                if (Input.ControllerButtonPressed(GamepadButtonFlags.A | GamepadButtonFlags.RightShoulder | GamepadButtonFlags.LeftShoulder))
+                if (Input.ControllerButtonPressed(GamepadButtons.A | GamepadButtons.RightShoulder | GamepadButtons.LeftShoulder))
                 {
                     moveSpeed *= 5.0f;
                 }
@@ -1118,8 +1118,8 @@ namespace CodeWalker
                 float zoom = 0.0f;
                 float zoomspd = s.XInputZoomSpeed;
                 float zoomamt = zoomspd * elapsed;
-                if (Input.ControllerButtonPressed(GamepadButtonFlags.DPadUp)) zoom += zoomamt;
-                if (Input.ControllerButtonPressed(GamepadButtonFlags.DPadDown)) zoom -= zoomamt;
+                if (Input.ControllerButtonPressed(GamepadButtons.DPadUp)) zoom += zoomamt;
+                if (Input.ControllerButtonPressed(GamepadButtons.DPadDown)) zoom -= zoomamt;
 
                 camera.ControllerZoom(zoom);
 
@@ -1172,7 +1172,7 @@ namespace CodeWalker
             }
         }
 
-        private void RenderGrid(DeviceContext context)
+        private void RenderGrid(ID3D11DeviceContext context)
         {
             if (!enableGrid) return;
 

@@ -1071,5 +1071,220 @@ namespace CodeWalker.Properties {
             }
         }
 
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("Default")]
+        public string RenderLookMode {
+            get {
+                return ((string)(this["RenderLookMode"]));
+            }
+            set {
+                this["RenderLookMode"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("Ultra")]
+        public string LookPostFx {
+            get {
+                return ((string)(this["LookPostFx"]));
+            }
+            set {
+                this["LookPostFx"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("High")]
+        public string LookAo {
+            get {
+                return ((string)(this["LookAo"]));
+            }
+            set {
+                this["LookAo"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.5")]
+        public float LookBrightness {
+            get {
+                return ((float)(this["LookBrightness"]));
+            }
+            set {
+                this["LookBrightness"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1")]
+        public float LookShadowSoftness {
+            get {
+                return ((float)(this["LookShadowSoftness"]));
+            }
+            set {
+                this["LookShadowSoftness"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string WeatherResourceFolder {
+            get {
+                return ((string)(this["WeatherResourceFolder"]));
+            }
+            set {
+                this["WeatherResourceFolder"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string TimecycleModifier {
+            get {
+                return ((string)(this["TimecycleModifier"]));
+            }
+            set {
+                this["TimecycleModifier"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("6")]
+        public int RayBounces {
+            get {
+                return ((int)(this["RayBounces"]));
+            }
+            set {
+                this["RayBounces"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1500")]
+        public float RayRadius {
+            get {
+                return ((float)(this["RayRadius"]));
+            }
+            set {
+                this["RayRadius"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool RayAutoExposure {
+            get {
+                return ((bool)(this["RayAutoExposure"]));
+            }
+            set {
+                this["RayAutoExposure"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("12")]
+        public float RayExposureEV {
+            get {
+                return ((float)(this["RayExposureEV"]));
+            }
+            set {
+                this["RayExposureEV"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1")]
+        public float RayLampScale {
+            get {
+                return ((float)(this["RayLampScale"]));
+            }
+            set {
+                this["RayLampScale"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1")]
+        public float RayEmissiveScale {
+            get {
+                return ((float)(this["RayEmissiveScale"]));
+            }
+            set {
+                this["RayEmissiveScale"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("12")]
+        public float RayBudgetMs {
+            get {
+                return ((float)(this["RayBudgetMs"]));
+            }
+            set {
+                this["RayBudgetMs"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0")]
+        public int RayMemoryMB {
+            get {
+                return ((int)(this["RayMemoryMB"]));
+            }
+            set {
+                this["RayMemoryMB"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.04")]
+        public float RayBloom {
+            get {
+                return ((float)(this["RayBloom"]));
+            }
+            set {
+                this["RayBloom"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("-1")]
+        public float RayHaze {
+            get {
+                return ((float)(this["RayHaze"]));
+            }
+            set {
+                this["RayHaze"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string RayCaptureFolder {
+            get {
+                return ((string)(this["RayCaptureFolder"]));
+            }
+            set {
+                this["RayCaptureFolder"] = value;
+            }
+        }
     }
 }

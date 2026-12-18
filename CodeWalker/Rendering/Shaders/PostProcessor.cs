@@ -3,15 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 using System.IO;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.DXGI;
+using Vortice.DXGI;
 using SharpDX.Mathematics.Interop;
 
 namespace CodeWalker.Rendering
@@ -114,16 +111,16 @@ namespace CodeWalker.Rendering
 
     public class PostProcessor
     {
-        ComputeShader ReduceTo1DCS;
-        ComputeShader ReduceTo0DCS;
-        ComputeShader LumBlendCS;
-        ComputeShader BloomFilterBPHCS;
-        ComputeShader BloomFilterVCS;
-        PixelShader CopyPixelsPS;
-        VertexShader FinalPassVS;
-        PixelShader FinalPassPS;
+        ID3D11ComputeShader ReduceTo1DCS;
+        ID3D11ComputeShader ReduceTo0DCS;
+        ID3D11ComputeShader LumBlendCS;
+        ID3D11ComputeShader BloomFilterBPHCS;
+        ID3D11ComputeShader BloomFilterVCS;
+        ID3D11PixelShader CopyPixelsPS;
+        ID3D11VertexShader FinalPassVS;
+        ID3D11PixelShader FinalPassPS;
         UnitQuad FinalPassQuad;
-        InputLayout FinalPassLayout;
+        ID3D11InputLayout FinalPassLayout;
         GpuVarsBuffer<PostProcessorReduceCSVars> ReduceCSVars;
         GpuVarsBuffer<PostProcessorLumBlendCSVars> LumBlendCSVars;
         GpuVarsBuffer<PostProcessorFilterBPHCSVars> FilterBPHCSVars;
@@ -141,9 +138,9 @@ namespace CodeWalker.Rendering
         GpuBuffer<Vector4> Bloom1;
         GpuTexture Bloom;
 
-        SamplerState SampleStatePoint;
-        SamplerState SampleStateLinear;
-        BlendState BlendState;
+        ID3D11SamplerState SampleStatePoint;
+        ID3D11SamplerState SampleStateLinear;
+        ID3D11BlendState BlendState;
         long WindowSizeVramUsage = 0;
         int Width = 0;
         int Height = 0;
@@ -152,6 +149,18 @@ namespace CodeWalker.Rendering
         bool EnableBloom = true;
         float ElapsedTime = 0.0f;
         public float LumBlendSpeed = 1.0f;
+
+        //the game look ("Как в игре"): null = the default look. Set each frame by the renderer.
+        public GameLookPSVars? GameLook = null;
+        /// <summary>Average scene luminance (linear, unexposed), read back from the GPU a frame late; only kept up to date in the game look.</summary>
+        public float AverageLuminance = 1.0f;
+        ID3D11PixelShader GameLookFinalPS;
+        ID3D11ComputeShader GameLookBloomBPHCS;
+        GpuVarsBuffer<GameLookPSVars> GameLookVars;
+        GpuVarsBuffer<Vector4> GameLookBloomVars;
+        GpuTexture GameBloom; //float bloom: the game's bloom holds exposed values above 1
+        ID3D11Buffer[] LumStaging = new ID3D11Buffer[4]; //a ring: the oldest copy is read, so the GPU is almost never waited for
+        int LumStagingFrame = 0;
 
         bool CS_FULL_PIXEL_REDUCTION = false;
 
@@ -168,7 +177,7 @@ namespace CodeWalker.Rendering
         DeferredScene DefScene;
         bool UsePrimary = true;
 
-        ShaderResourceView SceneColourSRV
+        ID3D11ShaderResourceView SceneColourSRV
         {
             get
             {
@@ -195,20 +204,24 @@ namespace CodeWalker.Rendering
             byte[] bFinalPassVS = PathUtil.ReadAllBytes("Shaders\\PPFinalPassVS.cso");
             byte[] bFinalPassPS = PathUtil.ReadAllBytes("Shaders\\PPFinalPassPS.cso");
 
-            ReduceTo1DCS = new ComputeShader(device, bReduceTo1DCS);
-            ReduceTo0DCS = new ComputeShader(device, bReduceTo0DCS);
-            LumBlendCS = new ComputeShader(device, bLumBlendCS);
-            BloomFilterBPHCS = new ComputeShader(device, bBloomFilterBPHCS);
-            BloomFilterVCS = new ComputeShader(device, bBloomFilterVCS);
-            CopyPixelsPS = new PixelShader(device, bCopyPixelsPS);
-            FinalPassVS = new VertexShader(device, bFinalPassVS);
-            FinalPassPS = new PixelShader(device, bFinalPassPS);
+            ReduceTo1DCS = device.CreateComputeShader(bReduceTo1DCS);
+            ReduceTo0DCS = device.CreateComputeShader(bReduceTo0DCS);
+            LumBlendCS = device.CreateComputeShader(bLumBlendCS);
+            BloomFilterBPHCS = device.CreateComputeShader(bBloomFilterBPHCS);
+            BloomFilterVCS = device.CreateComputeShader(bBloomFilterVCS);
+            CopyPixelsPS = device.CreatePixelShader(bCopyPixelsPS);
+            FinalPassVS = device.CreateVertexShader(bFinalPassVS);
+            FinalPassPS = device.CreatePixelShader(bFinalPassPS);
+            GameLookFinalPS = device.CreatePixelShader(PathUtil.ReadAllBytes("Shaders\\GameLookFinalPS.cso"));
+            GameLookBloomBPHCS = device.CreateComputeShader(PathUtil.ReadAllBytes("Shaders\\GameLookBloomBPHCS.cso"));
+            GameLookVars = new GpuVarsBuffer<GameLookPSVars>(device);
+            GameLookBloomVars = new GpuVarsBuffer<Vector4>(device);
             FinalPassQuad = new UnitQuad(device, true);
-            FinalPassLayout = new InputLayout(device, bFinalPassVS, new[]
+            FinalPassLayout = device.CreateInputLayout(new[]
             {
-                new InputElement("POSITION", 0, Format.R32G32B32A32_Float, 0, 0),
-                new InputElement("TEXCOORD", 0, Format.R32G32_Float, 16, 0),
-            });
+                new InputElementDescription("POSITION", 0, Format.R32G32B32A32_Float, 0, 0),
+                new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 16, 0),
+            }, bFinalPassVS);
 
 
             ReduceCSVars = new GpuVarsBuffer<PostProcessorReduceCSVars>(device);
@@ -219,11 +232,11 @@ namespace CodeWalker.Rendering
 
             TextureAddressMode a = TextureAddressMode.Clamp;
             Color4 b = new Color4(0.0f, 0.0f, 0.0f, 0.0f);
-            Comparison c = Comparison.Always;
+            ComparisonFunction c = ComparisonFunction.Always;
             SampleStatePoint = DXUtility.CreateSamplerState(device, a, b, c, Filter.MinMagMipPoint, 0, 1.0f, 1.0f, 0.0f);
             SampleStateLinear = DXUtility.CreateSamplerState(device, a, b, c, Filter.MinMagMipLinear, 0, 1.0f, 1.0f, 0.0f);
 
-            BlendState = DXUtility.CreateBlendState(device, false, BlendOperation.Add, BlendOption.One, BlendOption.Zero, BlendOperation.Add, BlendOption.One, BlendOption.Zero, ColorWriteMaskFlags.All);
+            BlendState = DXUtility.CreateBlendState(device, false, BlendOperation.Add, Blend.One, Blend.Zero, BlendOperation.Add, Blend.One, Blend.Zero, ColorWriteEnable.All);
 
             GetSampleWeights(ref FilterVCSVars.Vars.avSampleWeights, 3.0f, 1.25f); //init sample weights
             FilterBPHCSVars.Vars.avSampleWeights = FilterVCSVars.Vars.avSampleWeights;
@@ -252,6 +265,10 @@ namespace CodeWalker.Rendering
                 FinalPSVars.Dispose();
                 FinalPSVars = null;
             }
+            GameLookVars?.Dispose(); GameLookVars = null;
+            GameLookBloomVars?.Dispose(); GameLookBloomVars = null;
+            GameLookFinalPS?.Dispose(); GameLookFinalPS = null;
+            GameLookBloomBPHCS?.Dispose(); GameLookBloomBPHCS = null;
             if (FilterVCSVars != null)
             {
                 FilterVCSVars.Dispose();
@@ -335,8 +352,8 @@ namespace CodeWalker.Rendering
             int sq = dxman.multisamplequality;
             Multisampled = (sc > 1);
 
-            int uw = Width = dxman.backbuffer.Description.Width;
-            int uh = Height = dxman.backbuffer.Description.Height;
+            int uw = Width = (int)dxman.backbuffer.Description.Width;
+            int uh = Height = (int)dxman.backbuffer.Description.Height;
             Viewport = new ViewportF();
             Viewport.Width = (float)uw;
             Viewport.Height = (float)uh;
@@ -375,10 +392,19 @@ namespace CodeWalker.Rendering
             Bloom = new GpuTexture(device, tw, th, f, 1, 0, false, df);
             WindowSizeVramUsage += Bloom.VramUsage;
 
+            GameBloom = new GpuTexture(device, tw, th, Format.R16G16B16A16_Float, 1, 0, false, df);
+            WindowSizeVramUsage += GameBloom.VramUsage;
+            var ld = LumBlendResult.Buffer.Description;
+            ld.Usage = ResourceUsage.Staging; ld.BindFlags = BindFlags.None; ld.CPUAccessFlags = CpuAccessFlags.Read;
+            for (int i = 0; i < LumStaging.Length; i++) LumStaging[i] = device.CreateBuffer(ld);
+            LumStagingFrame = 0;
+
 
         }
         public void DisposeBuffers()
         {
+            GameBloom?.Dispose(); GameBloom = null;
+            for (int i = 0; i < LumStaging.Length; i++) { LumStaging[i]?.Dispose(); LumStaging[i] = null; }
             if (Bloom != null)
             {
                 Bloom.Dispose();
@@ -417,21 +443,21 @@ namespace CodeWalker.Rendering
             WindowSizeVramUsage = 0;
         }
 
-        public void Clear(DeviceContext context)
+        public void Clear(ID3D11DeviceContext context)
         {
             Color4 clearColour = new Color4(0.2f, 0.4f, 0.6f, 0.0f);
             //Color4 clearColour = new Color4(0.0f, 0.0f, 0.0f, 0.0f);
 
             Primary.Clear(context, clearColour);
         }
-        public void ClearDepth(DeviceContext context)
+        public void ClearDepth(ID3D11DeviceContext context)
         {
             Primary.ClearDepth(context);
         }
-        public void SetPrimary(DeviceContext context)
+        public void SetPrimary(ID3D11DeviceContext context)
         {
             Primary.SetRenderTarget(context);
-            context.Rasterizer.SetViewport(Viewport);
+            context.RSSetViewport(Viewport);
         }
 
         public void Render(DXManager dxman, float elapsed, DeferredScene defScene)
@@ -445,21 +471,110 @@ namespace CodeWalker.Rendering
             if (Multisampled && UsePrimary)
             {
                 int sr = 0;// D3D11CalcSubresource(0, 0, 1);
-                context.ResolveSubresource(Primary.TextureMS, sr, Primary.Texture, sr, Format.R32G32B32A32_Float);
+                context.ResolveSubresource(Primary.Texture, sr, Primary.TextureMS, sr, Format.R32G32B32A32_Float); //Vortice: destination first
             }
 
-            context.OutputMerger.SetRenderTargets((RenderTargetView)null);
+            context.OMSetRenderTargets((ID3D11RenderTargetView)null);
 
             ProcessLuminance(context);
-            ProcessBloom(context);
+            var look = GameLook;
+            if (look.HasValue)
+            {
+                ReadBackLuminance(context);
+                ProcessGameBloom(context, look.Value);
+            }
+            else
+            {
+                ProcessBloom(context);
+            }
 
             dxman.SetDefaultRenderTarget(context);
-            context.OutputMerger.SetBlendState(BlendState, null, 0xFFFFFFFF);
-            FinalPass(context);
+            context.OMSetBlendState(BlendState, new Vortice.Mathematics.Color4(1.0f, 1.0f, 1.0f, 1.0f), 0xFFFFFFFF); //a null blend factor meant all ones
+            if (look.HasValue) GameFinalPass(context, look.Value);
+            else FinalPass(context);
+        }
+
+        /// <summary>
+        /// Copies the adapted luminance to a staging buffer and reads the one copied last frame, without waiting for the GPU
+        /// (a frame late is fine: the luminance itself adapts over time).
+        /// </summary>
+        private void ReadBackLuminance(ID3D11DeviceContext context)
+        {
+            int n = LumStaging.Length;
+            if (LumStaging[0] == null) return;
+            int w = LumStagingFrame % n;
+            if (LumStagingFrame >= n - 1)
+            {
+                var r = LumStaging[(LumStagingFrame + 1) % n];
+                try
+                {
+                    var box = context.Map(r, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.DoNotWait);
+                    float sum = Utilities.Read<float>(box.DataPointer);
+                    context.Unmap(r, 0);
+                    float inv = CS_FULL_PIXEL_REDUCTION ? 1.0f / (Width * Height) : 1.0f / (81 * 81);
+                    if (!float.IsNaN(sum) && !float.IsInfinity(sum)) AverageLuminance = Math.Max(sum * inv, 0.0f);
+                }
+                catch { } //still drawing: keep the last value
+            }
+            context.CopyResource(LumStaging[w], LumBlendResult.Buffer);
+            LumStagingFrame = (LumStagingFrame + 1) % (n * 1000);
+        }
+
+        /// <summary>The game look's bloom: the game's bright pass (exposure, timecycle threshold) and the same blur, into a float texture.</summary>
+        private void ProcessGameBloom(ID3D11DeviceContext context, GameLookPSVars look)
+        {
+            var srv = SceneColourSRV;
+            GameLookBloomVars.Vars = new Vector4((float)Math.Pow(2.0, look.Misc.Z), look.BloomParams.X, look.BloomParams.Z, 0);
+            GameLookBloomVars.Update(context);
+
+            FilterBPHCSVars.Vars.outputwidth = (uint)(Width / 8);
+            FilterBPHCSVars.Vars.finverse = CS_FULL_PIXEL_REDUCTION ? 1.0f / (Width * Height) : 1.0f / (81 * 81);
+            FilterBPHCSVars.Vars.inputsize0 = (int)Width;
+            FilterBPHCSVars.Vars.inputsize1 = (int)Height;
+            FilterBPHCSVars.Update(context);
+
+            int x = (int)(Math.Ceiling((float)FilterBPHCSVars.Vars.outputwidth / (128 - 7 * 2)));
+            int y = (Height / 8);
+            context.CSSetConstantBuffer(1, GameLookBloomVars.Buffer);
+            Compute(context, GameLookBloomBPHCS, FilterBPHCSVars.Buffer, Bloom1.UAV, x, y, 1, srv, LumBlendResult.SRV);
+            context.CSSetConstantBuffer(1, null);
+
+            FilterVCSVars.Vars.outputsize0 = (int)(Width / 8);
+            FilterVCSVars.Vars.outputsize1 = (int)(Height / 8);
+            FilterVCSVars.Vars.inputsize0 = (int)(Width / 8);
+            FilterVCSVars.Vars.inputsize1 = (int)(Height / 8);
+            FilterVCSVars.Update(context);
+            x = Width / 8;
+            y = (int)(Math.Ceiling((float)FilterVCSVars.Vars.outputsize1 / (128 - 7 * 2)));
+            Compute(context, BloomFilterVCS, FilterVCSVars.Buffer, Bloom0.UAV, x, y, 1, Bloom1.SRV, LumBlendResult.SRV);
+
+            CopyPixels(context, Width / 8, Height / 8, Bloom0.SRV, GameBloom.RTV);
+        }
+
+        private void GameFinalPass(ID3D11DeviceContext context, GameLookPSVars look)
+        {
+            context.RSSetViewport(Viewport);
+            context.VSSetShader(FinalPassVS);
+            context.PSSetShader(GameLookFinalPS);
+
+            context.PSSetShaderResources(0, SceneColourSRV, LumBlendResult.SRV, GameBloom.SRV);
+            GameLookVars.Vars = look;
+            GameLookVars.Update(context);
+            GameLookVars.SetPSCBuffer(context, 1);
+            context.PSSetSamplers(0, SampleStatePoint, SampleStateLinear);
+
+            context.IASetInputLayout(FinalPassLayout);
+            FinalPassQuad.Draw(context);
+
+            context.VSSetShader(null);
+            context.PSSetShader(null);
+            context.PSSetShaderResources(0, null, null, null);
+            context.PSSetSamplers(0, null, null);
+            context.PSSetConstantBuffer(1, null);
         }
 
 
-        private void ProcessLuminance(DeviceContext context)
+        private void ProcessLuminance(ID3D11DeviceContext context)
         {
             var srv = SceneColourSRV;
 
@@ -524,7 +639,7 @@ namespace CodeWalker.Rendering
             Compute(context, LumBlendCS, LumBlendCSVars.Buffer, LumBlendResult.UAV, 1, 1, 1, Reduction1.SRV);
 
         }
-        private void ProcessBloom(DeviceContext context)
+        private void ProcessBloom(ID3D11DeviceContext context)
         {
             if (EnableBloom)
             {
@@ -565,15 +680,15 @@ namespace CodeWalker.Rendering
             CopyPixels(context, Width / 8, Height / 8, Bloom0.SRV, Bloom.RTV);
 
         }
-        private void FinalPass(DeviceContext context)
+        private void FinalPass(ID3D11DeviceContext context)
         {
-            context.Rasterizer.SetViewport(Viewport);
-            context.VertexShader.Set(FinalPassVS);
-            context.PixelShader.Set(FinalPassPS);
+            context.RSSetViewport(Viewport);
+            context.VSSetShader(FinalPassVS);
+            context.PSSetShader(FinalPassPS);
 
             var srv = SceneColourSRV;
 
-            context.PixelShader.SetShaderResources(0, srv, LumBlendResult.SRV, EnableBloom ? Bloom.SRV : null);
+            context.PSSetShaderResources(0, srv, LumBlendResult.SRV, EnableBloom ? Bloom.SRV : null);
 
             if (CS_FULL_PIXEL_REDUCTION)
             {
@@ -586,15 +701,15 @@ namespace CodeWalker.Rendering
             FinalPSVars.Update(context);
             FinalPSVars.SetPSCBuffer(context, 0);
 
-            context.PixelShader.SetSamplers(0, SampleStatePoint, SampleStateLinear);
+            context.PSSetSamplers(0, SampleStatePoint, SampleStateLinear);
 
-            context.InputAssembler.InputLayout = FinalPassLayout;
+            context.IASetInputLayout(FinalPassLayout);
             FinalPassQuad.Draw(context);
 
-            context.VertexShader.Set(null);
-            context.PixelShader.Set(null);
-            context.PixelShader.SetShaderResources(0, null, null, null);
-            context.PixelShader.SetSamplers(0, null, null);
+            context.VSSetShader(null);
+            context.PSSetShader(null);
+            context.PSSetShaderResources(0, null, null, null);
+            context.PSSetSamplers(0, null, null);
         }
 
 
@@ -631,11 +746,11 @@ namespace CodeWalker.Rendering
         }
 
 
-        private void Compute(DeviceContext context, ComputeShader cs, Buffer constantBuffer, UnorderedAccessView unorderedAccessView, int X, int Y, int Z, params ShaderResourceView[] resourceViews)
+        private void Compute(ID3D11DeviceContext context, ID3D11ComputeShader cs, ID3D11Buffer constantBuffer, ID3D11UnorderedAccessView unorderedAccessView, int X, int Y, int Z, params ID3D11ShaderResourceView[] resourceViews)
         {
-            context.ComputeShader.Set(cs);
-            context.ComputeShader.SetShaderResources(0, resourceViews);
-            context.ComputeShader.SetUnorderedAccessView(0, unorderedAccessView);
+            context.CSSetShader(cs);
+            context.CSSetShaderResources(0, resourceViews);
+            context.CSSetUnorderedAccessView(0, unorderedAccessView);
 
             if (constantBuffer != null)
             {
@@ -644,27 +759,27 @@ namespace CodeWalker.Rendering
                 //dc->Map(constantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
                 //memcpy(mappedResource.pData, constantData, constantDataSize);
                 //dc->Unmap(constantBuffer, 0);
-                context.ComputeShader.SetConstantBuffer(0, constantBuffer); //dc->CSSetConstantBuffers(0, 1, &constantBuffer);
+                context.CSSetConstantBuffer(0, constantBuffer); //dc->CSSetConstantBuffers(0, 1, &constantBuffer);
             }
 
             context.Dispatch(X, Y, Z);
 
-            ShaderResourceView[] ppSRVNULL = { null, null, null };
-            context.ComputeShader.SetUnorderedAccessView(0, null);
-            context.ComputeShader.SetShaderResources(0, 3, ppSRVNULL);
-            context.ComputeShader.SetConstantBuffer(0, null);
+            ID3D11ShaderResourceView[] ppSRVNULL = { null, null, null };
+            context.CSSetUnorderedAccessView(0, null);
+            context.CSSetShaderResources(0, 3, ppSRVNULL);
+            context.CSSetConstantBuffer(0, null);
         }
 
-        private void CopyPixels(DeviceContext context, int w, int h, ShaderResourceView fromSRV, RenderTargetView toRTV)
+        private void CopyPixels(ID3D11DeviceContext context, int w, int h, ID3D11ShaderResourceView fromSRV, ID3D11RenderTargetView toRTV)
         {
-            context.VertexShader.Set(FinalPassVS);
-            context.PixelShader.Set(CopyPixelsPS);
+            context.VSSetShader(FinalPassVS);
+            context.PSSetShader(CopyPixelsPS);
 
-            ShaderResourceView[] aRViews = { fromSRV };
-            context.PixelShader.SetShaderResource(0, fromSRV);
+            ID3D11ShaderResourceView[] aRViews = { fromSRV };
+            context.PSSetShaderResource(0, fromSRV);
 
-            RenderTargetView[] aRTViews = { toRTV };
-            context.OutputMerger.SetRenderTargets(toRTV);
+            ID3D11RenderTargetView[] aRTViews = { toRTV };
+            context.OMSetRenderTargets(toRTV);
 
             //D3D11_MAPPED_SUBRESOURCE mappedResource;
             //dc->Map(ReduceCSVars.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
@@ -683,7 +798,7 @@ namespace CodeWalker.Rendering
             //ViewportF[] vpOld = new ViewportF[15];// [D3D11_VIEWPORT_AND_SCISSORRECT_MAX_INDEX];
             //UINT nViewPorts = 1;
             //dc->RSGetViewports(&nViewPorts, vpOld);
-            context.Rasterizer.GetViewports(vpOld);
+            context.RSGetViewports<RawViewportF>(vpOld);
 
             // Setup the viewport to match the backbuffer
             ViewportF vp;
@@ -693,13 +808,13 @@ namespace CodeWalker.Rendering
             vp.MaxDepth = 1.0f;
             vp.X = 0;
             vp.Y = 0;
-            context.Rasterizer.SetViewport(vp);
+            context.RSSetViewport(vp);
 
-            context.InputAssembler.InputLayout = FinalPassLayout;
+            context.IASetInputLayout(FinalPassLayout);
             FinalPassQuad.Draw(context);
 
 
-            context.Rasterizer.SetViewports(vpOld); //reverting viewports maybe not necessary...
+            context.RSSetViewports(vpOld); //reverting viewports maybe not necessary...
         }
 
 

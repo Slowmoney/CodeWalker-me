@@ -24,6 +24,7 @@ PS_OUTPUT main(VS_Output input)
     //}
     
     uint2 ssloc = uint2(input.Pos.xy); //pixel location
+    LookPixel = ssloc;
     float2 spos = float2(input.Screen.xy / input.Screen.w);
     float3 c = 0;
     float d = 0;

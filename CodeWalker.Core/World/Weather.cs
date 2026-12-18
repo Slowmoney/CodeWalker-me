@@ -28,6 +28,13 @@ namespace CodeWalker.World
         public WeatherCycleKeyframeRegion NextWeatherRegion;
 
         public Timecycle Timecycle;
+
+        /// <summary>Resource folder whose timecycle files replace the vanilla ones (set before Init); null = vanilla only.</summary>
+        public WeatherResource Resource;
+        /// <summary>Timecycle modifier applied on top of the weather in the game look; null = none.</summary>
+        public TimecycleMod ActiveModifier;
+        /// <summary>How strongly ActiveModifier applies (the game's modifier strength), 0..1.</summary>
+        public float ModifierStrength = 1.0f;
         public TimecycleMods TimecycleMods;
 
         public void Init(GameFileCache gameFileCache, Action<string> updateStatus, Timecycle timecycle)
@@ -60,7 +67,7 @@ namespace CodeWalker.World
             for (int i = 0; i < weathertypes.Count; i++)
             {
                 var weathertype = new WeatherType();
-                weathertype.Init(gameFileCache, weathertypes[i]);
+                weathertype.Init(gameFileCache, weathertypes[i], Resource);
                 WeatherTypes[weathertype.Name] = weathertype;
             }
 
@@ -86,6 +93,11 @@ namespace CodeWalker.World
 
             TimecycleMods = new TimecycleMods();
             TimecycleMods.Init(gameFileCache, updateStatus);
+            if (Resource != null)
+            {
+                foreach (var f in Resource.TimecycleModFiles) TimecycleMods.LoadFile(f); //the resource's own modifiers, same names replace vanilla
+            }
+            ActiveModifier = null; //the old object is gone; the form picks it again by name
 
 
             Inited = true;
@@ -128,6 +140,50 @@ namespace CodeWalker.World
             {
                 CurrentWeatherChangeTime = 0.0f;
             }
+        }
+
+        /// <summary>
+        /// The game's timecycle modifier on one value: lerp from the weather's value to the modifier's value1 by strength.
+        /// value2 (the second number in the modifier xml) is not used: it is a per-modifier parameter of the game
+        /// that does not change how the value blends.
+        /// </summary>
+        public static float ApplyModifier(float weatherValue, TimecycleMod mod, string key, float strength)
+        {
+            TimecycleModValue v;
+            if ((mod == null) || (mod.Dict == null) || !mod.Dict.TryGetValue(key, out v)) return weatherValue;
+            return weatherValue + (v.value1 - weatherValue) * strength;
+        }
+
+        /// <summary>
+        /// A timecycle value for the game look: the current weather's value (EXTRASUNNY's of the same region and hour
+        /// when the weather's file lacks the key, like a custom file with only some keys), then the active modifier.
+        /// </summary>
+        public float GetLookValue(string key)
+        {
+            float v;
+            if (HasKey(CurrentWeatherRegion, key) || HasKey(NextWeatherRegion, key))
+            {
+                v = GetDynamicValue(key);
+            }
+            else
+            {
+                v = 0.0f;
+                WeatherType sunny;
+                if (WeatherTypes.TryGetValue("EXTRASUNNY", out sunny))
+                {
+                    var r = sunny.GetRegion(Region);
+                    if (r != null) v = r.GetCurrentValue(key, Timecycle.CurrentSampleIndex, Timecycle.CurrentSampleBlend);
+                }
+            }
+            return ApplyModifier(v, ActiveModifier, key, ModifierStrength);
+        }
+        public Vector3 GetLookRGB(string rname, string gname, string bname)
+        {
+            return new Vector3(GetLookValue(rname), GetLookValue(gname), GetLookValue(bname));
+        }
+        private static bool HasKey(WeatherCycleKeyframeRegion r, string key)
+        {
+            return (r != null) && (r.Data != null) && r.Data.ContainsKey(key);
         }
 
         public float GetDynamicValue(string name)
@@ -282,7 +338,7 @@ namespace CodeWalker.World
 
         public WeatherCycleKeyframeData TimeCycleData;
 
-        public void Init(GameFileCache gameFileCache, XmlNode node)
+        public void Init(GameFileCache gameFileCache, XmlNode node, WeatherResource resource = null)
         {
             Name = Xml.GetChildInnerText(node, "Name");
             NameHash = new MetaHash(JenkHash.GenHash(Name.ToLowerInvariant()));
@@ -328,19 +384,24 @@ namespace CodeWalker.World
             if (!string.IsNullOrEmpty(TimeCycleFilename))
             {
 
-                //TODO: RpfMan should be able to get the right version? or maybe let gameFileCache do it!
-                string fname = TimeCycleFilename.ToLowerInvariant();
-                bool useupd = gameFileCache.EnableDlc;
-                if (useupd)
+                XmlDocument tcxml = LoadTimecycleXml(TimeCycleFilename, resource, (fn) =>
                 {
-                    fname = fname.Replace("common:", "update/update.rpf/common");
-                }
-                XmlDocument tcxml = gameFileCache.ContentRpfMan.GetFileXml(fname);
-                if (useupd && !tcxml.HasChildNodes)
-                {
-                    fname = TimeCycleFilename.ToLowerInvariant();
-                    tcxml = gameFileCache.ContentRpfMan.GetFileXml(fname);
-                }
+                    //TODO: RpfMan should be able to get the right version? or maybe let gameFileCache do it!
+                    string fname = fn.ToLowerInvariant();
+                    bool useupd = gameFileCache.EnableDlc;
+                    if (useupd)
+                    {
+                        fname = fname.Replace("common:", "update/update.rpf/common");
+                    }
+                    XmlDocument x = gameFileCache.ContentRpfMan.GetFileXml(fname);
+                    if (useupd && !x.HasChildNodes)
+                    {
+                        fname = fn.ToLowerInvariant();
+                        x = gameFileCache.ContentRpfMan.GetFileXml(fname);
+                    }
+                    return x;
+                });
+                if (tcxml?.DocumentElement == null) return;
 
                 foreach (XmlNode cycle in tcxml.DocumentElement.ChildNodes)
                 {
@@ -350,6 +411,30 @@ namespace CodeWalker.World
                 }
             }
 
+        }
+
+        /// <summary>
+        /// The timecycle xml of a weather type: from the resource folder when it overrides this file and the file exists
+        /// and parses, otherwise via rpfLoader (the game's archives).
+        /// </summary>
+        public static XmlDocument LoadTimecycleXml(string timeCycleFilename, WeatherResource res, Func<string, XmlDocument> rpfLoader)
+        {
+            if ((res != null) && !string.IsNullOrEmpty(timeCycleFilename))
+            {
+                string path;
+                var name = System.IO.Path.GetFileName(timeCycleFilename.Replace(':', '/')).ToUpperInvariant();
+                if (res.TimecycleOverrides.TryGetValue(name, out path) && System.IO.File.Exists(path))
+                {
+                    try
+                    {
+                        var doc = new XmlDocument();
+                        doc.Load(path);
+                        return doc;
+                    }
+                    catch { } //broken file: fall back to the game's one
+                }
+            }
+            return rpfLoader(timeCycleFilename);
         }
 
         public WeatherCycleKeyframeRegion GetRegion(string name)

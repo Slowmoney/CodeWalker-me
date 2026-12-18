@@ -1,4 +1,4 @@
-﻿using SharpDX.Direct3D11;
+﻿using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -20,9 +20,9 @@ namespace CodeWalker.Rendering
         Form Form { get; }
 
 
-        void InitScene(Device device);
+        void InitScene(ID3D11Device device);
         void CleanupScene();
-        void RenderScene(DeviceContext context);
+        void RenderScene(ID3D11DeviceContext context);
         void BuffersResized(int w, int h);
         bool ConfirmQuit();
     }

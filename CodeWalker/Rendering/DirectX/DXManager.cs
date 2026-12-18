@@ -3,16 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 using Color = SharpDX.Color;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using DriverType = SharpDX.Direct3D.DriverType;
+using MapFlags = Vortice.Direct3D11.MapFlags;
 using System.Threading;
 using System.Windows.Forms;
 using SharpDX;
-using SharpDX.Direct3D;
+using Vortice.Direct3D;
 
 namespace CodeWalker.Rendering
 {
@@ -22,17 +20,18 @@ namespace CodeWalker.Rendering
         //the control the swap chain is bound to: the host's render control when it has one, else the form itself
         private Control Surface { get { return (dxform as IDXHost)?.RenderControl ?? dxform.Form; } }
 
-        public Device device { get; private set; }
-        public DeviceContext context { get; private set; }
-        public SwapChain swapchain { get; private set; }
-        public Texture2D backbuffer { get; private set; }
-        public Texture2D depthbuffer { get; private set; }
-        public RenderTargetView targetview { get; private set; }
-        public DepthStencilView depthview { get; private set; }
+        public ID3D11Device device { get; private set; }
+        public ID3D11DeviceContext context { get; private set; }
+        public IDXGISwapChain swapchain { get; private set; }
+        public ID3D11Texture2D backbuffer { get; private set; }
+        public ID3D11Texture2D depthbuffer { get; private set; }
+        public ID3D11RenderTargetView targetview { get; private set; }
+        public ID3D11DepthStencilView depthview { get; private set; }
 
         private volatile bool Running = false;
         private volatile bool Rendering = false;
         private volatile bool Resizing = false;
+        private volatile bool CleanedUp = false;
         private object syncroot = new object(); //for thread safety
         public int multisamplecount { get; private set; } = 4; //should be a setting..
         public int multisamplequality { get; private set; } = 0; //should be a setting...
@@ -43,6 +42,19 @@ namespace CodeWalker.Rendering
 
         private static Control SurfaceOf(DXForm f) { return (f as IDXHost)?.RenderControl ?? f.Form; }
 
+        private static readonly FeatureLevel[] levels = new FeatureLevel[] { FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0 };
+
+        //Vortice reports failures as a Result instead of throwing like SharpDX did
+        private static void CreateDeviceAndSwapChain(SwapChainDescription scd, out ID3D11Device dev, out IDXGISwapChain sc)
+        {
+            DeviceCreationFlags flags = DeviceCreationFlags.None;
+            //#if DEBUG
+            //    flags = DeviceCreationFlags.Debug;
+            //#endif
+            D3D11.D3D11CreateDeviceAndSwapChain(null, DriverType.Hardware, flags, levels, scd, out sc, out dev, out _, out var ctx).CheckError();
+            ctx?.Dispose(); //the device hands out the same immediate context again
+        }
+
         public bool Init(DXForm form, bool autostart = true)
         {
             dxform = form;
@@ -50,38 +62,27 @@ namespace CodeWalker.Rendering
 
             try
             {
-                //SharpDX.Configuration.EnableObjectTracking = true;
-
+                var size = SurfaceOf(form).ClientSize;
                 SwapChainDescription scd = new SwapChainDescription()
                 {
                     BufferCount = 2,
                     Flags = SwapChainFlags.None,
-                    IsWindowed = true,
-                    ModeDescription = new ModeDescription(
-                        SurfaceOf(form).ClientSize.Width,
-                        SurfaceOf(form).ClientSize.Height,
-                        new Rational(0, 0),
-                        Format.R8G8B8A8_UNorm),
-                    OutputHandle = SurfaceOf(form).Handle,
-                    SampleDescription = new SampleDescription(multisamplecount, multisamplequality),
+                    Windowed = true,
+                    BufferDescription = new ModeDescription((uint)size.Width, (uint)size.Height, new Rational(0, 0), Format.R8G8B8A8_UNorm),
+                    OutputWindow = SurfaceOf(form).Handle,
+                    SampleDescription = new SampleDescription((uint)multisamplecount, (uint)multisamplequality),
                     SwapEffect = SwapEffect.Discard,
-                    Usage = Usage.RenderTargetOutput
+                    BufferUsage = Usage.RenderTargetOutput
                 };
 
-                FeatureLevel[] levels = new FeatureLevel[] { FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0 };
-
-                DeviceCreationFlags flags = DeviceCreationFlags.None;
-                //#if DEBUG
-                //    flags = DeviceCreationFlags.Debug;
-                //#endif
-                Device dev = null;
-                SwapChain sc = null;
+                ID3D11Device dev = null;
+                IDXGISwapChain sc = null;
                 Exception exc = null;
 
                 bool success = false;
                 try
                 {
-                    Device.CreateWithSwapChain(DriverType.Hardware, flags, levels, scd, out dev, out sc);
+                    CreateDeviceAndSwapChain(scd, out dev, out sc);
                     success = true;
                 }
                 catch(Exception ex) { exc = ex; }
@@ -93,7 +94,7 @@ namespace CodeWalker.Rendering
                     scd.SampleDescription = new SampleDescription(1, 0); //try no AA
                     try
                     {
-                        Device.CreateWithSwapChain(DriverType.Hardware, flags, levels, scd, out dev, out sc);
+                        CreateDeviceAndSwapChain(scd, out dev, out sc);
                         success = true;
                     }
                     catch (Exception ex) { exc = ex; }
@@ -113,8 +114,10 @@ namespace CodeWalker.Rendering
                 swapchain = sc;
 
 
-                var factory = swapchain.GetParent<Factory>(); //ignore windows events...
-                factory.MakeWindowAssociation(SurfaceOf(form).Handle, WindowAssociationFlags.IgnoreAll);
+                using (var factory = swapchain.GetParent<IDXGIFactory>()) //ignore windows events...
+                {
+                    factory.MakeWindowAssociation(SurfaceOf(form).Handle, WindowAssociationFlags.IgnoreAll);
+                }
 
 
 
@@ -168,8 +171,7 @@ namespace CodeWalker.Rendering
             if (backbuffer != null) backbuffer.Dispose();
             if (swapchain != null) swapchain.Dispose();
             if (context != null) context.Dispose();
-
-            //var objs = SharpDX.Diagnostics.ObjectTracker.FindActiveObjects();
+            CleanedUp = true;
 
             if (device != null) device.Dispose();
 
@@ -183,27 +185,28 @@ namespace CodeWalker.Rendering
             if (depthbuffer != null) depthbuffer.Dispose();
 
 
-            backbuffer = Texture2D.FromSwapChain<Texture2D>(swapchain, 0);
-            targetview = new RenderTargetView(device, backbuffer);
+            backbuffer = swapchain.GetBuffer<ID3D11Texture2D>(0);
+            targetview = device.CreateRenderTargetView(backbuffer);
 
-            depthbuffer = new Texture2D(device, new Texture2DDescription()
+            var bbdesc = backbuffer.Description;
+            depthbuffer = device.CreateTexture2D(new Texture2DDescription()
             {
                 Format = Format.D32_Float,
                 ArraySize = 1,
                 MipLevels = 1,
-                Width = backbuffer.Description.Width,
-                Height = backbuffer.Description.Height,
-                SampleDescription = new SampleDescription(multisamplecount, 0),
+                Width = bbdesc.Width,
+                Height = bbdesc.Height,
+                SampleDescription = new SampleDescription((uint)multisamplecount, 0),
                 Usage = ResourceUsage.Default,
                 BindFlags = BindFlags.DepthStencil,
-                CpuAccessFlags = CpuAccessFlags.None,
-                OptionFlags = ResourceOptionFlags.None
+                CPUAccessFlags = CpuAccessFlags.None,
+                MiscFlags = ResourceOptionFlags.None
             });
 
-            depthview = new DepthStencilView(device, depthbuffer);
+            depthview = device.CreateDepthStencilView(depthbuffer);
 
-            Viewport.Width = (float)backbuffer.Description.Width;
-            Viewport.Height = (float)backbuffer.Description.Height;
+            Viewport.Width = (float)bbdesc.Width;
+            Viewport.Height = (float)bbdesc.Height;
             Viewport.MinDepth = 0.0f;
             Viewport.MaxDepth = 1.0f;
             Viewport.X = 0;
@@ -219,8 +222,10 @@ namespace CodeWalker.Rendering
 
             if (targetview != null) targetview.Dispose();
             if (backbuffer != null) backbuffer.Dispose();
+            targetview = null;
+            backbuffer = null;
 
-            swapchain.ResizeBuffers(1, width, height, Format.Unknown, SwapChainFlags.AllowModeSwitch);
+            swapchain.ResizeBuffers(1, (uint)Math.Max(width, 0), (uint)Math.Max(height, 0), Format.Unknown, SwapChainFlags.AllowModeSwitch);
 
             CreateRenderBuffers();
 
@@ -295,7 +300,7 @@ namespace CodeWalker.Rendering
                 if (Form.ActiveForm == null)
                 {
                     Thread.Sleep(100); //reduce the FPS when the app isn't active (maybe this should be configurable?)
-                    if (context.IsDisposed) return; //if form closed while sleeping (eg from rightclick on taskbar)
+                    if (CleanedUp) return; //if form closed while sleeping (eg from rightclick on taskbar)
                 }
 
                 Rendering = true;
@@ -308,8 +313,8 @@ namespace CodeWalker.Rendering
                 bool ok = true;
                 try
                 {
-                    context.OutputMerger.SetRenderTargets(depthview, targetview);
-                    context.Rasterizer.SetViewport(0, 0, Surface.ClientSize.Width, Surface.ClientSize.Height);
+                    context.OMSetRenderTargets(targetview, depthview);
+                    context.RSSetViewport(0, 0, Surface.ClientSize.Width, Surface.ClientSize.Height);
                 }
                 catch (Exception ex)
                 {
@@ -330,13 +335,10 @@ namespace CodeWalker.Rendering
 
                     TryCaptureFrame();
 
-                    try
+                    var res = swapchain.Present(1, PresentFlags.None);
+                    if (res.Failure)
                     {
-                        swapchain.Present(1, PresentFlags.None);
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show("Error presenting swap chain!\n" + ex.ToString());
+                        MessageBox.Show("Error presenting swap chain!\n" + res.ToString());
                     }
                 }
 
@@ -378,15 +380,17 @@ namespace CodeWalker.Rendering
             }
             if (tcs == null) return;
 
-            Texture2D resolved = null;
-            Texture2D staging = null;
+            ID3D11Texture2D resolved = null;
+            ID3D11Texture2D staging = null;
             try
             {
                 var desc = backbuffer.Description;
-                Texture2D src = backbuffer;
+                int width = (int)desc.Width;
+                int height = (int)desc.Height;
+                ID3D11Texture2D src = backbuffer;
                 if (desc.SampleDescription.Count > 1)
                 {
-                    resolved = new Texture2D(device, new Texture2DDescription()
+                    resolved = device.CreateTexture2D(new Texture2DDescription()
                     {
                         Width = desc.Width,
                         Height = desc.Height,
@@ -396,13 +400,13 @@ namespace CodeWalker.Rendering
                         SampleDescription = new SampleDescription(1, 0),
                         Usage = ResourceUsage.Default,
                         BindFlags = BindFlags.ShaderResource,
-                        CpuAccessFlags = CpuAccessFlags.None,
-                        OptionFlags = ResourceOptionFlags.None
+                        CPUAccessFlags = CpuAccessFlags.None,
+                        MiscFlags = ResourceOptionFlags.None
                     });
-                    context.ResolveSubresource(backbuffer, 0, resolved, 0, desc.Format);
+                    context.ResolveSubresource(resolved, 0, backbuffer, 0, desc.Format); //Vortice: destination first
                     src = resolved;
                 }
-                staging = new Texture2D(device, new Texture2DDescription()
+                staging = device.CreateTexture2D(new Texture2DDescription()
                 {
                     Width = desc.Width,
                     Height = desc.Height,
@@ -412,21 +416,21 @@ namespace CodeWalker.Rendering
                     SampleDescription = new SampleDescription(1, 0),
                     Usage = ResourceUsage.Staging,
                     BindFlags = BindFlags.None,
-                    CpuAccessFlags = CpuAccessFlags.Read,
-                    OptionFlags = ResourceOptionFlags.None
+                    CPUAccessFlags = CpuAccessFlags.Read,
+                    MiscFlags = ResourceOptionFlags.None
                 });
-                context.CopyResource(src, staging);
+                context.CopyResource(staging, src); //Vortice: destination first
 
-                var bmp = new System.Drawing.Bitmap(desc.Width, desc.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                var box = context.MapSubresource(staging, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+                var bmp = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                var box = context.Map(staging, 0, MapMode.Read, MapFlags.None);
                 try
                 {
-                    var bd = bmp.LockBits(new System.Drawing.Rectangle(0, 0, desc.Width, desc.Height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                    var row = new byte[desc.Width * 4];
+                    var bd = bmp.LockBits(new System.Drawing.Rectangle(0, 0, width, height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    var row = new byte[width * 4];
                     bool bgra = (desc.Format == Format.B8G8R8A8_UNorm) || (desc.Format == Format.B8G8R8A8_UNorm_SRgb);
-                    for (int y = 0; y < desc.Height; y++)
+                    for (int y = 0; y < height; y++)
                     {
-                        System.Runtime.InteropServices.Marshal.Copy(box.DataPointer + y * box.RowPitch, row, 0, row.Length);
+                        System.Runtime.InteropServices.Marshal.Copy(box.DataPointer + y * (int)box.RowPitch, row, 0, row.Length);
                         for (int x = 0; x < row.Length; x += 4)
                         {
                             if (!bgra)
@@ -443,7 +447,7 @@ namespace CodeWalker.Rendering
                 }
                 finally
                 {
-                    context.UnmapSubresource(staging, 0);
+                    context.Unmap(staging, 0);
                 }
                 tcs.TrySetResult(bmp);
             }
@@ -459,19 +463,19 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void ClearRenderTarget(DeviceContext ctx)
+        public void ClearRenderTarget(ID3D11DeviceContext ctx)
         {
             ctx.ClearRenderTargetView(targetview, clearcolour);
             ctx.ClearDepthStencilView(depthview, DepthStencilClearFlags.Depth, 0.0f, 0);
         }
-        public void ClearDepth(DeviceContext ctx)
+        public void ClearDepth(ID3D11DeviceContext ctx)
         {
             ctx.ClearDepthStencilView(depthview, DepthStencilClearFlags.Depth, 0.0f, 0);
         }
-        public void SetDefaultRenderTarget(DeviceContext ctx)
+        public void SetDefaultRenderTarget(ID3D11DeviceContext ctx)
         {
-            ctx.OutputMerger.SetRenderTargets(depthview, targetview);
-            ctx.Rasterizer.SetViewport(Viewport);
+            ctx.OMSetRenderTargets(targetview, depthview);
+            ctx.RSSetViewport(Viewport);
             //ctx.Rasterizer.State = RasterizerStateSolid;
         }
 

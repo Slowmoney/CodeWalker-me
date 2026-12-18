@@ -20,6 +20,11 @@ namespace CodeWalker.Rendering.Ray
         public string Status = "";
 
         public ID3D11ShaderResourceView OutputSRV => output?.D3D11SRV;
+        /// <summary>Gathers the world around the camera (CPU side; kept between frames, cleared by Release).</summary>
+        public readonly RaySceneGatherer Gatherer = new RaySceneGatherer();
+        public RayScene Scene;
+        private long freeVramTicks;
+        private long freeVram;
 
         private readonly ID3D11Device d3d11;
         private RayDevice ray;
@@ -61,7 +66,7 @@ namespace CodeWalker.Rendering.Ray
             return probed.Value;
         }
 
-        public void Frame(ID3D11DeviceContext ctx, Camera cam, RaySceneInput input, int w, int h)
+        public void Frame(ID3D11DeviceContext ctx, Camera cam, RaySceneInput input, int w, int h, Renderer renderer = null)
         {
             if (!Supported) return;
             try
@@ -84,12 +89,44 @@ namespace CodeWalker.Rendering.Ray
                 output.SignalFrom12();
                 output.WaitIn11(ctx);
                 Samples = 0;
-                Status = "Ray: сцена ещё не собрана";
+                if (renderer != null)
+                {
+                    Gatherer.MemoryCeiling = RaySceneGatherer.CeilingBytes(Settings.MemoryMB, FreeVideoBytes());
+                    Scene = Gatherer.Gather(input, renderer);
+                    Status = string.Format("Ray: сцена — объектов {0}, ламп {1}, травы {2}, воды {3}, загружено {4:0}%{5}, ~{6:0} МБ{7}",
+                        Scene.Entities.Count, Scene.Lights.Count, Scene.Grass.Count, Scene.Water.Count, Scene.LoadProgress * 100,
+                        Scene.Complete ? "" : "…", Scene.EstimatedBytes / 1048576.0, string.IsNullOrEmpty(Gatherer.LimitMessage) ? "" : "; " + Gatherer.LimitMessage);
+                }
+                else
+                {
+                    Status = "Ray: сцена ещё не собрана";
+                }
             }
             catch (Exception ex)
             {
                 Fail("Ошибка Ray: " + ex.Message);
             }
+        }
+
+        /// <summary>Video memory the process may still take (DXGI budget minus what it uses), asked at most every 2 s.</summary>
+        private long FreeVideoBytes()
+        {
+            long now = Environment.TickCount64;
+            if ((freeVram > 0) && ((now - freeVramTicks) < 2000)) return freeVram;
+            freeVramTicks = now;
+            try
+            {
+                using var dxgiDevice = d3d11.QueryInterface<Vortice.DXGI.IDXGIDevice>();
+                using var adapter = dxgiDevice.GetAdapter();
+                using var adapter3 = adapter.QueryInterface<Vortice.DXGI.IDXGIAdapter3>();
+                var info = adapter3.QueryVideoMemoryInfo(0, Vortice.DXGI.MemorySegmentGroup.Local);
+                freeVram = Math.Max((long)info.Budget - (long)info.CurrentUsage, 0);
+            }
+            catch
+            {
+                freeVram = 4L << 30;
+            }
+            return freeVram;
         }
 
         private void Fail(string reason)
@@ -103,6 +140,8 @@ namespace CodeWalker.Rendering.Ray
         /// <summary>Frees everything D3D12 (the next Frame makes it again).</summary>
         public void Release()
         {
+            Gatherer.Clear();
+            Scene = null;
             output?.Dispose(); output = null;
             ray?.Dispose(); ray = null;
             Samples = 0;

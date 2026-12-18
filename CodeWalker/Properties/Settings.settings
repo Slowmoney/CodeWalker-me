@@ -318,5 +318,8 @@
     <Setting Name="RayBudgetMs" Type="System.Single" Scope="User">
       <Value Profile="(Default)">12</Value>
     </Setting>
+    <Setting Name="RayMemoryMB" Type="System.Int32" Scope="User">
+      <Value Profile="(Default)">0</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

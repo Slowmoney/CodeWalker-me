@@ -1238,5 +1238,17 @@ namespace CodeWalker.Properties {
                 this["RayBudgetMs"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0")]
+        public int RayMemoryMB {
+            get {
+                return ((int)(this["RayMemoryMB"]));
+            }
+            set {
+                this["RayMemoryMB"] = value;
+            }
+        }
     }
 }

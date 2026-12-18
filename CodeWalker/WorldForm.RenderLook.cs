@@ -64,6 +64,7 @@ namespace CodeWalker
             InitTimecycleModifierPicker();
             ApplyRenderLookMode();
             Load += (s, e) => ApplyRenderLookMode(); //the renderer is made after the toolbar
+            Load += (s, e) => Renderer.RayWaterSource = () => (RenderGtaMap && renderwaterquads && (water != null)) ? water.WaterQuads : null;
             return renderLookButton;
         }
 
@@ -333,6 +334,7 @@ namespace CodeWalker
             d["hour"] = Math.Round(Renderer.timeofday, 2);
             d["deferred"] = Renderer.shaders?.deferred;
             d["hdr"] = Renderer.shaders?.hdr;
+            if (Renderer.Ray != null) d["rayStatus"] = Renderer.Ray.Status;
             var pp = Renderer.shaders?.HDR;
             if ((pp != null) && pp.GameLook.HasValue)
             {

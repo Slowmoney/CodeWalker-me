@@ -24,10 +24,12 @@ namespace CodeWalker.Rendering.Ray
         public float EmissiveScale = 1;
         /// <summary>GPU time per window frame spent on new samples, ms.</summary>
         public float BudgetMs = 12;
+        /// <summary>GPU memory the Ray scene may use, MB; 0 = half the free video memory.</summary>
+        public int MemoryMB = 0;
 
         public event Action Changed;
 
-        public static readonly string[] Keys = { "bounces", "radius", "exposure", "lampscale", "emissivescale", "budget" };
+        public static readonly string[] Keys = { "bounces", "radius", "exposure", "lampscale", "emissivescale", "budget", "memory" };
 
         public static bool IsKey(string key)
         {
@@ -72,6 +74,15 @@ namespace CodeWalker.Rendering.Ray
                 case "budget":
                     if (!TryRange(value, 2, 50, out f, out error)) return false;
                     changed = f != BudgetMs; BudgetMs = f; break;
+                case "memory":
+                    int mb;
+                    if (string.Equals(value, "auto", StringComparison.OrdinalIgnoreCase) || (value == "0")) mb = 0;
+                    else if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out mb) || (mb < 256) || (mb > 65536))
+                    {
+                        error = "\"" + value + "\" must be \"auto\" or MB from 256 to 65536";
+                        return false;
+                    }
+                    changed = mb != MemoryMB; MemoryMB = mb; break;
                 default:
                     error = "Unknown key \"" + key + "\". Keys: " + string.Join(", ", Keys);
                     return false;
@@ -88,6 +99,7 @@ namespace CodeWalker.Rendering.Ray
             d["lampscale"] = LampScale;
             d["emissivescale"] = EmissiveScale;
             d["budget"] = BudgetMs;
+            d["memory"] = (MemoryMB == 0) ? "auto" : MemoryMB.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>Reads the saved values; a broken saved value keeps the default.</summary>
@@ -103,6 +115,7 @@ namespace CodeWalker.Rendering.Ray
             TrySet("lampscale", d.RayLampScale.ToString(ic), out err);
             TrySet("emissivescale", d.RayEmissiveScale.ToString(ic), out err);
             TrySet("budget", d.RayBudgetMs.ToString(ic), out err);
+            TrySet("memory", d.RayMemoryMB.ToString(ic), out err);
         }
 
         /// <summary>Copies the values into Settings.Default (the caller saves).</summary>
@@ -116,6 +129,7 @@ namespace CodeWalker.Rendering.Ray
             d.RayLampScale = LampScale;
             d.RayEmissiveScale = EmissiveScale;
             d.RayBudgetMs = BudgetMs;
+            d.RayMemoryMB = MemoryMB;
         }
 
         private static bool TryRange(string value, float min, float max, out float result, out string error)

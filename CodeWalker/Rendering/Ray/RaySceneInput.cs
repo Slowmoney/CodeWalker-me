@@ -1,4 +1,6 @@
+using CodeWalker.World;
 using SharpDX;
+using System.Collections.Generic;
 
 namespace CodeWalker.Rendering.Ray
 {
@@ -23,5 +25,7 @@ namespace CodeWalker.Rendering.Ray
         public bool ShowInteriors = true;
         public bool ShowProps = true;
         public bool ShowWater = true;
+        /// <summary>The world's water quads (null when there is no water to show).</summary>
+        public IReadOnlyList<WaterQuad> WaterQuads;
     }
 }

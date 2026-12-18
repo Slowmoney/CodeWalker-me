@@ -9,6 +9,7 @@
 #include "RayBrdf.hlsli"
 
 #include "RayFrame.hlsli"
+#include "RayLights.hlsli"
 
 #define RAY_INSTANCE_STRIDE 80
 
@@ -282,6 +283,29 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
                 float3 f = RayBsdfEval(bsdf, v, RayToLocal(wl, tt, bb, sp.Ns), pb);
                 if (any(f > 0) && RayVisible(po, wl, 1e7, width, rng))
                     L += T * f * max(dot(wl, sp.Ns), 0) * RaySkyPoint(texel) / pl * RayPowerHeuristic(pl, pb);
+            }
+        }
+        if (F.LightCount > 0)
+        {
+            //one lamp by RIS; lamps have no geometry of their own, so no MIS (their bulbs are emissive surfaces, found by BSDF rays)
+            RayLight lamp;
+            float W;
+            if (RayPickLight(Raw[NonUniformResourceIndex(F.LightSrv)], Raw[NonUniformResourceIndex(F.GridSrv)], sp.P, sp.Ns, rng, lamp, W))
+            {
+                float3 lp = RayLightPoint(lamp, float3(RayRand2(rng), RayRand(rng)));
+                float3 tv = lp - sp.P;
+                float dd = length(tv);
+                float3 wl = tv / max(dd, 1e-6);
+                if ((dd > 1e-4) && (dot(wl, sp.Ng) > 0))
+                {
+                    float att = RayLightAttenuation(dd, lamp.Falloff) * RayLightCone(lamp, -wl);
+                    float pb;
+                    float3 f = RayBsdfEval(bsdf, v, RayToLocal(wl, tt, bb, sp.Ns), pb);
+                    //the shadow ray stops short of the lamp: its own housing and bulb must not shade it
+                    float tmax = dd - max(0.5, 2 * lamp.Radius);
+                    if ((att > 0) && any(f > 0) && ((tmax <= 0) || RayVisible(po, wl, tmax, width, rng)))
+                        L += T * f * max(dot(wl, sp.Ns), 0) * lamp.Intensity * att * W;
+                }
             }
         }
 

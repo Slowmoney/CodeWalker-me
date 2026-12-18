@@ -22,7 +22,7 @@ namespace CodeWalker.Rendering.Ray
         public uint AccumUav, InstSrv, MatSrv, SkySrv;
         public uint CdfSrv, LightSrv, OutputUav, ExposureUav;
         public float ExposureComp, ManualEV, SunRadius, EmissiveScale;
-        public uint Flags, Pad0, Pad1, Pad2;
+        public uint Flags, GridSrv, Pad1, Pad2;
         /// <summary>Not in the constant buffer: the TLAS bound as root SRV t0.</summary>
         public ulong TlasAddress;
 

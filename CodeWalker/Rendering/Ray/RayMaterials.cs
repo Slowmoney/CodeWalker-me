@@ -84,7 +84,7 @@ namespace CodeWalker.Rendering.Ray
                 m.AlphaMode = (uint)RayAlphaMode.Cutout;
                 m.AlphaCutoff = 0.5f;
             }
-            if (name.Contains("emissive")) m.Emissive = emissiveScale;
+            if (name.Contains("emissive")) m.Emissive = emissiveScale * Math.Max(g.emissiveMultiplier, 0) * NitsPerEmissive;
             if (name.StartsWith("vehicle_paint")) m.Metallic = 0.5f;
             bool terrain = name.StartsWith("terrain_cb_");
             if (terrain) m.Flags |= FlagTerrain;
@@ -117,6 +117,9 @@ namespace CodeWalker.Rendering.Ray
             }
             return m;
         }
+
+        /// <summary>Emitted luminance (cd/m², × the albedo) per unit of the shader's emissiveMultiplier. Picked by eye on night downtown frames.</summary>
+        public const float NitsPerEmissive = 200;
 
         public static float RoughnessFromFalloff(float falloff)
         {

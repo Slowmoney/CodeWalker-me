@@ -36,6 +36,7 @@ namespace CodeWalker.Rendering.Ray
         private RayGpuScene gpuScene;
         private RaySkyMap skyMap;
         private RayIntegrator integrator;
+        private RayLights lamps;
         private RayScene sceneShown;
         private int sceneVersion = -1;
         private string settingsKey;
@@ -101,6 +102,7 @@ namespace CodeWalker.Rendering.Ray
                 else output.Resize(w, h);
                 if (gpuScene == null) gpuScene = new RayGpuScene(ray);
                 if (skyMap == null) skyMap = new RaySkyMap(ray);
+                if (lamps == null) lamps = new RayLights(ray);
                 if (integrator == null) integrator = new RayIntegrator(ray, w, h);
                 else if ((integrator.Width != w) || (integrator.Height != h)) integrator.Resize(w, h);
 
@@ -123,6 +125,7 @@ namespace CodeWalker.Rendering.Ray
                     var keep = new HashSet<DrawableGeometry>();
                     foreach (var it in items) keep.Add(it.Geometry);
                     gpuScene.Blas.Evict(g => keep.Contains(g));
+                    lamps.Build(Scene.Lights, Settings.LampScale);
                     sceneShown = Scene;
                     sceneVersion = Scene.Version;
                     reset = true;
@@ -150,6 +153,7 @@ namespace CodeWalker.Rendering.Ray
                 fc.ManualEV = Settings.AutoExposure ? -1000 : Settings.ExposureEV;
                 gpuScene.Bind(ref fc);
                 skyMap.Bind(ref fc);
+                lamps.Bind(ref fc);
 
                 if (reset) integrator.Reset();
                 if (integrator.Samples < MaxSamples)
@@ -304,6 +308,7 @@ namespace CodeWalker.Rendering.Ray
             Gatherer.Clear();
             Scene = null;
             integrator?.Dispose(); integrator = null;
+            lamps?.Dispose(); lamps = null;
             skyMap?.Dispose(); skyMap = null;
             gpuScene?.Dispose(); gpuScene = null;
             sceneVersion = -1; sceneShown = null; lastCam = null; settingsKey = null; passes = 1;

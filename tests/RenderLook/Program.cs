@@ -66,6 +66,7 @@ namespace RenderLookTests
             RegisterRayMaterials();
             RegisterRaySky();
             RegisterRayIntegrator();
+            RegisterRayLights();
             RegisterDocking();
         }
 

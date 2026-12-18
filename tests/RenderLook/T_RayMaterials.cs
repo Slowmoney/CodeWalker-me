@@ -63,10 +63,15 @@ namespace RenderLookTests
             Check("ray-mat-decal", Mat("decal.sps").AlphaMode == (uint)RayAlphaMode.Stochastic);
             Check("ray-mat-alpha", Mat("normal_spec_alpha.sps").AlphaMode == (uint)RayAlphaMode.Stochastic);
             Check("ray-mat-opaque", Mat("normal_spec.sps").AlphaMode == (uint)RayAlphaMode.Opaque);
+            //emission in cd/m²: emissive scale × the shader's emissiveMultiplier × RayMaterials.NitsPerEmissive
             var em = Mat("emissive.sps", 100, 3);
-            Check("ray-mat-emissive", Math.Abs(em.Emissive - 3) < 1e-6f, em.Emissive.ToString());
+            Check("ray-mat-emissive", Math.Abs(em.Emissive - 3 * RayMaterials.NitsPerEmissive) < 1e-3f, em.Emissive.ToString());
             Check("ray-mat-not-emissive", Mat("normal_spec.sps", 100, 3).Emissive == 0);
-            Check("ray-mat-emissive-alpha", Mat("emissive_alpha.sps", 100, 2) is var ea && ea.Emissive == 2 && ea.AlphaMode == (uint)RayAlphaMode.Stochastic);
+            Check("ray-mat-emissive-alpha", Mat("emissive_alpha.sps", 100, 2) is var ea && Math.Abs(ea.Emissive - 2 * RayMaterials.NitsPerEmissive) < 1e-3f && ea.AlphaMode == (uint)RayAlphaMode.Stochastic);
+            var gm = MakeShaderGeom("emissivestrong.sps", 100);
+            gm.emissiveMultiplier = 4;
+            var em4 = RayMaterials.FromGeometry(gm, TexturesOf(gm), null, 0.5f);
+            Check("ray-mat-emissive-multiplier", Math.Abs(em4.Emissive - 2 * RayMaterials.NitsPerEmissive) < 1e-3f, em4.Emissive.ToString());
             Check("ray-mat-paint-metal", Mat("vehicle_paint1.sps").Metallic > 0);
             Check("ray-mat-no-metal", Mat("normal_spec.sps").Metallic == 0 && Mat("vehicle_generic.sps").Metallic == 0);
             Check("ray-mat-terrain-flag", (Mat("terrain_cb_w_4lyr.sps").Flags & RayMaterials.FlagTerrain) != 0);

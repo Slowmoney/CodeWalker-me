@@ -843,6 +843,8 @@ namespace CodeWalker.Rendering
         public Vector3 specMapIntMask { get; set; } = Vector3.Zero;
         public float specularIntensityMult { get; set; } = 0.0f;
         public float specularFalloffMult { get; set; } = 0.0f;
+        /// <summary>The emissive shaders' brightness (emissiveMultiplier), 1 when the shader has none.</summary>
+        public float emissiveMultiplier { get; set; } = 1.0f;
         public float specularFresnel { get; set; } = 0.0f;
         public float RippleSpeed { get; set; } = 1.0f;
         public float RippleScale { get; set; } = 1.0f;
@@ -1008,6 +1010,9 @@ namespace CodeWalker.Rendering
                                 break;
                             case ShaderParamNames.wetnessMultiplier:
                                 wetnessMultiplier = ((Vector4)param.Data).X;
+                                break;
+                            case ShaderParamNames.emissiveMultiplier:
+                                if (param.Data is Vector4 em) emissiveMultiplier = em.X;
                                 break;
                             case ShaderParamNames.bumpiness: //float
                                 bumpiness = ((Vector4)param.Data).X;

@@ -15,7 +15,7 @@ struct RayFrame
     uint AccumUav, InstSrv, MatSrv, SkySrv;
     uint CdfSrv, LightSrv, OutputUav, ExposureUav;
     float ExposureComp, ManualEV, SunRadius, EmissiveScale;
-    uint Flags, Pad0, Pad1, Pad2;
+    uint Flags, GridSrv, Pad1, Pad2;
 };
 ConstantBuffer<RayFrame> F : register(b1);
 

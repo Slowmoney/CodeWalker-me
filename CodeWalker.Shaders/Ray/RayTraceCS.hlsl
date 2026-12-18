@@ -466,7 +466,8 @@ float3 RayTracePath(float3 o, float3 d, float spread, inout RayRng rng)
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
-    if ((id.x >= F.Width) || (id.y >= F.Height)) return;
+    id.y += RC.Extra[0].x; //rows [Extra[0].x, Extra[0].y): a capture traces a big picture in slices
+    if ((id.x >= F.Width) || (id.y >= F.Height) || (id.y >= RC.Extra[0].y)) return;
     float3 sum = 0;
     for (uint p = 0; p < RC.Count; p++)
     {

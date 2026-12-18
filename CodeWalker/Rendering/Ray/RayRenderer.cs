@@ -4,6 +4,8 @@ using SharpDX;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
 using Vortice.Direct3D11;
 
 namespace CodeWalker.Rendering.Ray
@@ -22,6 +24,12 @@ namespace CodeWalker.Rendering.Ray
         public int Samples;
         /// <summary>One line for the status bar.</summary>
         public string Status = "";
+        /// <summary>What the scene holds (entities, lamps, memory), for the MCP state.</summary>
+        public string Details = "";
+        /// <summary>A capture is waiting for the scene or tracing (the window shows the captured view meanwhile).</summary>
+        public bool Capturing => capture != null;
+        private volatile RayCapture capture;
+        private readonly object captureLock = new object();
 
         public ID3D11ShaderResourceView OutputSRV => output?.D3D11SRV;
         /// <summary>Gathers the world around the camera (CPU side; kept between frames, cleared by Release).</summary>
@@ -87,9 +95,107 @@ namespace CodeWalker.Rendering.Ray
             return probed.Value;
         }
 
+        /// <summary>
+        /// «Снять кадр»: traces the view at the next window frame (camera, time, weather and scene kept from then on) into a picture
+        /// of its own size and passes, then writes PNG and EXR. Driven by Frame: the window must stay in Ray. Cancelling, leaving
+        /// the mode or an error ends the task.
+        /// </summary>
+        public Task<RayCaptureResult> Capture(RayCaptureRequest request, IProgress<float> progress, CancellationToken ct)
+        {
+            if (!Supported) throw new InvalidOperationException(Reason);
+            RayCapture.Validate(request);
+            lock (captureLock)
+            {
+                if (capture != null) throw new InvalidOperationException("Ray: снимок уже идёт");
+                var job = new RayCapture(request, progress, ct);
+                capture = job;
+                return job.Done.Task;
+            }
+        }
+
+        private void EndCapture(RayCapture job, Exception error, bool cancelled)
+        {
+            lock (captureLock)
+            {
+                if (capture == job) capture = null;
+            }
+            job.ReleaseGpu();
+            if (cancelled) job.Done.TrySetCanceled(job.Cancel);
+            else if (error != null) job.Done.TrySetException(error);
+        }
+
+        /// <summary>One submission of the capture (≤ Settings.BudgetMs); the last one tonemaps, reads back and hands the files to a worker.</summary>
+        private void StepCapture(RayCapture job)
+        {
+            var integ = job.Integrator;
+            int H = job.Height;
+            RayCapture.Plan(job.MsPerRowPass, H, Settings.BudgetMs, job.Target - job.Passes, out int rows, out int n);
+            if ((job.Row != 0) || (rows < H))
+            {
+                rows = Math.Min(rows, H - job.Row);
+                n = 1;
+            }
+            var sw = Stopwatch.StartNew();
+            int y0 = job.Row, done = job.Passes;
+            ray.ExecuteAndWait(cl => integ.DispatchRows(cl, job.Fc, n, y0, rows, done, done == 0));
+            double ms = sw.Elapsed.TotalMilliseconds;
+            job.MaxSubmitMs = Math.Max(job.MaxSubmitMs, ms);
+            job.Submissions++;
+            bool whole = rows >= H;
+            job.RoundMs += ms;
+            job.Row += rows;
+            //slices are sized by the last slice; passes of the whole picture only by whole-picture times
+            job.MsPerRowPass = whole ? ms / ((double)H * n) : ((job.Row >= H) ? job.RoundMs / H : ms / Math.Max(rows, 1));
+            if (job.Row >= H)
+            {
+                job.RoundMs = 0;
+                job.Row = 0;
+                job.Passes += n;
+                integ.Samples = job.Passes;
+            }
+            float f = (job.Passes + (float)job.Row / H) / job.Target;
+            job.Progress?.Report(Math.Min(f, 1));
+            Status = string.Format("Ray: снимок {0}×{1} — проходов {2} из {3} ({4:0}%)", job.Width, job.Height, job.Passes, job.Target, f * 100);
+            if (job.Passes < job.Target) return;
+
+            ray.ExecuteAndWait(cl => integ.Tonemap(cl, job.Fc, job.Picture.Uav));
+            var ldr = integ.ReadPixels(job.Picture);
+            var hdr = integ.ReadCompositeOnly();
+            lock (captureLock)
+            {
+                if (capture == job) capture = null;
+            }
+            job.ReleaseGpu();
+            Status = string.Format("Ray: снимок {0}×{1} — запись файлов…", job.Width, job.Height);
+            Task.Run(() =>
+            {
+                try { job.Done.TrySetResult(job.Write(ldr, hdr)); }
+                catch (Exception ex) { job.Done.TrySetException(ex); }
+            });
+        }
+
         public void Frame(ID3D11DeviceContext ctx, Camera cam, RaySceneInput input, int w, int h, Renderer renderer = null)
         {
             if (!Supported) return;
+            var job = capture;
+            if ((job != null) && job.Cancel.IsCancellationRequested)
+            {
+                EndCapture(job, null, true);
+                job = null;
+            }
+            if (job != null)
+            {
+                if (!job.Snapped)
+                {
+                    job.Snapped = true;
+                    job.CamPos = cam?.Position ?? Vector3.Zero;
+                    job.CamDir = cam?.ViewDirection ?? Vector3.UnitY;
+                    job.Fov = cam?.FieldOfView ?? 1.0f;
+                    job.Input = (input ?? new RaySceneInput()).Clone();
+                }
+                input = job.Input;
+            }
+            bool frozen = (job != null) && job.Rendering; //the scene, sky and lamps stay as the capture started
             try
             {
                 if (ray == null)
@@ -116,12 +222,12 @@ namespace CodeWalker.Rendering.Ray
                 if (rebuild) { settingsKey = sk; reset = true; }
 
                 //the world around the camera → instances, materials, BLAS, TLAS
-                if (renderer != null)
+                if ((renderer != null) && !frozen)
                 {
                     Gatherer.MemoryCeiling = RaySceneGatherer.CeilingBytes(Settings.MemoryMB, FreeVideoBytes());
                     Scene = Gatherer.Gather(input, renderer);
                 }
-                if ((Scene != null) && (rebuild || (Scene != sceneShown) || (Scene.Version != sceneVersion)))
+                if (!frozen && (Scene != null) && (rebuild || (Scene != sceneShown) || (Scene.Version != sceneVersion)))
                 {
                     var items = BuildItems(Scene);
                     gpuScene.Set(items);
@@ -133,15 +239,15 @@ namespace CodeWalker.Rendering.Ray
                     sceneVersion = Scene.Version;
                     reset = true;
                 }
-                if (gpuScene.Update(BlasBytesPerFrame)) reset = true;
+                if (!frozen && gpuScene.Update(BlasBytesPerFrame)) reset = true;
 
                 //sky
                 float cloud = RaySky.Cloudiness(input.Weather), turb = RaySky.Turbidity(input.Weather);
                 uint stars = StarTexture(renderer);
-                if (skyMap.Update(input.SunDir, input.MoonDir, input.MoonPhase, turb, cloud, stars)) reset = true;
+                if (!frozen && skyMap.Update(input.SunDir, input.MoonDir, input.MoonPhase, turb, cloud, stars)) reset = true;
 
                 //camera
-                var fc = CameraConstants(cam, w, h);
+                var fc = (job != null) ? CameraConstants(job.CamPos, job.CamDir, job.Fov, w, h) : CameraConstants(cam, w, h);
                 var camKey = new[] { fc.CamPos.X, fc.CamPos.Y, fc.CamPos.Z, fc.CamForward.X, fc.CamForward.Y, fc.CamForward.Z, fc.TanHalfFov, fc.Aspect };
                 if ((lastCam == null) || !SameArray(lastCam, camKey)) { lastCam = camKey; reset = true; }
 
@@ -166,10 +272,39 @@ namespace CodeWalker.Rendering.Ray
                 skyMap.Bind(ref fc);
                 lamps.Bind(ref fc);
 
+                bool sceneReady = (Scene != null) && Scene.Complete && (gpuScene.PendingBlas == 0);
+                if ((job != null) && !job.Rendering && sceneReady)
+                {
+                    if (fc.TlasAddress == 0)
+                    {
+                        EndCapture(job, new InvalidOperationException("Ray: в сцене нечего снимать"), false);
+                        job = null;
+                    }
+                    else
+                    {
+                        var cc = CameraConstants(job.CamPos, job.CamDir, job.Fov, job.Width, job.Height);
+                        job.Fc = fc;
+                        job.Fc.Aspect = cc.Aspect; job.Fc.Width = cc.Width; job.Fc.Height = cc.Height;
+                        job.Integrator = new RayIntegrator(ray, job.Width, job.Height);
+                        job.Picture = new RayAccum(ray, job.Width, job.Height, Vortice.DXGI.Format.R8G8B8A8_UNorm, 4);
+                        job.Rendering = true;
+                    }
+                }
+                if ((job != null) && job.Rendering)
+                {
+                    //the GPU goes to the capture; the window keeps its last picture
+                    StepCapture(job);
+                    output.SignalFrom12();
+                    output.WaitIn11(ctx);
+                    return;
+                }
+
                 if (reset) integrator.Reset();
+                int traced = 0;
                 if (integrator.Samples < MaxSamples)
                 {
                     int n = Math.Min(passes, MaxSamples - integrator.Samples);
+                    traced = (fc.TlasAddress != 0) ? n : 0;
                     var sw = Stopwatch.StartNew();
                     ray.ExecuteAndWait(cl =>
                     {
@@ -185,22 +320,37 @@ namespace CodeWalker.Rendering.Ray
                 output.WaitIn11(ctx);
                 Samples = integrator.Samples;
 
-                if (Scene != null)
-                {
-                    Status = string.Format("Ray: проходов {0}{1}, сцена — объектов {2}, ламп {3}, травы {4}, воды {5}, загружено {6:0}%{7}, ~{8:0} МБ{9}",
-                        Samples, Samples >= MaxSamples ? " (готово)" : "", Scene.Entities.Count, Scene.Lights.Count, Scene.Grass.Count, Scene.Water.Count,
-                        Scene.LoadProgress * 100, (Scene.Complete && gpuScene.PendingBlas == 0) ? "" : "…", Scene.EstimatedBytes / 1048576.0,
-                        string.IsNullOrEmpty(Gatherer.LimitMessage) ? "" : "; " + Gatherer.LimitMessage);
-                }
-                else
-                {
-                    Status = "Ray: проходов " + Samples + ", сцена ещё не собрана";
-                }
+                if (traced > 0) raysPerSecond = (double)w * h * traced / Math.Max(LastFrameMs, 0.01) * 1000;
+                Status = StatusLine(Scene, sceneReady, Samples, raysPerSecond, Gatherer.LimitMessage, (job != null) ? job.Width + "×" + job.Height : null);
+                Details = (Scene == null) ? "" : string.Format("объектов {0}, ламп {1}, травы {2}, воды {3}, загружено {4:0}%, ~{5:0} МБ",
+                    Scene.Entities.Count, Scene.Lights.Count, Scene.Grass.Count, Scene.Water.Count, Scene.LoadProgress * 100, Scene.EstimatedBytes / 1048576.0);
             }
             catch (Exception ex)
             {
                 Fail("Ошибка Ray: " + ex.Message);
             }
+        }
+
+        private double raysPerSecond;
+
+        /// <summary>
+        /// The status bar: «Ray: N проходов, M Млуч/с» (camera paths per second) once the scene is in, «Ray: подгрузка p%» before;
+        /// a capture waiting for the scene says so; the memory limit message is appended.
+        /// </summary>
+        public static string StatusLine(RayScene scene, bool ready, int samples, double raysPerSecond, string limit, string capturing)
+        {
+            string s;
+            if ((scene == null) || !ready)
+            {
+                float p = (scene?.LoadProgress ?? 0) * 100;
+                s = (capturing != null) ? string.Format("Ray: снимок {0} — подгрузка {1:0}%", capturing, p) : string.Format("Ray: подгрузка {0:0}%", p);
+            }
+            else
+            {
+                s = string.Format(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"), "Ray: {0} проходов{1}, {2:0.#} Млуч/с", samples, (samples >= MaxSamples) ? " (готово)" : "", raysPerSecond / 1e6);
+            }
+            if (!string.IsNullOrEmpty(limit)) s += "; " + limit;
+            return s;
         }
 
         private static bool SameArray(float[] a, float[] b)
@@ -219,14 +369,19 @@ namespace CodeWalker.Rendering.Ray
         /// <summary>The camera as a basis (CodeWalker world: Z up, right-handed); no camera: at the origin looking north.</summary>
         public static RayFrameConstants CameraConstants(Camera cam, int w, int h)
         {
-            var f = SafeDir(cam?.ViewDirection ?? Vector3.UnitY);
+            return CameraConstants(cam?.Position ?? Vector3.Zero, cam?.ViewDirection ?? Vector3.UnitY, cam?.FieldOfView ?? 1.0f, w, h);
+        }
+
+        public static RayFrameConstants CameraConstants(Vector3 pos, Vector3 dir, float fovY, int w, int h)
+        {
+            var f = SafeDir(dir);
             var hint = (Math.Abs(f.Z) > 0.999f) ? Vector3.UnitY : Vector3.UnitZ;
             var right = Vector3.Normalize(Vector3.Cross(f, hint));
             var up = Vector3.Cross(right, f);
-            float fov = ((cam != null) && (cam.FieldOfView > 0.01f)) ? cam.FieldOfView : 1.0f;
+            float fov = (fovY > 0.01f) ? fovY : 1.0f;
             return new RayFrameConstants
             {
-                CamPos = cam?.Position ?? Vector3.Zero, CamForward = f, CamRight = right, CamUp = up,
+                CamPos = pos, CamForward = f, CamRight = right, CamUp = up,
                 TanHalfFov = (float)Math.Tan(fov * 0.5), Aspect = (float)Math.Max(w, 1) / Math.Max(h, 1),
                 Width = (uint)Math.Max(w, 1), Height = (uint)Math.Max(h, 1),
             };
@@ -319,6 +474,8 @@ namespace CodeWalker.Rendering.Ray
 
         private void Fail(string reason)
         {
+            var job = capture;
+            if (job != null) EndCapture(job, new InvalidOperationException(reason), false);
             Supported = false;
             Reason = reason;
             Status = reason;
@@ -328,6 +485,8 @@ namespace CodeWalker.Rendering.Ray
         /// <summary>Frees everything D3D12 (the next Frame makes it again).</summary>
         public void Release()
         {
+            var job = capture;
+            if (job != null) EndCapture(job, new InvalidOperationException("Ray: режим выключен, снимок прерван"), false);
             Gatherer.Clear();
             Scene = null;
             integrator?.Dispose(); integrator = null;

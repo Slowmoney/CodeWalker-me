@@ -25,6 +25,9 @@ namespace CodeWalker
         private bool updatingModifierCombo;
         private const string NoModifier = "(нет)";
         private bool? mouseSelectBeforeRay; //mouse selection is off while Ray is on; this is what to give back
+        private ToolStripMenuItem rayCaptureItem;
+        private CancellationTokenSource rayCaptureCts; //the capture in flight (menu or MCP); the menu item cancels it
+        private System.Windows.Forms.Timer rayStatusTimer;
 
         private static string LookName(RenderLookMode m)
         {
@@ -57,6 +60,8 @@ namespace CodeWalker
             }
             renderLookButton.DropDownItems.Add(new ToolStripSeparator());
             renderLookButton.DropDownItems.Add(new ToolStripMenuItem("Графика…", null, (s, e) => ShowGraphicsForm()));
+            rayCaptureItem = new ToolStripMenuItem("Снять кадр…", null, (s, e) => OnRayCaptureMenu());
+            renderLookButton.DropDownItems.Add(rayCaptureItem);
             weatherFolderItem = new ToolStripMenuItem("Папка погоды…", null, (s, e) => PickWeatherResourceFolder());
             renderLookButton.DropDownItems.Add(weatherFolderItem);
             renderLookButton.DropDownOpening += (s, e) => UpdateRayMenuItem();
@@ -65,6 +70,15 @@ namespace CodeWalker
             ApplyRenderLookMode();
             Load += (s, e) => ApplyRenderLookMode(); //the renderer is made after the toolbar
             Load += (s, e) => Renderer.RayWaterSource = () => (RenderGtaMap && renderwaterquads) ? Rendering.Ray.RaySceneGatherer.ReadyWater(water) : null;
+            //the Ray line in the status bar (passes and speed, loading, capture progress)
+            rayStatusTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            rayStatusTimer.Tick += (s, e) =>
+            {
+                var ray = Renderer?.Ray;
+                if ((Look.Mode == RenderLookMode.Ray) && (ray != null) && !string.IsNullOrEmpty(ray.Status) && (StatusLabel.Text != ray.Status)) StatusLabel.Text = ray.Status;
+            };
+            Load += (s, e) => rayStatusTimer.Start();
+            FormClosed += (s, e) => { rayStatusTimer.Stop(); rayCaptureCts?.Cancel(); };
             return renderLookButton;
         }
 
@@ -144,6 +158,71 @@ namespace CodeWalker
                 it.Enabled = ok || (Look.Mode == RenderLookMode.Ray); //can always leave it
                 it.ToolTipText = ok ? "Трассировка лучей: физическое небо и солнце, накопление кадра (только просмотр)" : reason;
             }
+            bool capturing = rayCaptureCts != null;
+            rayCaptureItem.Text = capturing ? "Отменить снимок" : "Снять кадр…";
+            rayCaptureItem.Enabled = capturing || ((Look.Mode == RenderLookMode.Ray) && (Renderer?.Ray?.Supported ?? false));
+            rayCaptureItem.ToolTipText = rayCaptureItem.Enabled ? "PNG (как на экране) и EXR (линейный HDR) в выбранном разрешении" : "Доступно в режиме Ray";
+        }
+
+        //---------------------------------------------------------------- «Снять кадр»
+
+        private static string DefaultRayCaptureFolder()
+        {
+            var f = Settings.Default.RayCaptureFolder;
+            if (!string.IsNullOrWhiteSpace(f)) return f;
+            return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "CodeWalker Ray");
+        }
+
+        private void OnRayCaptureMenu()
+        {
+            if (rayCaptureCts != null)
+            {
+                rayCaptureCts.Cancel();
+                return;
+            }
+            var bb = Renderer?.DXMan?.backbuffer?.Description;
+            using var f = new Rendering.Ray.RayCaptureForm((int)(bb?.Width ?? 1280), (int)(bb?.Height ?? 720), DefaultRayCaptureFolder());
+            if (f.ShowDialog(this) != DialogResult.OK) return;
+            Settings.Default.RayCaptureFolder = f.Request.Folder;
+            Settings.Default.Save();
+            Task<Rendering.Ray.RayCaptureResult> task;
+            try { task = StartRayCapture(f.Request); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Снять кадр", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            task.ContinueWith(t =>
+            {
+                if (IsDisposed) return;
+                if (t.IsCanceled) { StatusLabel.Text = "Ray: снимок отменён"; return; }
+                if (t.IsFaulted)
+                {
+                    MessageBox.Show(this, t.Exception?.InnerException?.Message ?? "?", "Снять кадр", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                var r = t.Result;
+                StatusLabel.Text = "Ray: снимок сохранён — " + r.PngPath;
+                MessageBox.Show(this, string.Format("Сохранено за {0:0.0} с ({1} проходов):\n{2}\n{3}", r.Time.TotalSeconds, r.Samples, r.PngPath, r.ExrPath),
+                    "Снять кадр", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        /// <summary>Starts a capture on the Ray renderer (one at a time; the menu item cancels it); must be in the Ray mode.</summary>
+        private Task<Rendering.Ray.RayCaptureResult> StartRayCapture(Rendering.Ray.RayCaptureRequest request)
+        {
+            var ray = Renderer?.Ray;
+            if ((Look.Mode != RenderLookMode.Ray) || (ray == null) || !ray.Supported) throw new InvalidOperationException("Снять кадр можно только в режиме Ray");
+            if (rayCaptureCts != null) throw new InvalidOperationException("Снимок уже идёт");
+            var cts = new CancellationTokenSource();
+            var task = ray.Capture(request, null, cts.Token);
+            rayCaptureCts = cts;
+            task.ContinueWith(t =>
+            {
+                if (rayCaptureCts == cts) rayCaptureCts = null;
+                cts.Dispose();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+            return task;
         }
 
         private void ShowGraphicsForm()
@@ -237,7 +316,7 @@ namespace CodeWalker
             mcp.AddTool("render_look",
                 "The world view's render look (separate from render_mode, which is a debug view): mode default|game|ray ('game' = as in GTA: timecycle postfx, light, fog, SSAO; forces deferred + HDR; " +
                 "'ray' = path tracing on D3D12/DXR, physical sky and sun, view only: no selection, widgets or overlays; needs DXR 1.1), " +
-                "Ray settings bounces 2-16, radius 100-5000 m, exposure auto|EV100 number, lampscale, emissivescale (> 0), budget 2-50 ms per frame, " +
+                "Ray settings bounces 2-16, radius 100-5000 m, exposure auto|EV100 number, lampscale, emissivescale (> 0), budget 2-50 ms per frame, bloom 0-1, haze auto|0-0.05, memory auto|MB, " +
                 "the game-style graphics settings postfx normal|high|veryhigh|ultra, ao off|normal|high, brightness 0-1 (0.5 = game default), shadowsoftness 0-3 (x the timecycle's), " +
                 "modifier (a timecycle modifier name, '' = none), resource (a resource folder whose stream.toml overrides w_*.xml and adds TIMECYCLEMOD_FILE; '' = vanilla; reloads the weather), " +
                 "and weather, region (GLOBAL|URBAN), hour. All values are checked first: one bad value changes nothing. With no arguments it only reports the state.",
@@ -249,6 +328,9 @@ namespace CodeWalker
                     { "lampscale", S("number", "Ray: multiplier of lamp intensity (> 0)") },
                     { "emissivescale", S("number", "Ray: multiplier of emissive shaders (> 0)") },
                     { "budget", S("number", "Ray: GPU ms per window frame for new samples, 2-50") },
+                    { "bloom", S("number", "Ray: glow 0-1 (0.04 default)") },
+                    { "haze", S("string", "Ray: 'auto' (by weather) or an air density 0-0.05 per metre") },
+                    { "memory", S("string", "Ray: 'auto' or MB 256-65536 for the scene") },
                     { "postfx", S("string", "normal | high | veryhigh | ultra (stored; no effect yet: no DOF / motion blur)") },
                     { "ao", S("string", "off | normal | high") },
                     { "brightness", S("number", "0-1, the game's brightness slider (0.5 = default)") },
@@ -259,6 +341,41 @@ namespace CodeWalker
                     { "region", S("string", "Timecycle region: GLOBAL or URBAN") },
                     { "hour", S("number", "Time of day, 0-24") },
                 }), a => McpRenderLook(a));
+
+            mcp.AddTool("ray_capture",
+                "Ray mode only: traces the current view (camera, time and weather as at the call) into a picture of its own size and saves " +
+                "<folder>/<name>.png (tonemapped, as on screen) and .exr (linear HDR, half float). Waits for the scene to load fully, then " +
+                "renders in GPU slices within the frame budget (the window stays responsive). Returns {png, exr, samples, seconds} when done; " +
+                "the call blocks until then. One capture at a time; the «Снять кадр» menu item cancels it.",
+                McpSchema.Obj(new Dictionary<string, object> {
+                    { "width", S("number", "Picture width, 16-16384 (default: the window's)") },
+                    { "height", S("number", "Picture height, 16-16384 (default: the window's)") },
+                    { "samples", S("number", "Passes per pixel, 1-65536 (default 1024)") },
+                    { "folder", S("string", "Output folder (made if missing; default: the last one used or Pictures/CodeWalker Ray)") },
+                    { "name", S("string", "File name without extension (default ray_yyyyMMdd_HHmmss)") },
+                }), a => McpRayCapture(a));
+        }
+
+        private McpToolResult McpRayCapture(McpArgs a)
+        {
+            var bb = Renderer?.DXMan?.backbuffer?.Description;
+            var req = new Rendering.Ray.RayCaptureRequest
+            {
+                Width = a.GetInt("width", (int)(bb?.Width ?? 1280)),
+                Height = a.GetInt("height", (int)(bb?.Height ?? 720)),
+                Samples = a.GetInt("samples", 1024),
+                Folder = a.GetString("folder") ?? DefaultRayCaptureFolder(),
+                BaseName = a.GetString("name"),
+            };
+            var task = McpUi(() => StartRayCapture(req));
+            Rendering.Ray.RayCaptureResult r;
+            try { r = task.GetAwaiter().GetResult(); }
+            catch (TaskCanceledException) { throw new InvalidOperationException("The capture was cancelled"); }
+            return McpToolResult.FromJson(new Dictionary<string, object>
+            {
+                { "png", r.PngPath }, { "exr", r.ExrPath }, { "samples", r.Samples }, { "seconds", Math.Round(r.Time.TotalSeconds, 2) },
+                { "width", req.Width }, { "height", req.Height }, { "maxSubmitMs", Math.Round(r.MaxSubmitMs, 1) }, { "submissions", r.Submissions },
+            });
         }
 
         private McpToolResult McpRenderLook(McpArgs a)
@@ -334,7 +451,13 @@ namespace CodeWalker
             d["hour"] = Math.Round(Renderer.timeofday, 2);
             d["deferred"] = Renderer.shaders?.deferred;
             d["hdr"] = Renderer.shaders?.hdr;
-            if (Renderer.Ray != null) d["rayStatus"] = Renderer.Ray.Status;
+            if (Renderer.Ray != null)
+            {
+                d["rayStatus"] = Renderer.Ray.Status;
+                d["raySamples"] = Renderer.Ray.Samples;
+                d["rayScene"] = Renderer.Ray.Details;
+                d["rayCapturing"] = Renderer.Ray.Capturing;
+            }
             var pp = Renderer.shaders?.HDR;
             if ((pp != null) && pp.GameLook.HasValue)
             {

@@ -1,4 +1,4 @@
-using SharpDX;
+﻿using SharpDX;
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -46,17 +46,25 @@ namespace CodeWalker.Rendering.Ray
         public int Width, Height;
         private readonly RayDevice ray;
 
-        public RayAccum(RayDevice ray, int w, int h)
+        public readonly Format Format;
+        public readonly int BytesPerPixel;
+
+        public RayAccum(RayDevice ray, int w, int h) : this(ray, w, h, Format.R32G32B32A32_Float, 16) { }
+
+        /// <summary>Any UAV texture of the bindless heap; R8G8B8A8_UNorm (4 bytes) is the picture a capture saves to PNG.</summary>
+        public RayAccum(RayDevice ray, int w, int h, Format format, int bytesPerPixel)
         {
             this.ray = ray;
+            Format = format;
+            BytesPerPixel = bytesPerPixel;
             Width = Math.Max(1, w);
             Height = Math.Max(1, h);
-            var desc = ResourceDescription.Texture2D(Format.R32G32B32A32_Float, (uint)Width, (uint)Height, 1, 1, 1, 0, ResourceFlags.AllowUnorderedAccess);
+            var desc = ResourceDescription.Texture2D(format, (uint)Width, (uint)Height, 1, 1, 1, 0, ResourceFlags.AllowUnorderedAccess);
             Resource = ray.Device.CreateCommittedResource(new HeapProperties(HeapType.Default), HeapFlags.None, desc, ResourceStates.UnorderedAccess);
             Uav = ray.AllocateDescriptor();
             ray.Device.CreateUnorderedAccessView(Resource, null, new UnorderedAccessViewDescription
             {
-                Format = Format.R32G32B32A32_Float,
+                Format = format,
                 ViewDimension = UnorderedAccessViewDimension.Texture2D,
             }, ray.Cpu(Uav));
         }
@@ -191,10 +199,32 @@ namespace CodeWalker.Rendering.Ray
             cl.SetComputeRootShaderResourceView(2, c.TlasAddress);
             cl.SetComputeRoot32BitConstant(0, (uint)passes, 4);
             cl.SetComputeRoot32BitConstant(0, clear ? 1u : 0u, 7);
+            cl.SetComputeRoot32BitConstant(0, 0u, 8);
+            cl.SetComputeRoot32BitConstant(0, (uint)Accum.Height, 9);
             cl.Dispatch((uint)(Accum.Width + 7) / 8, (uint)(Accum.Height + 7) / 8, 1);
             cl.ResourceBarrierUnorderedAccessView(Accum.Resource);
             clear = false;
             Samples += passes;
+        }
+
+        /// <summary>
+        /// Records `passes` passes for rows [y0, y0 + rows) only (a capture's slice that fits one submission); sampleBase seeds the
+        /// noise like Samples does; clearRows starts those rows over. Samples is left to the caller.
+        /// </summary>
+        public void DispatchRows(ID3D12GraphicsCommandList4 cl, RayFrameConstants c, int passes, int y0, int rows, int sampleBase, bool clearRows)
+        {
+            if ((passes <= 0) || (rows <= 0)) return;
+            c.FrameIndex = (uint)sampleBase + c.FrameIndex * 7919u;
+            var cb = WriteConstants(c, 0);
+            cl.SetPipelineState(ray.LoadCompute("RayTraceCS"));
+            cl.SetComputeRootConstantBufferView(1, cb);
+            cl.SetComputeRootShaderResourceView(2, c.TlasAddress);
+            cl.SetComputeRoot32BitConstant(0, (uint)passes, 4);
+            cl.SetComputeRoot32BitConstant(0, clearRows ? 1u : 0u, 7);
+            cl.SetComputeRoot32BitConstant(0, (uint)y0, 8);
+            cl.SetComputeRoot32BitConstant(0, (uint)Math.Min(y0 + rows, Accum.Height), 9);
+            cl.Dispatch((uint)(Accum.Width + 7) / 8, (uint)(rows + 7) / 8, 1);
+            cl.ResourceBarrierUnorderedAccessView(Accum.Resource);
         }
 
         /// <summary>Records exposure + tonemap of the accumulation into the output texture (a UAV index in the bindless heap).</summary>
@@ -278,7 +308,11 @@ namespace CodeWalker.Rendering.Ray
             return ReadImage(Accum);
         }
 
-        private unsafe float[] ReadImage(RayAccum img)
+        /// <summary>The composite after the glow as floats (rgba per pixel); records nothing: the last Tonemap made it.</summary>
+        public float[] ReadCompositeOnly() => ReadImage(Composite);
+
+        /// <summary>Any RayAccum as bytes, rows packed (BytesPerPixel each).</summary>
+        public unsafe byte[] ReadPixels(RayAccum img)
         {
             var desc = img.Resource.Description;
             var fp = new PlacedSubresourceFootPrint[1];
@@ -292,17 +326,26 @@ namespace CodeWalker.Rendering.Ray
                 cl.CopyTextureRegion(new TextureCopyLocation(rb, fp[0]), 0, 0, 0, new TextureCopyLocation(img.Resource, 0), null);
                 cl.ResourceBarrierTransition(img.Resource, ResourceStates.CopySource, ResourceStates.UnorderedAccess);
             });
-            var result = new float[img.Width * img.Height * 4];
+            int line = img.Width * img.BytesPerPixel;
+            var result = new byte[(long)line * img.Height];
             byte* p;
             rb.Map(0, null, &p).CheckError();
-            fixed (float* d = result)
+            fixed (byte* d = result)
             {
                 for (int y = 0; y < img.Height; y++)
                 {
-                    Buffer.MemoryCopy(p + (long)fp[0].Footprint.RowPitch * y, (byte*)d + (long)y * img.Width * 16, img.Width * 16, img.Width * 16);
+                    Buffer.MemoryCopy(p + (long)fp[0].Footprint.RowPitch * y, d + (long)y * line, line, line);
                 }
             }
             rb.Unmap(0);
+            return result;
+        }
+
+        private float[] ReadImage(RayAccum img)
+        {
+            var bytes = ReadPixels(img);
+            var result = new float[img.Width * img.Height * 4];
+            Buffer.BlockCopy(bytes, 0, result, 0, result.Length * 4);
             return result;
         }
 

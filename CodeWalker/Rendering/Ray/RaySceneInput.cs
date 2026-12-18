@@ -27,5 +27,8 @@ namespace CodeWalker.Rendering.Ray
         public bool ShowWater = true;
         /// <summary>The world's water quads (null when there is no water to show).</summary>
         public IReadOnlyList<WaterQuad> WaterQuads;
+
+        /// <summary>A copy (the capture keeps the state of the press; the water list is shared, it doesn't change).</summary>
+        public RaySceneInput Clone() => (RaySceneInput)MemberwiseClone();
     }
 }

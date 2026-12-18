@@ -69,6 +69,7 @@ namespace RenderLookTests
             RegisterRayLights();
             RegisterRayAlpha();
             RegisterRayWow();
+            RegisterRayCapture();
             RegisterDocking();
         }
 

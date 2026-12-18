@@ -1274,5 +1274,17 @@ namespace CodeWalker.Properties {
                 this["RayHaze"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string RayCaptureFolder {
+            get {
+                return ((string)(this["RayCaptureFolder"]));
+            }
+            set {
+                this["RayCaptureFolder"] = value;
+            }
+        }
     }
 }

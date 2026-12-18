@@ -29,10 +29,21 @@ namespace RenderLookTests
             foreach (var t in run)
             {
                 try { t.Value(); }
-                catch (Exception ex) { Check(t.Key, false, "threw " + ex.GetType().Name + ": " + ex.Message); }
+                catch (Exception ex) { Check(t.Key, false, "threw " + ex.GetType().Name + ": " + ex.Message + " at " + FirstOwnFrame(ex)); }
             }
             Console.WriteLine(fails == 0 ? "ALL PASS (" + run.Count + " tests)" : fails + " FAILED");
             return fails;
+        }
+
+        /// <summary>The first stack frame in CodeWalker or the tests (skips Vortice/SharpGen), to see which call threw.</summary>
+        static string FirstOwnFrame(Exception ex)
+        {
+            foreach (var line in (ex.StackTrace ?? "").Split('\n'))
+            {
+                var l = line.Trim();
+                if (l.Contains("CodeWalker") || l.Contains("RenderLookTests")) return l;
+            }
+            return "?";
         }
 
         static void RegisterAll()
@@ -48,6 +59,7 @@ namespace RenderLookTests
             RegisterAttenuation();
             RegisterReviewFixes();
             RegisterRayDevice();
+            RegisterRayOutput();
         }
 
         static void T_Harness()

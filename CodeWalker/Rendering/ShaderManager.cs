@@ -226,6 +226,9 @@ namespace CodeWalker.Rendering
             if (disposed) return;
             disposed = true;
 
+            rayPresent?.Dispose();
+            rayPresent = null;
+
             dsEnabled.Dispose();
             dsDisableWriteRev.Dispose();
             dsDisableWrite.Dispose();
@@ -679,6 +682,18 @@ namespace CodeWalker.Rendering
 
             RenderedGeometries = GeometryCount;
 
+        }
+
+        private Ray.RayPresent rayPresent;
+
+        /// <summary>The Ray mode's final pass: its picture over the whole window.</summary>
+        public void RenderRayOutput(ID3D11DeviceContext context, ID3D11ShaderResourceView srv)
+        {
+            context.RSSetState(rsSolid);
+            context.OMSetBlendState(bsDefault);
+            context.OMSetDepthStencilState(dsDisableAll);
+            if (rayPresent == null) rayPresent = new Ray.RayPresent(Device);
+            rayPresent.Render(context, DXMan, srv);
         }
 
         public void RenderFinalPass(ID3D11DeviceContext context)

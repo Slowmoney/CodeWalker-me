@@ -1154,5 +1154,89 @@ namespace CodeWalker.Properties {
                 this["TimecycleModifier"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("6")]
+        public int RayBounces {
+            get {
+                return ((int)(this["RayBounces"]));
+            }
+            set {
+                this["RayBounces"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1500")]
+        public float RayRadius {
+            get {
+                return ((float)(this["RayRadius"]));
+            }
+            set {
+                this["RayRadius"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool RayAutoExposure {
+            get {
+                return ((bool)(this["RayAutoExposure"]));
+            }
+            set {
+                this["RayAutoExposure"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("12")]
+        public float RayExposureEV {
+            get {
+                return ((float)(this["RayExposureEV"]));
+            }
+            set {
+                this["RayExposureEV"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1")]
+        public float RayLampScale {
+            get {
+                return ((float)(this["RayLampScale"]));
+            }
+            set {
+                this["RayLampScale"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("1")]
+        public float RayEmissiveScale {
+            get {
+                return ((float)(this["RayEmissiveScale"]));
+            }
+            set {
+                this["RayEmissiveScale"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("12")]
+        public float RayBudgetMs {
+            get {
+                return ((float)(this["RayBudgetMs"]));
+            }
+            set {
+                this["RayBudgetMs"] = value;
+            }
+        }
     }
 }

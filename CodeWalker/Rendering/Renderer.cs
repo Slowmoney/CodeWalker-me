@@ -31,6 +31,10 @@ namespace CodeWalker.Rendering
         public bool ForceDeferredHdr = false;
         /// <summary>The render look settings (set by the world view); the game look reads the timecycle with them each frame.</summary>
         public RenderLookSettings Look;
+        /// <summary>The «Ray» mode (made when the mode is first chosen; its D3D12 side is freed when the mode is left).</summary>
+        public Ray.RayRenderer Ray;
+        /// <summary>The window shows the Ray picture: the D3D11 scene, overlays and widgets are not drawn.</summary>
+        public bool RayActive => (Look != null) && (Look.Mode == RenderLookMode.Ray) && (Ray != null) && Ray.Supported;
 
         public Camera camera;
 
@@ -234,6 +238,9 @@ namespace CodeWalker.Rendering
 
         public void DeviceDestroyed()
         {
+            Ray?.Dispose();
+            Ray = null;
+
             renderableCache.OnDeviceDestroyed();
 
             markerquad.Dispose();
@@ -279,6 +286,38 @@ namespace CodeWalker.Rendering
             hdrpp.GameLook = v;
         }
 
+        /// <summary>Makes the Ray renderer when the mode is chosen and frees its D3D12 side when the mode is left.</summary>
+        private void UpdateRayMode()
+        {
+            bool want = (Look != null) && (Look.Mode == RenderLookMode.Ray) && (currentdevice != null);
+            if (want)
+            {
+                if (Ray == null) Ray = new Ray.RayRenderer(currentdevice);
+                Ray.Settings = Look.Ray;
+            }
+            else if (Ray != null)
+            {
+                Ray.Release();
+            }
+        }
+
+        private Ray.RaySceneInput RayInput()
+        {
+            return new Ray.RaySceneInput
+            {
+                Centre = camera.Position,
+                Radius = Look.Ray.Radius,
+                TimeOfDay = timeofday,
+                Weather = weathertype ?? "",
+                SunDir = globalLights.CurrentSunDir,
+                MoonDir = globalLights.CurrentMoonDir,
+                MoonPhase = 1,
+                ShowInteriors = renderinteriors,
+                ShowProps = renderentities,
+                ShowWater = true,
+            };
+        }
+
         public void Update(float elapsed, int mouseX, int mouseY)
         {
             framecount++;
@@ -301,6 +340,7 @@ namespace CodeWalker.Rendering
                 shaders.hdr = true;
             }
             UpdateGameLook();
+            UpdateRayMode();
 
             UpdateTimeOfDay(elapsed);
 
@@ -363,6 +403,8 @@ namespace CodeWalker.Rendering
 
         public void RenderSkyAndClouds()
         {
+            if (RayActive) return;
+
             RenderSky();
 
             RenderClouds();
@@ -372,6 +414,8 @@ namespace CodeWalker.Rendering
 
         public void RenderQueued()
         {
+            if (RayActive) return; //the queues are cleared at the next BeginFrame
+
             shaders.RenderQueued(context, camera, currentWindVec);
 
             RenderSkeletons();
@@ -379,6 +423,17 @@ namespace CodeWalker.Rendering
 
         public void RenderFinalPass()
         {
+            if (RayActive)
+            {
+                var bb = dxman.backbuffer.Description;
+                Ray.Frame(context, camera, RayInput(), (int)bb.Width, (int)bb.Height);
+                if (Ray.Supported && (Ray.OutputSRV != null))
+                {
+                    shaders.RenderRayOutput(context, Ray.OutputSRV);
+                    return;
+                }
+                //it failed this frame (Supported is now false): the next frame draws the normal look
+            }
             shaders.RenderFinalPass(context);
         }
 
@@ -735,6 +790,7 @@ namespace CodeWalker.Rendering
 
         public void RenderMarkers(List<MapMarker> batch)
         {
+            if (RayActive) return;
 
             shaders.SetRasterizerMode(context, RasterizerMode.SolidDblSided); //hmm they are backwards
             shaders.SetDepthStencilMode(context, markerdepthclip ? DepthStencilMode.Enabled : DepthStencilMode.DisableAll);
@@ -765,6 +821,7 @@ namespace CodeWalker.Rendering
 
         public void RenderTransformWidget(TransformWidget widget)
         {
+            if (RayActive) return;
             var dsmode = DepthStencilMode.Enabled;
             if (widget.Mode == WidgetMode.Rotation)
             {
@@ -1365,6 +1422,7 @@ namespace CodeWalker.Rendering
 
         public void RenderSelectionGeometry(MapSelectionMode mode)
         {
+            if (RayActive) return;
 
             bool clip = true;
             switch (mode)
@@ -1484,6 +1542,7 @@ namespace CodeWalker.Rendering
 
         public void RenderBounds(MapSelectionMode mode)
         {
+            if (RayActive) return;
             //immediately render the entity bounding boxes/spheres - depending on boundsmode
 
             bool clip = renderboundsclip;
@@ -2079,6 +2138,8 @@ namespace CodeWalker.Rendering
             ArchetypeRenderables.Clear();
             RequiredParents.Clear();
             RenderEntities.Clear();
+
+            if (RayActive) return; //the Ray scene is gathered on its own (nothing is drawn or picked in D3D11)
 
             //the scene thread already walked the LOD tree for the camera
             if (snap != null)

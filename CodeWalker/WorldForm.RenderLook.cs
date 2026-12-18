@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 namespace CodeWalker
 {
-    // The render look (Обычный / Как в игре): the toolbar switch, the «Графика» window, the weather resource folder
+    // The render look (Обычный / Как в игре / Ray): the toolbar switch, the «Графика» window, the weather resource folder
     // and the timecycle modifier picker on the lighting tab.
     public partial class WorldForm
     {
@@ -24,12 +24,14 @@ namespace CodeWalker
         private GraphicsForm graphicsForm;
         private bool updatingModifierCombo;
         private const string NoModifier = "(нет)";
+        private bool? mouseSelectBeforeRay; //mouse selection is off while Ray is on; this is what to give back
 
         private static string LookName(RenderLookMode m)
         {
             switch (m)
             {
                 case RenderLookMode.Game: return "Как в игре";
+                case RenderLookMode.Ray: return "Ray";
                 default: return "Обычный";
             }
         }
@@ -57,6 +59,7 @@ namespace CodeWalker
             renderLookButton.DropDownItems.Add(new ToolStripMenuItem("Графика…", null, (s, e) => ShowGraphicsForm()));
             weatherFolderItem = new ToolStripMenuItem("Папка погоды…", null, (s, e) => PickWeatherResourceFolder());
             renderLookButton.DropDownItems.Add(weatherFolderItem);
+            renderLookButton.DropDownOpening += (s, e) => UpdateRayMenuItem();
 
             InitTimecycleModifierPicker();
             ApplyRenderLookMode();
@@ -100,6 +103,23 @@ namespace CodeWalker
             }
             DeferredShadingCheckBox.Enabled = !force;
             HDRRenderingCheckBox.Enabled = !force;
+
+            //Ray is view only: no transform widget and no mouse selection while it is on (the selection itself stays)
+            bool ray = Look.Mode == RenderLookMode.Ray;
+            ShowWidget = !ray && SelectionWidgetCheckBox.Checked;
+            SelectionWidgetCheckBox.Enabled = !ray;
+            if (ray && !mouseSelectBeforeRay.HasValue)
+            {
+                mouseSelectBeforeRay = MouseSelectEnabled;
+                SetMouseSelect(false);
+            }
+            else if (!ray && mouseSelectBeforeRay.HasValue)
+            {
+                SetMouseSelect(mouseSelectBeforeRay.Value);
+                mouseSelectBeforeRay = null;
+            }
+            MouseSelectCheckBox.Enabled = !ray;
+            ToolbarSelectButton.Enabled = !ray;
             if (renderLookButton != null)
             {
                 renderLookButton.Text = LookName(Look.Mode);
@@ -107,6 +127,21 @@ namespace CodeWalker
                 {
                     if (it.Tag is RenderLookMode m) it.Checked = (m == Look.Mode);
                 }
+            }
+        }
+
+        /// <summary>The Ray item is greyed out, with the reason as its tooltip, on a machine without DXR 1.1.</summary>
+        private void UpdateRayMenuItem()
+        {
+            var dev = Renderer?.Device;
+            if (dev == null) return;
+            string reason;
+            bool ok = Rendering.Ray.RayRenderer.Probe(dev, out reason);
+            foreach (var it in renderLookButton.DropDownItems.OfType<ToolStripMenuItem>())
+            {
+                if (!(it.Tag is RenderLookMode m) || (m != RenderLookMode.Ray)) continue;
+                it.Enabled = ok || (Look.Mode == RenderLookMode.Ray); //can always leave it
+                it.ToolTipText = ok ? "Трассировка лучей: физическое небо и солнце, накопление кадра (только просмотр)" : reason;
             }
         }
 
@@ -199,12 +234,20 @@ namespace CodeWalker
         {
             Func<string, string, Dictionary<string, object>> S = McpSchema.Prop;
             mcp.AddTool("render_look",
-                "The world view's render look (separate from render_mode, which is a debug view): mode default|game ('game' = as in GTA: timecycle postfx, light, fog, SSAO; forces deferred + HDR), " +
+                "The world view's render look (separate from render_mode, which is a debug view): mode default|game|ray ('game' = as in GTA: timecycle postfx, light, fog, SSAO; forces deferred + HDR; " +
+                "'ray' = path tracing on D3D12/DXR, physical sky and sun, view only: no selection, widgets or overlays; needs DXR 1.1), " +
+                "Ray settings bounces 2-16, radius 100-5000 m, exposure auto|EV100 number, lampscale, emissivescale (> 0), budget 2-50 ms per frame, " +
                 "the game-style graphics settings postfx normal|high|veryhigh|ultra, ao off|normal|high, brightness 0-1 (0.5 = game default), shadowsoftness 0-3 (x the timecycle's), " +
                 "modifier (a timecycle modifier name, '' = none), resource (a resource folder whose stream.toml overrides w_*.xml and adds TIMECYCLEMOD_FILE; '' = vanilla; reloads the weather), " +
                 "and weather, region (GLOBAL|URBAN), hour. All values are checked first: one bad value changes nothing. With no arguments it only reports the state.",
                 McpSchema.Obj(new Dictionary<string, object> {
-                    { "mode", S("string", "default | game") },
+                    { "mode", S("string", "default | game | ray") },
+                    { "bounces", S("number", "Ray: bounces after the first hit, 2-16") },
+                    { "radius", S("number", "Ray: scene radius around the camera, 100-5000 m") },
+                    { "exposure", S("string", "Ray: 'auto' or a fixed EV100 number") },
+                    { "lampscale", S("number", "Ray: multiplier of lamp intensity (> 0)") },
+                    { "emissivescale", S("number", "Ray: multiplier of emissive shaders (> 0)") },
+                    { "budget", S("number", "Ray: GPU ms per window frame for new samples, 2-50") },
                     { "postfx", S("string", "normal | high | veryhigh | ultra (stored; no effect yet: no DOF / motion blur)") },
                     { "ao", S("string", "off | normal | high") },
                     { "brightness", S("number", "0-1, the game's brightness slider (0.5 = default)") },
@@ -234,10 +277,17 @@ namespace CodeWalker
                 if (!a.Has(key)) continue;
                 var v = a.GetString(key) ?? "";
                 double? dv = a.GetDouble(key);
-                if (dv.HasValue && ((key == "brightness") || (key == "shadowsoftness"))) v = dv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                bool text = (key == "mode") || (key == "postfx") || (key == "ao") || (key == "modifier") || (key == "resource");
+                if (dv.HasValue && !text) v = dv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 string err;
-                if (!check.TrySet(key, v, out err)) errors.Add(key + ": " + err);
-                else sets.Add(new KeyValuePair<string, string>(key, v));
+                if (!check.TrySet(key, v, out err)) { errors.Add(key + ": " + err); continue; }
+                if ((key == "mode") && (check.Mode == RenderLookMode.Ray) && (Look.Mode != RenderLookMode.Ray))
+                {
+                    var dev = Renderer?.Device;
+                    string why = "no device";
+                    if ((dev == null) || !Rendering.Ray.RayRenderer.Probe(dev, out why)) { errors.Add("mode: ray is not available here: " + why); continue; }
+                }
+                sets.Add(new KeyValuePair<string, string>(key, v));
             }
             string region = a.GetString("region");
             if (!string.IsNullOrEmpty(region) && McpUi(() => WeatherRegionComboBox.FindStringExact(region.ToUpperInvariant()) < 0 && WeatherRegionComboBox.FindString(region) < 0))

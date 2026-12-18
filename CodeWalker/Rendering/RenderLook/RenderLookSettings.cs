@@ -1,4 +1,5 @@
 using CodeWalker.Properties;
+using CodeWalker.Rendering.Ray;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -7,7 +8,7 @@ using System.Linq;
 namespace CodeWalker.Rendering
 {
     /// <summary>How the world is drawn as a whole. Separate from WorldRenderMode (a debug view of one channel). New looks go at the end.</summary>
-    public enum RenderLookMode { Default, Game }
+    public enum RenderLookMode { Default, Game, Ray }
 
     /// <summary>The game's "Post FX" setting: which postfx parts are on.</summary>
     public enum PostFxQuality { Normal, High, VeryHigh, Ultra }
@@ -38,19 +39,27 @@ namespace CodeWalker.Rendering
         public string ResourceFolder = "";
         /// <summary>Timecycle modifier name; "" = none.</summary>
         public string Modifier = "";
+        /// <summary>The «Ray» mode's own settings; its keys are set through TrySet too.</summary>
+        public readonly RaySettings Ray = new RaySettings();
 
         public event Action Changed;
+
+        public RenderLookSettings()
+        {
+            Ray.Changed += () => Changed?.Invoke();
+        }
 
         /// <summary>The game look needs deferred shading and HDR on.</summary>
         public bool ForcesDeferredHdr => Mode == RenderLookMode.Game;
 
-        public static readonly string[] Keys = { "mode", "postfx", "ao", "brightness", "shadowsoftness", "modifier", "resource" };
+        public static readonly string[] Keys = { "mode", "postfx", "ao", "brightness", "shadowsoftness", "modifier", "resource", "bounces", "radius", "exposure", "lampscale", "emissivescale", "budget" };
 
         /// <summary>Sets one value by key (case-insensitive). False with an error text when the key or the value is not valid; nothing changes then.</summary>
         public bool TrySet(string key, string value, out string error)
         {
             error = null;
             value = (value ?? "").Trim();
+            if (RaySettings.IsKey(key)) return Ray.TrySet(key, value, out error); //fires Changed through Ray.Changed
             bool changed;
             switch ((key ?? "").Trim().ToLowerInvariant())
             {
@@ -107,7 +116,7 @@ namespace CodeWalker.Rendering
 
         public Dictionary<string, object> ToDictionary()
         {
-            return new Dictionary<string, object>
+            var d = new Dictionary<string, object>
             {
                 { "mode", Mode.ToString() },
                 { "postfx", PostFx.ToString() },
@@ -117,6 +126,8 @@ namespace CodeWalker.Rendering
                 { "modifier", Modifier },
                 { "resource", ResourceFolder },
             };
+            Ray.AddTo(d);
+            return d;
         }
 
         /// <summary>Reads the saved values; a broken saved value keeps the default.</summary>
@@ -132,6 +143,7 @@ namespace CodeWalker.Rendering
             s.TrySet("shadowsoftness", d.LookShadowSoftness.ToString(CultureInfo.InvariantCulture), out err);
             s.TrySet("resource", d.WeatherResourceFolder, out err);
             s.TrySet("modifier", d.TimecycleModifier, out err);
+            s.Ray.Load();
             return s;
         }
 
@@ -145,6 +157,7 @@ namespace CodeWalker.Rendering
             d.LookShadowSoftness = ShadowSoftness;
             d.WeatherResourceFolder = ResourceFolder ?? "";
             d.TimecycleModifier = Modifier ?? "";
+            Ray.Store();
             d.Save();
         }
 

@@ -11,6 +11,7 @@ namespace RenderLookTests
             Register("SettingsValues", T_SettingsValues);
             Register("SettingsChanged", T_SettingsChanged);
             Register("SettingsModifier", T_SettingsModifier);
+            Register("SettingsRay", T_SettingsRay);
         }
 
         static RenderLookSettings NewLook()
@@ -61,6 +62,33 @@ namespace RenderLookTests
             Check("changed-rejected-silent", n == 1, n.ToString());
             s.TrySet("brightness", "0.7", out err);
             Check("changed-brightness", n == 2, n.ToString());
+        }
+
+        static void T_SettingsRay()
+        {
+            var s = NewLook();
+            string err;
+            Check("ray-mode", s.TrySet("mode", "ray", out err) && s.Mode == RenderLookMode.Ray && !s.ForcesDeferredHdr, err);
+            var r = s.Ray;
+            Check("ray-defaults", r.Bounces == 6 && r.Radius == 1500 && r.AutoExposure && r.ExposureEV == 12 && r.BudgetMs == 12 && r.LampScale > 0 && r.EmissiveScale > 0);
+            Check("ray-bounces-low", !s.TrySet("bounces", "1", out err) && r.Bounces == 6 && !string.IsNullOrEmpty(err), err);
+            Check("ray-bounces-ok", s.TrySet("bounces", "8", out err) && r.Bounces == 8, err);
+            Check("ray-bounces-high", !s.TrySet("bounces", "17", out err) && r.Bounces == 8, err);
+            Check("ray-exposure-number", s.TrySet("exposure", "11.5", out err) && !r.AutoExposure && r.ExposureEV == 11.5f, err);
+            Check("ray-exposure-auto", s.TrySet("exposure", "auto", out err) && r.AutoExposure && r.ExposureEV == 11.5f, err);
+            Check("ray-exposure-bad", !s.TrySet("exposure", "bright", out err) && r.AutoExposure, err);
+            Check("ray-radius-far", !s.TrySet("radius", "99999", out err) && r.Radius == 1500, err);
+            Check("ray-radius-ok", s.TrySet("radius", "800", out err) && r.Radius == 800, err);
+            Check("ray-lampscale-zero", !s.TrySet("lampscale", "0", out err), err);
+            Check("ray-emissive-ok", s.TrySet("emissivescale", "2", out err) && r.EmissiveScale == 2, err);
+            Check("ray-budget-low", !s.TrySet("budget", "1", out err) && r.BudgetMs == 12, err);
+            int n = 0;
+            s.Changed += () => n++;
+            s.TrySet("bounces", "4", out err);
+            s.TrySet("bounces", "4", out err);
+            Check("ray-changed-once", n == 1, n.ToString());
+            var d = s.ToDictionary();
+            Check("ray-dict", (string)d["mode"] == "Ray" && (int)d["bounces"] == 4 && (string)d["exposure"] == "auto" && (float)d["radius"] == 800, string.Join(",", d.Keys));
         }
 
         static void T_SettingsModifier()

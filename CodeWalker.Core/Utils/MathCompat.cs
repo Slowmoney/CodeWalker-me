@@ -27,26 +27,28 @@ namespace CodeWalker.Mathematics
 
         public static void Normalize(ref this Vector2 v)
         {
-            float length = v.Length();
+            float length = (float)Math.Sqrt((v.X * v.X) + (v.Y * v.Y));
             if (!MathUtil.IsZero(length)) { float inv = 1.0f / length; v.X *= inv; v.Y *= inv; }
         }
         public static void Normalize(ref this Vector3 v)
         {
-            float length = v.Length();
+            float length = (float)Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
             if (!MathUtil.IsZero(length)) { float inv = 1.0f / length; v.X *= inv; v.Y *= inv; v.Z *= inv; }
         }
         public static void Normalize(ref this Vector4 v)
         {
-            float length = v.Length();
+            //length summed in SharpDX's order: System.Numerics' SIMD dot adds the terms in another order
+            float length = (float)Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z) + (v.W * v.W));
             if (!MathUtil.IsZero(length)) { float inv = 1.0f / length; v.X *= inv; v.Y *= inv; v.Z *= inv; v.W *= inv; }
         }
 
+        //SharpDX lerps each component with MathUtil.Lerp: (1 - amount) * from + amount * to
         public static Vector2 Lerp(Vector2 start, Vector2 end, float amount)
-            => new Vector2(start.X + ((end.X - start.X) * amount), start.Y + ((end.Y - start.Y) * amount));
+            => new Vector2(MathUtil.Lerp(start.X, end.X, amount), MathUtil.Lerp(start.Y, end.Y, amount));
         public static Vector3 Lerp(Vector3 start, Vector3 end, float amount)
-            => new Vector3(start.X + ((end.X - start.X) * amount), start.Y + ((end.Y - start.Y) * amount), start.Z + ((end.Z - start.Z) * amount));
+            => new Vector3(MathUtil.Lerp(start.X, end.X, amount), MathUtil.Lerp(start.Y, end.Y, amount), MathUtil.Lerp(start.Z, end.Z, amount));
         public static Vector4 Lerp(Vector4 start, Vector4 end, float amount)
-            => new Vector4(start.X + ((end.X - start.X) * amount), start.Y + ((end.Y - start.Y) * amount), start.Z + ((end.Z - start.Z) * amount), start.W + ((end.W - start.W) * amount));
+            => new Vector4(MathUtil.Lerp(start.X, end.X, amount), MathUtil.Lerp(start.Y, end.Y, amount), MathUtil.Lerp(start.Z, end.Z, amount), MathUtil.Lerp(start.W, end.W, amount));
 
         public static Vector3 Clamp(Vector3 value, Vector3 min, Vector3 max)
         {
@@ -65,6 +67,13 @@ namespace CodeWalker.Mathematics
         public static Vector4 Max(Vector4 a, Vector4 b) => new Vector4((a.X > b.X) ? a.X : b.X, (a.Y > b.Y) ? a.Y : b.Y, (a.Z > b.Z) ? a.Z : b.Z, (a.W > b.W) ? a.W : b.W);
         public static void Min(ref Vector3 a, ref Vector3 b, out Vector3 result) { result = Min(a, b); }
         public static void Max(ref Vector3 a, ref Vector3 b, out Vector3 result) { result = Max(a, b); }
+        //dot products summed as SharpDX did. System.Numerics' SIMD Vector2/Vector3.Dot turn a -0 result into +0
+        //(the unused lanes add +0), and Quaternion.Dot/Length add the four terms in another order.
+        public static float Dot(Vector2 a, Vector2 b) => (a.X * b.X) + (a.Y * b.Y);
+        public static float Dot(Vector3 a, Vector3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+        public static float Dot(Quaternion a, Quaternion b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z) + (a.W * b.W);
+        public static float LengthSquared(Quaternion q) => (q.X * q.X) + (q.Y * q.Y) + (q.Z * q.Z) + (q.W * q.W);
+        public static float Length(Quaternion q) => (float)Math.Sqrt(LengthSquared(q));
         public static Vector3 Abs(Vector3 v) => new Vector3(Math.Abs(v.X), Math.Abs(v.Y), Math.Abs(v.Z));
         public static Vector3 Reflect(Vector3 vector, Vector3 normal)
         {
@@ -158,14 +167,14 @@ namespace CodeWalker.Mathematics
         public static Quaternion Normalize(Quaternion q) { q.Normalize(); return q; }
         public static void Normalize(ref this Quaternion q)
         {
-            float length = q.Length();
+            float length = (float)Math.Sqrt((q.X * q.X) + (q.Y * q.Y) + (q.Z * q.Z) + (q.W * q.W));
             if (!MathUtil.IsZero(length)) { float inverse = 1.0f / length; q.X *= inverse; q.Y *= inverse; q.Z *= inverse; q.W *= inverse; }
         }
         public static Quaternion Invert(Quaternion q) { q.Invert(); return q; }
         public static void Invert(ref Quaternion q, out Quaternion result) { result = q; result.Invert(); }
         public static void Invert(ref this Quaternion q)
         {
-            float lengthSq = q.LengthSquared();
+            float lengthSq = (q.X * q.X) + (q.Y * q.Y) + (q.Z * q.Z) + (q.W * q.W);
             if (!MathUtil.IsZero(lengthSq))
             {
                 lengthSq = 1.0f / lengthSq;
@@ -433,7 +442,7 @@ namespace CodeWalker.Mathematics
             result.M11 = xaxis.X; result.M21 = xaxis.Y; result.M31 = xaxis.Z;
             result.M12 = yaxis.X; result.M22 = yaxis.Y; result.M32 = yaxis.Z;
             result.M13 = zaxis.X; result.M23 = zaxis.Y; result.M33 = zaxis.Z;
-            result.M41 = Vector3.Dot(xaxis, eye); result.M42 = Vector3.Dot(yaxis, eye); result.M43 = Vector3.Dot(zaxis, eye);
+            result.M41 = MathCompat.Dot(xaxis, eye); result.M42 = MathCompat.Dot(yaxis, eye); result.M43 = MathCompat.Dot(zaxis, eye);
             result.M41 = -result.M41; result.M42 = -result.M42; result.M43 = -result.M43;
             return result;
         }
@@ -446,7 +455,7 @@ namespace CodeWalker.Mathematics
             result.M11 = xaxis.X; result.M21 = xaxis.Y; result.M31 = xaxis.Z;
             result.M12 = yaxis.X; result.M22 = yaxis.Y; result.M32 = yaxis.Z;
             result.M13 = zaxis.X; result.M23 = zaxis.Y; result.M33 = zaxis.Z;
-            result.M41 = Vector3.Dot(xaxis, eye); result.M42 = Vector3.Dot(yaxis, eye); result.M43 = Vector3.Dot(zaxis, eye);
+            result.M41 = MathCompat.Dot(xaxis, eye); result.M42 = MathCompat.Dot(yaxis, eye); result.M43 = MathCompat.Dot(zaxis, eye);
             result.M41 = -result.M41; result.M42 = -result.M42; result.M43 = -result.M43;
             return result;
         }
@@ -506,7 +515,7 @@ namespace CodeWalker.Mathematics
         // ---- planes ----
 
         public static Plane PlaneFromPointNormal(Vector3 point, Vector3 normal)
-            => new Plane(normal, -Vector3.Dot(normal, point));
+            => new Plane(normal, -MathCompat.Dot(normal, point));
         public static Plane PlaneFromPoints(Vector3 point1, Vector3 point2, Vector3 point3)
         {
             float x1 = point2.X - point1.X, y1 = point2.Y - point1.Y, z1 = point2.Z - point1.Z;

@@ -200,11 +200,11 @@ namespace CodeWalker.ParticleViewer
         private bool Project(Vector3 p, Vector3 eye, Vector3 r, Vector3 u, Vector3 f, float k, float cx, float cy, out float sx, out float sy, out float depth)
         {
             var d = p - eye;
-            depth = Vector3.Dot(d, f);
+            depth = MathCompat.Dot(d, f);
             sx = sy = 0;
             if (depth < 0.05f) return false;
-            sx = cx + Vector3.Dot(d, r) / depth * k;
-            sy = cy - Vector3.Dot(d, u) / depth * k;
+            sx = cx + MathCompat.Dot(d, r) / depth * k;
+            sy = cy - MathCompat.Dot(d, u) / depth * k;
             return true;
         }
 
@@ -387,7 +387,7 @@ namespace CodeWalker.ParticleViewer
         private void DrawLine(Graphics g, Pen pen, Vector3 a, Vector3 b, Vector3 eye, Vector3 r, Vector3 u, Vector3 f, float k, float cx, float cy)
         {
             //clip against the near plane
-            float da = Vector3.Dot(a - eye, f), db = Vector3.Dot(b - eye, f);
+            float da = MathCompat.Dot(a - eye, f), db = MathCompat.Dot(b - eye, f);
             const float near = 0.1f;
             if ((da < near) && (db < near)) return;
             if (da < near) a = a + (b - a) * ((near - da) / (db - da));

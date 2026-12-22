@@ -32,7 +32,40 @@ namespace CodeWalker.Mathematics
             return r;
         }
 
-        public static float Unpack(ushort h) => (float)BitConverter.UInt16BitsToHalf(h);
+        //SharpDX's table unpack: same as System.Half for every value except NaNs, whose payload it keeps unquieted (7C01 -> 7F802000)
+        public static float Unpack(ushort h) => BitConverter.UInt32BitsToSingle(UnpackMantissa[UnpackOffset[h >> 10] + (h & 0x3ff)] + UnpackExponent[h >> 10]);
+        static readonly uint[] UnpackMantissa = BuildUnpackMantissa();
+        static readonly uint[] UnpackExponent = BuildUnpackExponent();
+        static readonly uint[] UnpackOffset = BuildUnpackOffset();
+        static uint[] BuildUnpackMantissa()
+        {
+            var t = new uint[2048];
+            for (int i = 1; i < 1024; i++)
+            {
+                uint m = (uint)i << 13, e = 0;
+                while ((m & 0x00800000) == 0) { e -= 0x00800000; m <<= 1; }
+                m &= ~0x00800000u; e += 0x38800000;
+                t[i] = m | e;
+            }
+            for (int i = 1024; i < 2048; i++) t[i] = 0x38000000u + ((uint)(i - 1024) << 13);
+            return t;
+        }
+        static uint[] BuildUnpackExponent()
+        {
+            var t = new uint[64];
+            for (int i = 1; i < 31; i++) t[i] = (uint)i << 23;
+            t[31] = 0x47800000; t[32] = 0x80000000;
+            for (int i = 33; i < 63; i++) t[i] = 0x80000000u + ((uint)(i - 32) << 23);
+            t[63] = 0xc7800000;
+            return t;
+        }
+        static uint[] BuildUnpackOffset()
+        {
+            var t = new uint[64];
+            for (int i = 1; i < 64; i++) t[i] = 1024;
+            t[32] = 0;
+            return t;
+        }
 
         public static ushort Pack(float f)
         {

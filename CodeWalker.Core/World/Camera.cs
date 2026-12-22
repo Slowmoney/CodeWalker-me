@@ -473,8 +473,8 @@ namespace CodeWalker.World
             for (int i = 0; i < 5; i++)
             {
                 var pn = Planes[i].Normal;
-                var d = (c.X * pn.X) + (c.Y * pn.Y) + (c.Z * pn.Z); //Vector3.Dot(c, pn);// 
-                var r = (e.X * (pn.X > 0 ? pn.X : -pn.X)) + (e.Y * (pn.Y > 0 ? pn.Y : -pn.Y)) + (e.Z * (pn.Z > 0 ? pn.Z : -pn.Z)); //Vector3.Dot(e, pn.Abs()); //
+                var d = (c.X * pn.X) + (c.Y * pn.Y) + (c.Z * pn.Z); //MathCompat.Dot(c, pn);// 
+                var r = (e.X * (pn.X > 0 ? pn.X : -pn.X)) + (e.Y * (pn.Y > 0 ? pn.Y : -pn.Y)) + (e.Z * (pn.Z > 0 ? pn.Z : -pn.Z)); //MathCompat.Dot(e, pn.Abs()); //
                 if ((d + r) < 0) return false;
             }
             return true;

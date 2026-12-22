@@ -319,7 +319,7 @@ namespace CodeWalker.Project.Panels
 
                         var npdist = Math.Abs(MathCompat.DotCoordinate(vplane, poly2center));
                         if (npdist > plthresh) continue;
-                        var dpval = Vector3.Dot(poly.Normal, poly2.Normal);
+                        var dpval = MathCompat.Dot(poly.Normal, poly2.Normal);
                         if (dpval < dpthresh) continue;
                         var dist = (polycenter - poly2center).Length();
                         if (dist > dthresh) continue;
@@ -459,8 +459,8 @@ namespace CodeWalker.Project.Panels
                         var vert1 = poly.Vertices[ip];
                         var verti = poly.Vertices[i];
                         var vert2 = poly.Vertices[ip2];
-                        var dp = Vector3.Dot(MathCompat.Normalize(verti - vert0), MathCompat.Normalize(vert2 - verti));
-                        var dp2 = Vector3.Dot(MathCompat.Normalize(verti - vert0), MathCompat.Normalize(vert1 - verti));
+                        var dp = MathCompat.Dot(MathCompat.Normalize(verti - vert0), MathCompat.Normalize(vert2 - verti));
+                        var dp2 = MathCompat.Dot(MathCompat.Normalize(verti - vert0), MathCompat.Normalize(vert1 - verti));
 
                         var usedpthresh = ((poly0 == null) || (poly0 == poly)) ? dpthresh2 : dpthresh1;
 

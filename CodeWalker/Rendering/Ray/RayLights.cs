@@ -81,7 +81,7 @@ namespace CodeWalker.Rendering.Ray
         public static float Cone(RayGpuLight l, Vector3 fromLamp)
         {
             if (l.Type != 2) return 1;
-            float c = Vector3.Dot(fromLamp, l.Direction);
+            float c = MathCompat.Dot(fromLamp, l.Direction);
             return Math.Clamp((c - l.CosOuter) / Math.Max(l.CosInner - l.CosOuter, 1e-4f), 0, 1);
         }
 
@@ -98,7 +98,7 @@ namespace CodeWalker.Rendering.Ray
                 float d = v.Length();
                 if (d <= 1e-6f) continue;
                 var dir = v / d;
-                float cos = Math.Max(-Vector3.Dot(dir, n), 0);
+                float cos = Math.Max(-MathCompat.Dot(dir, n), 0);
                 e += l.Intensity * (Attenuation(d, l.Falloff) * Cone(l, dir) * cos);
             }
             return e / k;

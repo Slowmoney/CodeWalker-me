@@ -320,7 +320,7 @@ namespace CodeWalker
         private static bool CulledByPlane(LightAttributes l, Vector3 modelPoint)
         {
             if ((l.Flags & Renderer.LightFlagUseCullPlane) == 0) return false;
-            return (Vector3.Dot(l.Position - modelPoint, l.CullingPlaneNormal) - l.CullingPlaneOffset) > 0;
+            return (MathCompat.Dot(l.Position - modelPoint, l.CullingPlaneNormal) - l.CullingPlaneOffset) > 0;
         }
 
         /// <summary>The wireframe of a light in world space: the falloff sphere (3 rings), the spot cone (outer and inner), and for a light with a culling plane
@@ -451,7 +451,7 @@ namespace CodeWalker
             uint cgreen = (uint)new Color4(0.2f, 0.9f, 0.3f, 1.0f).ToRgba();
             foreach (var d in SphereDirections(rays))
             {
-                if (spot && (Vector3.Dot(d, ldir) < cosCone)) continue;
+                if (spot && (MathCompat.Dot(d, ldir) < cosCone)) continue;
                 res.Rays++;
                 var hit = Raycast(new Ray(lp, d));
                 if (!hit.Hit) { res.NoHit++; continue; }
@@ -539,8 +539,8 @@ namespace CodeWalker
             var inv = MathCompat.Invert(ori);
             var pm = inv.Multiply(pw - ent.Position) / scale;
             var nm = MathCompat.Normalize(inv.Multiply(nw));
-            if (Vector3.Dot(nm, l.Position - pm) < 0) nm = -nm; //the lit side is the one the lamp is on
-            float offset = Vector3.Dot(l.Position - pm, nm) + 0.05f;
+            if (MathCompat.Dot(nm, l.Position - pm) < 0) nm = -nm; //the lit side is the one the lamp is on
+            float offset = MathCompat.Dot(l.Position - pm, nm) + 0.05f;
 
             l.CullingPlaneNormal = nm;
             l.CullingPlaneOffset = offset;

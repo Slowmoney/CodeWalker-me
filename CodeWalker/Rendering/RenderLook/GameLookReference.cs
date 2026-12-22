@@ -34,7 +34,7 @@ namespace CodeWalker.Rendering
             c = new Vector3(Filmic(c.X, v), Filmic(c.Y, v), Filmic(c.Z, v));
 
             //saturation
-            float lum = Vector3.Dot(c, new Vector3(0.2125f, 0.7154f, 0.0721f));
+            float lum = MathCompat.Dot(c, new Vector3(0.2125f, 0.7154f, 0.0721f));
             c = MathCompat.Lerp(new Vector3(lum), c, v.Misc.X);
 
             //shadows / highlights tint
@@ -84,8 +84,8 @@ namespace CodeWalker.Rendering
             float a = 1.0f - Math.Min((float)Math.Exp(Math.Min(h * ds * f.FogParams1.W, 1.0f)), 1.0f);
             a *= f.FogParams2.Y;
             Vector3 dir = (d > 0) ? camRel / d : Vector3.Zero;
-            float sun = (float)Math.Pow(Math.Max(Math.Min(Vector3.Dot(dir, new Vector3(f.FogSun.X, f.FogSun.Y, f.FogSun.Z)), 1.0f), 1e-6f), f.FogSun.W);
-            float moon = (float)Math.Pow(Math.Max(Math.Min(Vector3.Dot(dir, new Vector3(f.FogMoon.X, f.FogMoon.Y, f.FogMoon.Z)), 1.0f), 1e-6f), f.FogMoon.W);
+            float sun = (float)Math.Pow(Math.Max(Math.Min(MathCompat.Dot(dir, new Vector3(f.FogSun.X, f.FogSun.Y, f.FogSun.Z)), 1.0f), 1e-6f), f.FogSun.W);
+            float moon = (float)Math.Pow(Math.Max(Math.Min(MathCompat.Dot(dir, new Vector3(f.FogMoon.X, f.FogMoon.Y, f.FogMoon.Z)), 1.0f), 1e-6f), f.FogMoon.W);
             float hz = (1.0f - a) * f.FogParams1.Y;
             float haze = 1.0f - (float)Math.Exp(Math.Max(ds - f.FogParams2.X, 0.0f) * f.FogParams1.X);
             float alpha = Math.Max(Math.Min(hz * haze + a, 1.0f), 0.0f);

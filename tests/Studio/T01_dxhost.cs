@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using CodeWalker.Rendering;
-using SharpDX.Direct3D11;
+using Vortice.Direct3D11;
 
 class HostForm : Form, DXForm, IDXHost
 {
@@ -19,9 +19,9 @@ class HostForm : Form, DXForm, IDXHost
         var h = Handle; Surface.CreateControl();
         Dx.Init(useHost ? (DXForm)this : new Plain(this));
     }
-    public void InitScene(Device d) { }
+    public void InitScene(ID3D11Device d) { }
     public void CleanupScene() { }
-    public void RenderScene(DeviceContext c) { Dx.ClearRenderTarget(c); }
+    public void RenderScene(ID3D11DeviceContext c) { Dx.ClearRenderTarget(c); }
     public void BuffersResized(int w, int h) { }
     public bool ConfirmQuit() { return true; }
 }
@@ -29,8 +29,8 @@ class Plain : DXForm   // same form, but without IDXHost: the legacy path
 {
     HostForm f; public Plain(HostForm f) { this.f = f; }
     public Form Form { get { return f; } }
-    public void InitScene(Device d) { } public void CleanupScene() { }
-    public void RenderScene(DeviceContext c) { f.Dx.ClearRenderTarget(c); }
+    public void InitScene(ID3D11Device d) { } public void CleanupScene() { }
+    public void RenderScene(ID3D11DeviceContext c) { f.Dx.ClearRenderTarget(c); }
     public void BuffersResized(int w, int h) { } public bool ConfirmQuit() { return true; }
 }
 static class P

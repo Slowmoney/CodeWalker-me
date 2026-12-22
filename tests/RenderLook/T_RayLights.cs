@@ -1,5 +1,6 @@
 using CodeWalker.Rendering.Ray;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 
@@ -96,7 +97,7 @@ namespace RenderLookTests
                 {
                     float sx = ((x + 0.5f) / w * 2 - 1) * fc.TanHalfFov * fc.Aspect;
                     float sy = (1 - (y + 0.5f) / h * 2) * fc.TanHalfFov;
-                    var d = Vector3.Normalize(fc.CamForward + fc.CamRight * sx + fc.CamUp * sy);
+                    var d = MathCompat.Normalize(fc.CamForward + fc.CamRight * sx + fc.CamUp * sy);
                     var p = fc.CamPos + d * (fc.CamPos.Z / -d.Z);
                     Vector3 e = Vector3.Zero;
                     foreach (var sl in list) e += RayLights.Irradiance(RayLights.FromScene(sl, 1), p, Vector3.UnitZ);
@@ -125,7 +126,7 @@ namespace RenderLookTests
                 {
                     Type = spot ? 2 : 1,
                     Position = new Vector3((float)rnd.NextDouble() * 60 - 30, (float)rnd.NextDouble() * 60 - 30, 3 + (float)rnd.NextDouble() * 7),
-                    Direction = Vector3.Normalize(new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, -1)),
+                    Direction = MathCompat.Normalize(new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, -1)),
                     TangentX = Vector3.UnitX,
                     Colour = new Vector3(0.5f + (float)rnd.NextDouble() * 0.5f, 0.5f + (float)rnd.NextDouble() * 0.5f, 0.5f + (float)rnd.NextDouble() * 0.5f),
                     Intensity = 1 + (float)rnd.NextDouble() * 20,

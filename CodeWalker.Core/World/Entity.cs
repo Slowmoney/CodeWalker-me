@@ -139,7 +139,7 @@ namespace CodeWalker.World
 
 
                 bool wasOnGround = OnGround;
-                OnGround = (Vector3.Dot(coll.SphereHit.Normal, Vector3.UnitZ) > 0.8f);
+                OnGround = (MathCompat.Dot(coll.SphereHit.Normal, Vector3.UnitZ) > 0.8f);
                 if (OnGround)
                 {
                 }

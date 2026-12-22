@@ -2,7 +2,8 @@ using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.Rendering.Ray;
 using CodeWalker.Utils;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using Vortice.Direct3D12;
@@ -299,7 +300,7 @@ namespace RenderLookTests
             Check("ray-terrain-no-mask-colour", (mn.Flags & (RayMaterials.FlagTerrainMaskOnly | RayMaterials.FlagTerrainMaskBlend)) == 0 && (mn.Flags & RayMaterials.FlagHasTerrainBump) == 0, mn.Flags.ToString());
 
             var det = MakeShaderGeom("normal_spec_detail.sps", 100, (ShaderParamNames.BumpSampler, tx[4]), (ShaderParamNames.DetailSampler, tx[9]));
-            det.detailSettings = new SharpDX.Vector4(0, 0.6f, 12, 14);
+            det.detailSettings = new System.Numerics.Vector4(0, 0.6f, 12, 14);
             var md = RayMaterials.FromGeometry(det, TexturesOf(det), null, 1);
             Check("ray-detail", (md.Flags & RayMaterials.FlagHasDetail) != 0 && md.DetailIntensity == 0.6f && md.DetailScaleU == 12 && md.DetailScaleV == 14, md.Flags + " " + md.DetailIntensity);
             var nodet = MakeShaderGeom("normal_spec.sps", 100, (ShaderParamNames.BumpSampler, tx[4]));

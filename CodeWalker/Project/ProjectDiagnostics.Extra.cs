@@ -179,7 +179,7 @@ namespace CodeWalker.Project
                             {
                                 if (index[o] >= index[e]) continue; //each pair once
                                 if ((o.Position - p).Length() >= 0.01f) continue;
-                                float dot = Math.Abs(Quaternion.Dot(o.Orientation, e.Orientation));
+                                float dot = Math.Abs(MathCompat.Dot(o.Orientation, e.Orientation));
                                 if (2.0 * Math.Acos(Math.Min(1.0, dot)) > 0.5 * Math.PI / 180.0) continue;
                                 var ds = SafeScale(o.Scale) - SafeScale(e.Scale);
                                 if (ds.Length() > 0.01f) continue;
@@ -246,7 +246,7 @@ namespace CodeWalker.Project
                     float area = n.Length() * 0.5f;
                     if (area < minArea) continue;
                     n.Normalize();
-                    tris.Add(new ZTri { A = a, B = b, C = c, N = n, D = Vector3.Dot(n, a), Area = area, Ent = ei });
+                    tris.Add(new ZTri { A = a, B = b, C = c, N = n, D = MathCompat.Dot(n, a), Area = area, Ent = ei });
                     if (tris.Count > MaxZFightFaces) { truncated = true; break; }
                 }
                 if (truncated) break;
@@ -289,10 +289,10 @@ namespace CodeWalker.Project
                     {
                         var tb = tris[l[j]];
                         if (ta.Ent == tb.Ent) continue;
-                        if (Math.Abs(Vector3.Dot(ta.N, tb.N)) < 0.9998f) continue;
-                        if (Math.Abs(Vector3.Dot(ta.N, tb.A) - ta.D) > 0.005f) continue;
-                        if (Math.Abs(Vector3.Dot(ta.N, tb.B) - ta.D) > 0.005f) continue;
-                        if (Math.Abs(Vector3.Dot(ta.N, tb.C) - ta.D) > 0.005f) continue;
+                        if (Math.Abs(MathCompat.Dot(ta.N, tb.N)) < 0.9998f) continue;
+                        if (Math.Abs(MathCompat.Dot(ta.N, tb.A) - ta.D) > 0.005f) continue;
+                        if (Math.Abs(MathCompat.Dot(ta.N, tb.B) - ta.D) > 0.005f) continue;
+                        if (Math.Abs(MathCompat.Dot(ta.N, tb.C) - ta.D) > 0.005f) continue;
                         long tk = ((long)Math.Min(l[i], l[j]) << 32) | (uint)Math.Max(l[i], l[j]);
                         if (!seenTri.Add(tk)) continue;
                         float ov = OverlapArea(ta, tb, out Vector3 centre);
@@ -326,7 +326,7 @@ namespace CodeWalker.Project
             var up = (Math.Abs(a.N.Z) < 0.95f) ? Vector3.UnitZ : Vector3.UnitX;
             var u = MathCompat.Normalize(Vector3.Cross(a.N, up));
             var v = Vector3.Cross(a.N, u);
-            Func<Vector3, Vector2> P = p => new Vector2(Vector3.Dot(p - a.A, u), Vector3.Dot(p - a.A, v));
+            Func<Vector3, Vector2> P = p => new Vector2(MathCompat.Dot(p - a.A, u), MathCompat.Dot(p - a.A, v));
             var clip = new List<Vector2> { P(a.A), P(a.B), P(a.C) };
             if (Area2(clip) < 0) clip.Reverse();
             var subject = new List<Vector2> { P(b.A), P(b.B), P(b.C) };

@@ -1545,7 +1545,7 @@ namespace CodeWalker.GameFiles
                         else if (bs.Y < bs.Z) m2 = Vector3.Cross(m3, m1);
                         else m3 = Vector3.Cross(m1, m2);
                         Vector3 tp = sp - (p1);//+cg
-                        spht.Center = new Vector3(Vector3.Dot(tp, m1), Vector3.Dot(tp, m2), Vector3.Dot(tp, m3));
+                        spht.Center = new Vector3(MathCompat.Dot(tp, m1), MathCompat.Dot(tp, m2), MathCompat.Dot(tp, m3));
                         spht.Radius = sph.Radius;
                         box.Minimum = Vector3.Zero;
                         box.Maximum = bs;
@@ -1654,8 +1654,8 @@ namespace CodeWalker.GameFiles
                         else if (bs.Y < bs.Z) m2 = Vector3.Cross(m3, m1);
                         else m3 = Vector3.Cross(m1, m2);
                         Vector3 tp = rp - (p1);//+cg
-                        rayt.Position = new Vector3(Vector3.Dot(tp, m1), Vector3.Dot(tp, m2), Vector3.Dot(tp, m3));
-                        rayt.Direction = new Vector3(Vector3.Dot(rd, m1), Vector3.Dot(rd, m2), Vector3.Dot(rd, m3));
+                        rayt.Position = new Vector3(MathCompat.Dot(tp, m1), MathCompat.Dot(tp, m2), MathCompat.Dot(tp, m3));
+                        rayt.Direction = new Vector3(MathCompat.Dot(rd, m1), MathCompat.Dot(rd, m2), MathCompat.Dot(rd, m3));
                         box.Minimum = Vector3.Zero;
                         box.Maximum = bs;
                         polyhit = rayt.Intersects(ref box, out polyhittestdist);
@@ -1974,7 +1974,7 @@ namespace CodeWalker.GameFiles
                                 var normal2 = normals[i + j + 1];
                                 var normal3 = normals[i + j + k + 2];
                                 var cross23 = Vector3.Cross(normal2, normal3);
-                                var dot = Vector3.Dot(normal1, cross23);
+                                var dot = MathCompat.Dot(normal1, cross23);
                                 if (Math.Abs(dot) > 0.25f)//check only neighbours with large angle between neighbour normals and poly normal
                                 {
                                     var dotinv = 1.0f / dot;//normals with angle closer to 0.25 will contribute more to weighted normal

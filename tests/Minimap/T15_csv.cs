@@ -6,7 +6,8 @@ using System.Linq;
 using CodeWalker.Minimap;
 using CodeWalker.Project;
 using CodeWalker.Project.Panels;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 // CSV files: numbers stay numbers (no apostrophe in front of a minus), text that looks like a formula is made safe, and a file that can't be written says why.
 static class P

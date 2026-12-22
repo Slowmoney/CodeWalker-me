@@ -76,9 +76,10 @@ namespace CodeWalker.Mathematics
 
         public static Color Lerp(Color start, Color end, float amount)
         {
+            //SharpDX: MathUtil.Lerp(byte, byte, float) = (byte)((1 - amount) * from + amount * to)
             return new Color(
-                (byte)(start.R + amount * (end.R - start.R)), (byte)(start.G + amount * (end.G - start.G)),
-                (byte)(start.B + amount * (end.B - start.B)), (byte)(start.A + amount * (end.A - start.A)));
+                (byte)MathUtil.Lerp(start.R, end.R, amount), (byte)MathUtil.Lerp(start.G, end.G, amount),
+                (byte)MathUtil.Lerp(start.B, end.B, amount), (byte)MathUtil.Lerp(start.A, end.A, amount));
         }
         public static Color Scale(Color value, float scale) => new Color((byte)(value.R * scale), (byte)(value.G * scale), (byte)(value.B * scale), (byte)(value.A * scale));
         public static Color operator *(Color value, float scale) => Scale(value, scale);
@@ -198,8 +199,8 @@ namespace CodeWalker.Mathematics
         public static Color4 Lerp(Color4 start, Color4 end, float amount)
         {
             return new Color4(
-                start.Red + amount * (end.Red - start.Red), start.Green + amount * (end.Green - start.Green),
-                start.Blue + amount * (end.Blue - start.Blue), start.Alpha + amount * (end.Alpha - start.Alpha));
+                MathUtil.Lerp(start.Red, end.Red, amount), MathUtil.Lerp(start.Green, end.Green, amount),
+                MathUtil.Lerp(start.Blue, end.Blue, amount), MathUtil.Lerp(start.Alpha, end.Alpha, amount));
         }
         public static Color4 operator +(Color4 left, Color4 right) => new Color4(left.Red + right.Red, left.Green + right.Green, left.Blue + right.Blue, left.Alpha + right.Alpha);
         public static Color4 operator -(Color4 left, Color4 right) => new Color4(left.Red - right.Red, left.Green - right.Green, left.Blue - right.Blue, left.Alpha - right.Alpha);
@@ -342,8 +343,8 @@ namespace CodeWalker.Mathematics
         public bool Intersects(ref Vector3 point)
         {
             Vector3 m = Position - point;
-            float b = Vector3.Dot(m, Direction);
-            float c = Vector3.Dot(m, m) - MathUtil.ZeroTolerance;
+            float b = MathCompat.Dot(m, Direction);
+            float c = MathCompat.Dot(m, m) - MathUtil.ZeroTolerance;
             if (c > 0f && b > 0f) return false;
             float discriminant = b * b - c;
             return discriminant >= 0f;
@@ -431,8 +432,8 @@ namespace CodeWalker.Mathematics
         public static bool RayIntersectsSphere(ref Ray ray, ref BoundingSphere sphere, out float distance)
         {
             Vector3 m = ray.Position - sphere.Center;
-            float b = Vector3.Dot(m, ray.Direction);
-            float c = Vector3.Dot(m, m) - (sphere.Radius * sphere.Radius);
+            float b = MathCompat.Dot(m, ray.Direction);
+            float c = MathCompat.Dot(m, m) - (sphere.Radius * sphere.Radius);
             if (c > 0f && b > 0f) { distance = 0f; return false; }
             float discriminant = b * b - c;
             if (discriminant < 0f) { distance = 0f; return false; }
@@ -449,9 +450,9 @@ namespace CodeWalker.Mathematics
 
         public static bool RayIntersectsPlane(ref Ray ray, ref Plane plane, out float distance)
         {
-            float direction = Vector3.Dot(plane.Normal, ray.Direction);
+            float direction = MathCompat.Dot(plane.Normal, ray.Direction);
             if (MathUtil.IsZero(direction)) { distance = 0f; return false; }
-            float position = Vector3.Dot(plane.Normal, ray.Position);
+            float position = MathCompat.Dot(plane.Normal, ray.Position);
             distance = (-plane.D - position) / direction;
             if (distance < 0f) { distance = 0f; return false; }
             return true;
@@ -509,9 +510,9 @@ namespace CodeWalker.Mathematics
             min.X = (plane.Normal.X >= 0.0f) ? box.Maximum.X : box.Minimum.X;
             min.Y = (plane.Normal.Y >= 0.0f) ? box.Maximum.Y : box.Minimum.Y;
             min.Z = (plane.Normal.Z >= 0.0f) ? box.Maximum.Z : box.Minimum.Z;
-            float distance = Vector3.Dot(plane.Normal, max);
+            float distance = MathCompat.Dot(plane.Normal, max);
             if (distance + plane.D > 0.0f) return PlaneIntersectionType.Front;
-            distance = Vector3.Dot(plane.Normal, min);
+            distance = MathCompat.Dot(plane.Normal, min);
             if (distance + plane.D < 0.0f) return PlaneIntersectionType.Back;
             return PlaneIntersectionType.Intersecting;
         }
@@ -591,27 +592,34 @@ namespace CodeWalker.Mathematics
         {
             ClosestPointPointTriangle(ref sphere.Center, ref vertex1, ref vertex2, ref vertex3, out Vector3 point);
             Vector3 v = point - sphere.Center;
-            float dot = Vector3.Dot(v, v);
+            float dot = MathCompat.Dot(v, v);
             return dot <= sphere.Radius * sphere.Radius;
         }
         //As in SharpDX 4.2: the region tests there have no early return, so the result is always the last
         //assignment (the projection on the triangle's plane). Kept: same hits as before.
+        //Ericson, Real-Time Collision Detection p.136, with each region's early return (as SharpDX 4.2 has it)
         public static void ClosestPointPointTriangle(ref Vector3 point, ref Vector3 vertex1, ref Vector3 vertex2, ref Vector3 vertex3, out Vector3 result)
         {
             Vector3 ab = vertex2 - vertex1;
             Vector3 ac = vertex3 - vertex1;
             Vector3 ap = point - vertex1;
-            float d1 = Vector3.Dot(ab, ap);
-            float d2 = Vector3.Dot(ac, ap);
+            float d1 = MathCompat.Dot(ab, ap);
+            float d2 = MathCompat.Dot(ac, ap);
+            if (d1 <= 0.0f && d2 <= 0.0f) { result = vertex1; return; }
             Vector3 bp = point - vertex2;
-            float d3 = Vector3.Dot(ab, bp);
-            float d4 = Vector3.Dot(ac, bp);
+            float d3 = MathCompat.Dot(ab, bp);
+            float d4 = MathCompat.Dot(ac, bp);
+            if (d3 >= 0.0f && d4 <= d3) { result = vertex2; return; }
             float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) { float v = d1 / (d1 - d3); result = vertex1 + v * ab; return; }
             Vector3 cp = point - vertex3;
-            float d5 = Vector3.Dot(ab, cp);
-            float d6 = Vector3.Dot(ac, cp);
+            float d5 = MathCompat.Dot(ab, cp);
+            float d6 = MathCompat.Dot(ac, cp);
+            if (d6 >= 0.0f && d5 <= d6) { result = vertex3; return; }
             float vb = d5 * d2 - d1 * d6;
+            if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) { float w = d2 / (d2 - d6); result = vertex1 + w * ac; return; }
             float va = d3 * d6 - d5 * d4;
+            if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) { float w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); result = vertex2 + w * (vertex3 - vertex2); return; }
             float denom = 1.0f / (va + vb + vc);
             float v2 = vb * denom;
             float w2 = vc * denom;

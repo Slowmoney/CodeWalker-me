@@ -1,6 +1,7 @@
 using CodeWalker.Rendering.Ray;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -131,14 +132,14 @@ namespace RenderLookTests
             var rr = new RayRenderer(rayD3D11);
             rr.Scene = new RayScene { Complete = true, LoadProgress = 1, Radius = 1500 };
             rr.Scene.Water.Add(new RayWaterQuad { Min = new Vector2(-2000, -2000), Max = new Vector2(2000, 2000), Z = 0, Type = 0 });
-            cam = new Camera(0.1f, 1, 1.0f) { Position = new Vector3(0, 0, 20), ViewDirection = Vector3.Normalize(new Vector3(0, 1, -0.15f)) };
+            cam = new Camera(0.1f, 1, 1.0f) { Position = new Vector3(0, 0, 20), ViewDirection = MathCompat.Normalize(new Vector3(0, 1, -0.15f)) };
             return rr;
         }
 
         static RaySceneInput CaptureInput(float hour)
         {
             float a = (hour - 6) / 12 * (float)Math.PI; //sun from the east at 6 to the west at 18
-            var sun = Vector3.Normalize(new Vector3((float)Math.Cos(a), 0.3f, (float)Math.Sin(a)));
+            var sun = MathCompat.Normalize(new Vector3((float)Math.Cos(a), 0.3f, (float)Math.Sin(a)));
             return new RaySceneInput { TimeOfDay = hour, Weather = "CLEAR", SunDir = sun, MoonDir = -sun, MoonPhase = 1 };
         }
 
@@ -209,9 +210,9 @@ namespace RenderLookTests
             double moved = Mean(c =>
             {
                 c.Position = new Vector3(300, -50, 2);
-                c.ViewDirection = Vector3.Normalize(new Vector3(-1, 0, -0.6f));
+                c.ViewDirection = MathCompat.Normalize(new Vector3(-1, 0, -0.6f));
                 day.TimeOfDay = 18.9f;
-                day.SunDir = Vector3.Normalize(new Vector3(-1, 0.3f, -0.05f));
+                day.SunDir = MathCompat.Normalize(new Vector3(-1, 0.3f, -0.05f));
                 day.MoonDir = -day.SunDir;
                 day.Weather = "FOGGY";
             }, day, "snap_moved");

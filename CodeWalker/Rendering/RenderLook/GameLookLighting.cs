@@ -101,7 +101,7 @@ namespace CodeWalker.Rendering
             Vector3 V(Color4 c) { return new Vector3(c.Red, c.Green, c.Blue); }
             Vector3 W(Vector4 c) { return new Vector3(c.X, c.Y, c.Z); }
             var natural = Blend(V(g.Params.LightNaturalAmbUp), V(g.Params.LightNaturalAmbDown));
-            var dirAmb = V(g.Params.LightDirAmbColour) * Math.Max(Math.Min(Vector3.Dot(n, W(g.DirAmbDir)), 1.0f), 0.0f);
+            var dirAmb = V(g.Params.LightDirAmbColour) * Math.Max(Math.Min(MathCompat.Dot(n, W(g.DirAmbDir)), 1.0f), 0.0f);
             var artif = interior ? Blend(W(g.ArtificialIntUp), W(g.ArtificialIntDown)) : Blend(V(g.Params.LightArtificialAmbUp), V(g.Params.LightArtificialAmbDown));
             float natF = vcR + g.AmbParams.Z;
             natF *= natF;

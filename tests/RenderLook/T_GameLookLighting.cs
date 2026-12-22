@@ -1,5 +1,6 @@
 using CodeWalker.Rendering;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 
@@ -85,7 +86,7 @@ namespace RenderLookTests
         static void T_LightDirAmbOnce()
         {
             var d = NoonLight();
-            var sun = Vector3.Normalize(new Vector3(1, 0, 1));
+            var sun = MathCompat.Normalize(new Vector3(1, 0, 1));
             var g = GameLookLighting.Compute(Tc(d), sun, 1.0f);
             var diramb = new Vector3(1.0f, 0.9f, 0.7f) * 2.0f;
             Check("diramb-flat-for-forward", NearV(Rgb(g.Params.LightDirAmbColour), diramb, 1e-4f), Rgb(g.Params.LightDirAmbColour).ToString());

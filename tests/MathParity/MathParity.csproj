@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- bit-for-bit check of CodeWalker.Mathematics / System.Numerics against values recorded from SharpDX 4.2 (expected.txt) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\CodeWalker.Core\CodeWalker.Core.csproj" />
+    <None Include="expected.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

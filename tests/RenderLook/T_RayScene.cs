@@ -2,7 +2,9 @@ using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.Rendering.Ray;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,8 +27,8 @@ namespace RenderLookTests
         {
             var e = new YmapEntityDef();
             e.Position = pos;
-            e.BBMin = pos - half;
-            e.BBMax = pos + half;
+            e.BBMin = pos - new Vector3(half);
+            e.BBMax = pos + new Vector3(half);
             e.BBCenter = pos;
             e.BBExtent = new Vector3(half);
             e.LodDist = lodDist;
@@ -102,8 +104,8 @@ namespace RenderLookTests
             var p2 = RaySceneGatherer.LightWorld(l, Matrix.Identity, Quaternion.Identity, new Vector3(2), new Vector3(10, 20, 30));
             Check("ray-light-world", (p1 - new Vector3(11, 20, 30)).Length() < 1e-5f, p1.ToString());
             Check("ray-light-scale", (p2 - new Vector3(12, 20, 30)).Length() < 1e-5f, p2.ToString());
-            var q = Quaternion.RotationAxis(Vector3.UnitZ, MathUtil.PiOverTwo);
-            var p3 = RaySceneGatherer.LightWorld(l, Matrix.Translation(0, 0, 1), q, new Vector3(2), Vector3.Zero);
+            var q = MathCompat.RotationAxis(Vector3.UnitZ, MathUtil.PiOverTwo);
+            var p3 = RaySceneGatherer.LightWorld(l, MathCompat.Translation(0, 0, 1), q, new Vector3(2), Vector3.Zero);
             Check("ray-light-bone-rot", (p3 - new Vector3(0, 2, 2)).Length() < 1e-4f, p3.ToString());
         }
 

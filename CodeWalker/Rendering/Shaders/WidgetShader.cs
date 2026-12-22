@@ -350,8 +350,8 @@ namespace CodeWalker.Rendering
             //{
             //    sdir = cam.ViewDirection;
             //}
-            float ad1 = Math.Abs(Vector3.Dot(sdir, Vector3.UnitY));
-            float ad2 = Math.Abs(Vector3.Dot(sdir, Vector3.UnitZ));
+            float ad1 = Math.Abs(MathCompat.Dot(sdir, Vector3.UnitY));
+            float ad2 = Math.Abs(MathCompat.Dot(sdir, Vector3.UnitZ));
             Vector3 ax1 = MathCompat.Normalize(Vector3.Cross(sdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
             Vector3 ax2 = MathCompat.Normalize(Vector3.Cross(sdir, ax1));
 

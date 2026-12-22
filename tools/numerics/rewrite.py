@@ -27,3 +27,34 @@ for path in sys.argv[1:]:
         s = re.sub(pat, rep, s)
     open(path, 'wb').write((b'\xef\xbb\xbf' if bom else b'') + s.encode('utf-8'))
     print(path)
+
+# second pass, any file: SharpDX-qualified names and the interop types
+QUAL = [
+    (r'^[ \t]*using SharpDX\.Mathematics\.Interop;[ \t]*\r?\n', ''),
+    (r'\bSharpDX\.Mathematics\.Interop\.RawColor4\b', 'Vortice.Mathematics.Color4'),
+    (r'\bSharpDX\.Mathematics\.Interop\.RawViewportF\b', 'Vortice.Mathematics.Viewport'),
+    (r'(?<![\w.])RawColor4\b', 'Vortice.Mathematics.Color4'),
+    (r'(?<![\w.])RawViewportF\b', 'Vortice.Mathematics.Viewport'),
+    (r'\bSharpDX\.ViewportF\b', 'Vortice.Mathematics.Viewport'),
+    (r'\bSharpDX\.Viewport\b', 'Vortice.Mathematics.Viewport'),
+    (r'(?<![\w.])ViewportF\b', 'Vortice.Mathematics.Viewport'),
+    (r'\bSharpDX\.Color4\b', 'CodeWalker.Mathematics.Color4'),
+    (r'\bSharpDX\.Color\b', 'CodeWalker.Mathematics.Color'),
+    (r'\bSharpDX\.Vector([234])\b', r'System.Numerics.Vector\1'),
+    (r'\bSharpDX\.Quaternion\b', 'System.Numerics.Quaternion'),
+    (r'\bSharpDX\.Matrix\b', 'System.Numerics.Matrix4x4'),
+]
+if __name__ == '__main__' and len(sys.argv) > 1:
+    for path in sys.argv[1:]:
+        raw = open(path, 'rb').read()
+        bom = raw.startswith(b'\xef\xbb\xbf')
+        s0 = raw.decode('utf-8-sig')
+        s = s0
+        for pat, rep in QUAL:
+            s = re.sub(pat, rep, s, flags=re.M)
+        for pat, rep in STATIC:
+            if 'MathCompat' in s or 'CodeWalker.Mathematics' in s:
+                pass
+        if s != s0:
+            open(path, 'wb').write((b'\xef\xbb\xbf' if bom else b'') + s.encode('utf-8'))
+            print('qual', path)

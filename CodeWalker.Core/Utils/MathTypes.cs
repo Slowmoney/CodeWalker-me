@@ -121,6 +121,7 @@ namespace CodeWalker.Mathematics
         public static readonly Color Gray = FromBgra(0xFF808080);
         public static readonly Color LightGray = FromBgra(0xFFD3D3D3);
         public static readonly Color DarkGray = FromBgra(0xFFA9A9A9);
+        public static readonly Color DimGray = FromBgra(0xFF696969);
         public static readonly Color Lime = FromBgra(0xFF00FF00);
         public static readonly Color Pink = FromBgra(0xFFFFC0CB);
         public static readonly Color Brown = FromBgra(0xFFA52A2A);

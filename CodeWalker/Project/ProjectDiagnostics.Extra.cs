@@ -1,5 +1,6 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -259,8 +260,8 @@ namespace CodeWalker.Project
             for (int ti = 0; ti < tris.Count; ti++)
             {
                 var t = tris[ti];
-                var mn = Vector3.Min(t.A, Vector3.Min(t.B, t.C));
-                var mx = Vector3.Max(t.A, Vector3.Max(t.B, t.C));
+                var mn = MathCompat.Min(t.A, MathCompat.Min(t.B, t.C));
+                var mx = MathCompat.Max(t.A, MathCompat.Max(t.B, t.C));
                 int x0 = (int)Math.Floor(mn.X), x1 = (int)Math.Floor(mx.X);
                 int y0 = (int)Math.Floor(mn.Y), y1 = (int)Math.Floor(mx.Y);
                 int z0 = (int)Math.Floor(mn.Z), z1 = (int)Math.Floor(mx.Z);
@@ -323,7 +324,7 @@ namespace CodeWalker.Project
         {
             centre = a.A;
             var up = (Math.Abs(a.N.Z) < 0.95f) ? Vector3.UnitZ : Vector3.UnitX;
-            var u = Vector3.Normalize(Vector3.Cross(a.N, up));
+            var u = MathCompat.Normalize(Vector3.Cross(a.N, up));
             var v = Vector3.Cross(a.N, u);
             Func<Vector3, Vector2> P = p => new Vector2(Vector3.Dot(p - a.A, u), Vector3.Dot(p - a.A, v));
             var clip = new List<Vector2> { P(a.A), P(a.B), P(a.C) };
@@ -750,7 +751,7 @@ namespace CodeWalker.Project
                 var emin = y._CMapData.entitiesExtentsMin; var emax = y._CMapData.entitiesExtentsMax;
                 var smin = y._CMapData.streamingExtentsMin; var smax = y._CMapData.streamingExtentsMax;
                 string fn = ShortName(y);
-                if ((emin == Vector3.Zero) && (emax == Vector3.Zero))
+                if ((MathCompat.NearEqual(emin, Vector3.Zero)) && (MathCompat.NearEqual(emax, Vector3.Zero)))
                 {
                     res.Add(new ProjectProblem { Check = "bounds.extents", Severity = ProblemSeverity.Warning, File = fn, Name = fn, Target = y, Text = "the entities extents are zero: the ymap streams in only at the origin" });
                     continue;
@@ -769,7 +770,7 @@ namespace CodeWalker.Project
                 }
                 if (outside > 0)
                     res.Add(new ProjectProblem { Check = "bounds.extents", Severity = ProblemSeverity.Warning, File = fn, Name = firstOut.Name, Position = firstOut.Position, Target = firstOut, Text = outside + " entit" + (outside == 1 ? "y is" : "ies are") + " outside the ymap's entities extents (" + EntFile(firstOut) + "): they pop out at the edge of the streamed area" });
-                if ((smin != Vector3.Zero) || (smax != Vector3.Zero))
+                if ((!MathCompat.NearEqual(smin, Vector3.Zero)) || (!MathCompat.NearEqual(smax, Vector3.Zero)))
                 {
                     if ((smin.X > emin.X + 0.5f) || (smin.Y > emin.Y + 0.5f) || (smax.X < emax.X - 0.5f) || (smax.Y < emax.Y - 0.5f))
                         res.Add(new ProjectProblem { Check = "bounds.extents", Severity = ProblemSeverity.Warning, File = fn, Name = fn, Target = y, Text = "the streaming extents don't cover the entities extents: the ymap can unload while its entities are still in view" });
@@ -785,9 +786,9 @@ namespace CodeWalker.Project
                     var a = kv.Key; var d = kv.Value;
                     var amin = a.BBMin; var amax = a.BBMax;
                     var dmin = d.BoundingBoxMin; var dmax = d.BoundingBoxMax;
-                    if ((dmin == Vector3.Zero) && (dmax == Vector3.Zero)) continue;
-                    var size = Vector3.Max(dmax - dmin, new Vector3(1f));
-                    var under = Vector3.Max(amin - dmin, Vector3.Zero) + Vector3.Max(dmax - amax, Vector3.Zero); //how much the model sticks out of the archetype's box
+                    if ((MathCompat.NearEqual(dmin, Vector3.Zero)) && (MathCompat.NearEqual(dmax, Vector3.Zero))) continue;
+                    var size = MathCompat.Max(dmax - dmin, new Vector3(1f));
+                    var under = MathCompat.Max(amin - dmin, Vector3.Zero) + MathCompat.Max(dmax - amax, Vector3.Zero); //how much the model sticks out of the archetype's box
                     float tol = Math.Max(0.5f, 0.1f * Math.Max(size.X, Math.Max(size.Y, size.Z)));
                     if ((under.X > tol) || (under.Y > tol) || (under.Z > tol))
                         res.Add(new ProjectProblem { Check = "bounds.archetype", Severity = ProblemSeverity.Warning, File = a.Ytyp != null ? ShortName(a.Ytyp) : "", Name = a.Name, Target = a, Text = "the archetype's bounding box (" + F(amin.X) + ".." + F(amax.X) + ", " + F(amin.Y) + ".." + F(amax.Y) + ", " + F(amin.Z) + ".." + F(amax.Z) + ") is smaller than the model's (" + F(dmin.X) + ".." + F(dmax.X) + ", " + F(dmin.Y) + ".." + F(dmax.Y) + ", " + F(dmin.Z) + ".." + F(dmax.Z) + "): it can be culled while still visible" });

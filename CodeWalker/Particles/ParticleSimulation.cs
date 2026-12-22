@@ -1,5 +1,7 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,7 +30,7 @@ namespace CodeWalker.ParticleViewer
                     var a = v[i - 1];
                     float span = b.KeyframeTime.X - a.KeyframeTime.X;
                     float f = (span > 1e-6f) ? (t - a.KeyframeTime.X) / span : 1.0f;
-                    return Vector4.Lerp(a.KeyframeValue, b.KeyframeValue, f);
+                    return MathCompat.Lerp(a.KeyframeValue, b.KeyframeValue, f);
                 }
             }
             return v[v.Length - 1].KeyframeValue;
@@ -380,8 +382,8 @@ namespace CodeWalker.ParticleViewer
             if ((rot.X != 0) || (rot.Y != 0) || (rot.Z != 0))
             {
                 const float d2r = (float)(Math.PI / 180.0);
-                var m = Matrix.RotationX(rot.X * d2r) * Matrix.RotationY(rot.Y * d2r) * Matrix.RotationZ(rot.Z * d2r);
-                p = Vector3.TransformNormal(p, m);
+                var m = MathCompat.RotationX(rot.X * d2r) * MathCompat.RotationY(rot.Y * d2r) * MathCompat.RotationZ(rot.Z * d2r);
+                p = MathCompat.TransformNormal(p, m);
             }
             return pos + p;
         }
@@ -502,7 +504,7 @@ namespace CodeWalker.ParticleViewer
             {
                 var s0 = Kf.Sample(e.Size.WhdMinKFP, t, new Vector4(0.5f, 0.5f, 0.5f, 0));
                 var s1 = Kf.Sample(e.Size.WhdMaxKFP, t, new Vector4(0.5f, 0.5f, 0.5f, 0));
-                var s = Vector4.Lerp(s0, s1, p.R0);
+                var s = MathCompat.Lerp(s0, s1, p.R0);
                 w = s.X; h = s.Y;
                 if ((e.Size.IsProportional != 0) || (h <= 0)) h = w;
                 var scale = Kf.Sample(e.Size.TblrScalarKFP, t, Vector4.One);
@@ -516,7 +518,7 @@ namespace CodeWalker.ParticleViewer
             {
                 var c0 = Kf.Sample(e.Colour.RGBAMinKFP, t, new Vector4(1, 1, 1, 1));
                 var c1 = (e.Colour.RGBAMaxEnable != 0) ? Kf.Sample(e.Colour.RGBAMaxKFP, t, c0) : c0;
-                col = Vector4.Lerp(c0, c1, p.R1);
+                col = MathCompat.Lerp(c0, c1, p.R1);
                 if (Kf.Has(e.Colour.EmissiveIntensityKFP))
                 {
                     float em = Kf.Sample(e.Colour.EmissiveIntensityKFP, t, Vector4.One).X;

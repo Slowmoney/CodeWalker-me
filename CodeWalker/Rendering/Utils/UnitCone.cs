@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -194,7 +195,7 @@ namespace CodeWalker.Rendering
                     var v1 = tri.v1;
                     var v2 = tri.v2;
                     var v3 = tri.v3;
-                    var v4 = new Vector4(Vector3.Normalize((v2 + v3).XYZ() * 0.5f), 1);
+                    var v4 = new Vector4(MathCompat.Normalize((v2 + v3).XYZ() * 0.5f), 1);
                     newtris.Add(new Tri(v1, v2, v4));
                     newtris.Add(new Tri(v1, v4, v3));
                 }
@@ -215,9 +216,9 @@ namespace CodeWalker.Rendering
                     var v1 = tri.v1;
                     var v2 = tri.v2;
                     var v3 = tri.v3;
-                    var v4 = new Vector4(Vector3.Normalize((v1 + v2).XYZ() * 0.5f), 1);
-                    var v5 = new Vector4(Vector3.Normalize((v2 + v3).XYZ() * 0.5f), 1);
-                    var v6 = new Vector4(Vector3.Normalize((v3 + v1).XYZ() * 0.5f), 1);
+                    var v4 = new Vector4(MathCompat.Normalize((v1 + v2).XYZ() * 0.5f), 1);
+                    var v5 = new Vector4(MathCompat.Normalize((v2 + v3).XYZ() * 0.5f), 1);
+                    var v6 = new Vector4(MathCompat.Normalize((v3 + v1).XYZ() * 0.5f), 1);
                     newtris.Add(new Tri(v1, v4, v6));
                     newtris.Add(new Tri(v4, v2, v5));
                     newtris.Add(new Tri(v4, v5, v6));

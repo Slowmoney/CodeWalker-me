@@ -1,3 +1,4 @@
+using CodeWalker.Mathematics;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using System;
@@ -39,8 +40,8 @@ namespace CodeWalker.Rendering
 
         //render thread only: what the last published camera looked like
         private bool published;
-        private SharpDX.Vector3 lastPos;
-        private SharpDX.Matrix lastViewProj;
+        private System.Numerics.Vector3 lastPos;
+        private System.Numerics.Matrix4x4 lastViewProj;
         private long lastSig;
 
         public string LastError;
@@ -67,7 +68,7 @@ namespace CodeWalker.Rendering
         public void PublishCamera(Camera cam)
         {
             long sig = renderer.SceneSettingsSignature();
-            if (published && (cam.Position == lastPos) && (cam.ViewProjMatrix == lastViewProj) && (sig == lastSig)) return;
+            if (published && (MathCompat.NearEqual(cam.Position, lastPos)) && (MathCompat.NearEqual(cam.ViewProjMatrix, lastViewProj)) && (sig == lastSig)) return;
             published = true;
             lastPos = cam.Position;
             lastViewProj = cam.ViewProjMatrix;

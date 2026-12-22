@@ -1,5 +1,6 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -206,7 +207,7 @@ namespace CodeWalker.Project.Panels
         private static string PlaneText(LightAttributes l)
         {
             if ((l.Flags & Rendering.Renderer.LightFlagUseCullPlane) == 0)
-                return (l.CullingPlaneNormal != Vector3.Zero) ? "off (has data)" : "no";
+                return (!MathCompat.NearEqual(l.CullingPlaneNormal, Vector3.Zero)) ? "off (has data)" : "no";
             var n = l.CullingPlaneNormal;
             return "n " + n.X.ToString("0.##") + ", " + n.Y.ToString("0.##") + ", " + n.Z.ToString("0.##") + "  off " + l.CullingPlaneOffset.ToString("0.##");
         }

@@ -1,5 +1,6 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -519,8 +520,8 @@ namespace CodeWalker.World
                     //skip degenerate/empty AABBs, which some LOD entries carry.
                     if ((gmax.X - gmin.X == 0) && (gmax.Y - gmin.Y == 0) && (gmax.Z - gmin.Z == 0)) continue;
 
-                    min = Vector3.Min(min, gmin);
-                    max = Vector3.Max(max, gmax);
+                    min = MathCompat.Min(min, gmin);
+                    max = MathCompat.Max(max, gmax);
                     any = true;
                 }
             }

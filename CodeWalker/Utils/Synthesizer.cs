@@ -1,6 +1,7 @@
 ﻿using CodeWalker.GameFiles;
 
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Multimedia;
 using Vortice.XAudio2;
 using System;

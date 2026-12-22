@@ -1,6 +1,8 @@
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 
@@ -404,8 +406,8 @@ namespace CodeWalker.Rendering.Ray
                 if (!LightOnAt(rl.TimeFlags, hour)) continue;
                 var bone = (rl.Bone != null) ? rl.Bone.AnimTransform : Matrix.Identity;
                 var pos = LightWorld(rl, bone, ent.Orientation, ent.Scale, ent.Position);
-                var dir = Vector3.Transform(Vector3.TransformNormal(rl.Direction, bone), ent.Orientation);
-                var tan = Vector3.Transform(Vector3.TransformNormal(rl.TangentX, bone), ent.Orientation);
+                var dir = MathCompat.Transform(MathCompat.TransformNormal(rl.Direction, bone), ent.Orientation);
+                var tan = MathCompat.Transform(MathCompat.TransformNormal(rl.TangentX, bone), ent.Orientation);
                 var src = rl.OwnerLight;
                 var col = (src != null) ? new Vector3(src.ColorR, src.ColorG, src.ColorB) / 255.0f : Vector3.One;
                 outLights.Add(new RaySceneLight
@@ -455,7 +457,7 @@ namespace CodeWalker.Rendering.Ray
 
         private static bool BoxInSphere(Vector3 min, Vector3 max, Vector3 centre, float radius)
         {
-            var c = Vector3.Clamp(centre, min, max);
+            var c = MathCompat.Clamp(centre, min, max);
             return (c - centre).LengthSquared() <= radius * radius;
         }
 
@@ -472,8 +474,8 @@ namespace CodeWalker.Rendering.Ray
         /// <summary>A lamp's world position: its bone's transform, then the entity's scale, rotation and position.</summary>
         public static Vector3 LightWorld(RenderableLight l, Matrix boneTransform, Quaternion entRot, Vector3 entScale, Vector3 entPos)
         {
-            var p = Vector3.TransformCoordinate(l.Position, boneTransform);
-            return entPos + Vector3.Transform(p * entScale, entRot);
+            var p = MathCompat.TransformCoordinate(l.Position, boneTransform);
+            return entPos + MathCompat.Transform(p * entScale, entRot);
         }
 
         /// <summary>One grass placement, decoded as the grass vertex shader does (BasicVS.hlsli GetGrassInstancePosition), without the per-instance random scale.</summary>

@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using Vortice.Direct3D11;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System.IO;
 
 namespace CodeWalker.Rendering
@@ -282,7 +284,7 @@ namespace CodeWalker.Rendering
 
             Vector2 fogtexMin = new Vector2(-4000.0f, -4000.0f); //aka water quads min/max
             Vector2 fogtexMax = new Vector2(4500.0f, 8000.0f);
-            Vector2 fogtexInv = 1.0f / (fogtexMax - fogtexMin);
+            Vector2 fogtexInv = new Vector2(1.0f) / (fogtexMax - fogtexMin);
 
 
             bool usewaterbumps = (waterbump != null) && (waterbump.ShaderResourceView != null) && (waterbump2 != null) && (waterbump2.ShaderResourceView != null);

@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Diagnostics;
 using System.Threading;

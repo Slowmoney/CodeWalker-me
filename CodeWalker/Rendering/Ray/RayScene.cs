@@ -1,5 +1,7 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System.Collections.Generic;
 using Matrix3x4 = Vortice.Mathematics.Matrix3x4;
 

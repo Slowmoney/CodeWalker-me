@@ -1,5 +1,6 @@
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System.Collections.Generic;
 
 namespace CodeWalker.Rendering.Ray

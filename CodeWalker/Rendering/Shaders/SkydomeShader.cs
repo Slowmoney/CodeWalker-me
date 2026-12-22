@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -347,7 +349,7 @@ namespace CodeWalker.Rendering
             context.PSSetShader(moonps);
 
 
-            Quaternion ori = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, lights.CurrentMoonDir, lights.MoonAxis));
+            Quaternion ori = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, lights.CurrentMoonDir, lights.MoonAxis));
             Matrix omat = ori.ToMatrix();
 
 

@@ -2,7 +2,8 @@
 using System.Globalization;
 using System.Windows.Forms;
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 namespace CodeWalker.Project.Panels
 {
@@ -352,7 +353,7 @@ namespace CodeWalker.Project.Panels
         private void BBMinTextBox_TextChanged(object sender, EventArgs e)
         {
             Vector3 min = FloatUtil.ParseVector3String(BBMinTextBox.Text);
-            if (CurrentArchetype._BaseArchetypeDef.bbMin != min)
+            if (!MathCompat.NearEqual(CurrentArchetype._BaseArchetypeDef.bbMin, min))
             {
                 CurrentArchetype._BaseArchetypeDef.bbMin = min;
                 ProjectForm.SetYtypHasChanged(true);
@@ -363,7 +364,7 @@ namespace CodeWalker.Project.Panels
         {
             Vector3 max = FloatUtil.ParseVector3String(BBMaxTextBox.Text);
 
-            if (CurrentArchetype._BaseArchetypeDef.bbMax != max)
+            if (!MathCompat.NearEqual(CurrentArchetype._BaseArchetypeDef.bbMax, max))
             {
                 CurrentArchetype._BaseArchetypeDef.bbMax = max;
                 ProjectForm.SetYtypHasChanged(true);
@@ -374,7 +375,7 @@ namespace CodeWalker.Project.Panels
         {
             Vector3 c = FloatUtil.ParseVector3String(BSCenterTextBox.Text);
 
-            if (CurrentArchetype._BaseArchetypeDef.bsCentre != c)
+            if (!MathCompat.NearEqual(CurrentArchetype._BaseArchetypeDef.bsCentre, c))
             {
                 CurrentArchetype._BaseArchetypeDef.bsCentre = c;
                 ProjectForm.SetYtypHasChanged(true);

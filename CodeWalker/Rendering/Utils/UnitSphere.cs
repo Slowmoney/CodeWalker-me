@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -76,9 +77,9 @@ namespace CodeWalker.Rendering
                     Vector3 v1 = verts[tri.v1];
                     Vector3 v2 = verts[tri.v2];
                     Vector3 v3 = verts[tri.v3];
-                    Vector3 s1 = Vector3.Normalize(v1 + v2);
-                    Vector3 s2 = Vector3.Normalize(v2 + v3);
-                    Vector3 s3 = Vector3.Normalize(v3 + v1);
+                    Vector3 s1 = MathCompat.Normalize(v1 + v2);
+                    Vector3 s2 = MathCompat.Normalize(v2 + v3);
+                    Vector3 s3 = MathCompat.Normalize(v3 + v1);
                     int i1, i2, i3;
                     if (!vdict.TryGetValue(s1, out i1))
                     {

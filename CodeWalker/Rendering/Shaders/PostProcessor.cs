@@ -7,9 +7,9 @@ using Vortice.Direct3D11;
 using System.IO;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.DXGI;
-using SharpDX.Mathematics.Interop;
 
 namespace CodeWalker.Rendering
 {
@@ -144,7 +144,7 @@ namespace CodeWalker.Rendering
         long WindowSizeVramUsage = 0;
         int Width = 0;
         int Height = 0;
-        ViewportF Viewport;
+        Vortice.Mathematics.Viewport Viewport;
         bool Multisampled = false;
         bool EnableBloom = true;
         float ElapsedTime = 0.0f;
@@ -172,7 +172,7 @@ namespace CodeWalker.Rendering
             }
         }
 
-        RawViewportF[] vpOld = new RawViewportF[15];
+        Vortice.Mathematics.Viewport[] vpOld = new Vortice.Mathematics.Viewport[15];
 
         DeferredScene DefScene;
         bool UsePrimary = true;
@@ -354,7 +354,7 @@ namespace CodeWalker.Rendering
 
             int uw = Width = (int)dxman.backbuffer.Description.Width;
             int uh = Height = (int)dxman.backbuffer.Description.Height;
-            Viewport = new ViewportF();
+            Viewport = new Vortice.Mathematics.Viewport();
             Viewport.Width = (float)uw;
             Viewport.Height = (float)uh;
             Viewport.MinDepth = 0.0f;
@@ -509,7 +509,7 @@ namespace CodeWalker.Rendering
                 try
                 {
                     var box = context.Map(r, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.DoNotWait);
-                    float sum = Utilities.Read<float>(box.DataPointer);
+                    float sum = PtrUtil.Read<float>(box.DataPointer);
                     context.Unmap(r, 0);
                     float inv = CS_FULL_PIXEL_REDUCTION ? 1.0f / (Width * Height) : 1.0f / (81 * 81);
                     if (!float.IsNaN(sum) && !float.IsInfinity(sum)) AverageLuminance = Math.Max(sum * inv, 0.0f);
@@ -795,13 +795,13 @@ namespace CodeWalker.Rendering
             ReduceCSVars.SetPSCBuffer(context, 0);
 
             //DrawFullScreenQuad11( pd3dImmediateContext, g_pDumpBufferPS, dwWidth, dwHeight );
-            //ViewportF[] vpOld = new ViewportF[15];// [D3D11_VIEWPORT_AND_SCISSORRECT_MAX_INDEX];
+            //Vortice.Mathematics.Viewport[] vpOld = new Vortice.Mathematics.Viewport[15];// [D3D11_VIEWPORT_AND_SCISSORRECT_MAX_INDEX];
             //UINT nViewPorts = 1;
             //dc->RSGetViewports(&nViewPorts, vpOld);
-            context.RSGetViewports<RawViewportF>(vpOld);
+            context.RSGetViewports<Vortice.Mathematics.Viewport>(vpOld);
 
             // Setup the viewport to match the backbuffer
-            ViewportF vp;
+            Vortice.Mathematics.Viewport vp;
             vp.Width = (float)Width;
             vp.Height = (float)Height;
             vp.MinDepth = 0.0f;

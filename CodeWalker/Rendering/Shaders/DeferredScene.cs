@@ -7,9 +7,10 @@ using Vortice.Direct3D11;
 using System.IO;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using Vortice.DXGI;
-using SharpDX.Mathematics.Interop;
 
 namespace CodeWalker.Rendering
 {
@@ -91,7 +92,7 @@ namespace CodeWalker.Rendering
         long WindowSizeVramUsage = 0;
         int Width = 0;
         int Height = 0;
-        ViewportF Viewport;
+        Vortice.Mathematics.Viewport Viewport;
 
         ID3D11VertexShader DirLightVS;
         ID3D11PixelShader DirLightPS;
@@ -342,7 +343,7 @@ namespace CodeWalker.Rendering
 
             int uw = Width = (int)dxman.backbuffer.Description.Width * SSAASampleCount;
             int uh = Height = (int)dxman.backbuffer.Description.Height * SSAASampleCount;
-            Viewport = new ViewportF();
+            Viewport = new Vortice.Mathematics.Viewport();
             Viewport.Width = (float)uw;
             Viewport.Height = (float)uh;
             Viewport.MinDepth = 0.0f;

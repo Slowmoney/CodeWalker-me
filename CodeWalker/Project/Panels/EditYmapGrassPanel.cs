@@ -4,7 +4,8 @@ using System.Windows.Forms;
 using CodeWalker.GameFiles;
 using CodeWalker.Utils;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 // TODO
 // - COMPLETED -- Optimization feature.

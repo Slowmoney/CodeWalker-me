@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 
 namespace CodeWalker.Rendering.Ray
@@ -194,7 +195,7 @@ namespace CodeWalker.Rendering.Ray
             var overcast = new Vector3(oc, oc, oc);
 
             var r = clear * (1 - c) + overcast * c;
-            return Vector3.Max(r * ground, Vector3.Zero);
+            return MathCompat.Max(r * ground, Vector3.Zero);
         }
 
         private static double Perez(double cosTheta, double gamma, double thetaS, double A, double B, double C, double D, double E)

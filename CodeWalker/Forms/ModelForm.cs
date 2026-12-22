@@ -3,7 +3,9 @@ using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.Utils;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using Vortice.Direct3D11;
 using Vortice.XInput;
 using System;
@@ -237,7 +239,7 @@ namespace CodeWalker.Forms
 
             camera.FollowEntity = camEntity;
             camera.FollowEntity.Position = prevworldpos;
-            camera.FollowEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+            camera.FollowEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
             camera.TargetDistance = 2.0f;
             camera.CurrentDistance = 2.0f;
             camera.TargetRotation.Y = 0.2f;
@@ -631,14 +633,14 @@ namespace CodeWalker.Forms
         private void Widget_OnPositionChange(Vector3 newpos, Vector3 oldpos)
         {
             //called during UpdateWidgets()
-            if (newpos == oldpos) return;
+            if (MathCompat.NearEqual(newpos, oldpos)) return;
             if (selectedLight == null || lightForm == null || !editingLights) return;
 
             Bone bone = null;
             Skeleton?.BonesMap?.TryGetValue(selectedLight.BoneId, out bone);
             if (bone != null)
             {
-                var xforminv = Matrix.Invert(bone.AbsTransform);
+                var xforminv = MathCompat.Invert(bone.AbsTransform);
                 newpos = xforminv.Multiply(newpos);
             }
 
@@ -648,7 +650,7 @@ namespace CodeWalker.Forms
         private void Widget_OnRotationChange(Quaternion newrot, Quaternion oldrot)
         {
             //called during UpdateWidgets()
-            if (newrot == oldrot) return;
+            if (MathCompat.NearEqual(newrot, oldrot)) return;
             if (selectedLight == null || lightForm == null || !editingLights) return;
             selectedLight.Orientation = newrot;
             selectedLight.UpdateRenderable = true;
@@ -656,7 +658,7 @@ namespace CodeWalker.Forms
         private void Widget_OnScaleChange(Vector3 newscale, Vector3 oldscale)
         {
             //called during UpdateWidgets()
-            if (newscale == oldscale) return;
+            if (MathCompat.NearEqual(newscale, oldscale)) return;
             if (selectedLight == null || lightForm == null || !editingLights) return;
             if (selectedLight.Type == LightType.Capsule)
             {

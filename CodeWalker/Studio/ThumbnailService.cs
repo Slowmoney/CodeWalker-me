@@ -10,7 +10,8 @@ using System.Windows.Forms;
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D11;
 
 namespace CodeWalker.Studio
@@ -348,7 +349,7 @@ namespace CodeWalker.Studio
                     var frame = Capture(cancelled);
                     if (frame == null) return null;
                     if (Environment.GetEnvironmentVariable("STUDIO_THUMB_LOG") != null)
-                        Console.WriteLine("thumb " + v.Name + " t=" + sw.Elapsed.TotalSeconds.ToString("0.00") + " vsEmpty=" + Differs(frame, empty) + " vsLast=" + (last != null ? Differs(frame, last) : -1) + " dist=" + camera.CurrentDistance + " rad=" + (v.Yft?.Fragment?.Drawable?.BoundingSphereRadius) + " pos=" + camEntity.Position);
+                        Console.WriteLine("thumb " + v.Name + " t=" + sw.Elapsed.TotalSeconds.ToString("0.00") + " vsEmpty=" + Differs(frame, empty) + " vsLast=" + (last != null ? Differs(frame, last) : -1) + " dist=" + camera.CurrentDistance + " rad=" + (v.Yft?.Fragment?.Drawable?.BoundingSphereRadius) + " pos=" + MathCompat.ToText(camEntity.Position));
                     bool carThere = Differs(frame, empty) > 2500;      //a car covers a good part of the picture; a bit of sky or a part that came in first does not
                     bool same = (last != null) && (Differs(frame, last) < 60);
                     steady = (carThere && same) ? steady + 1 : 0;
@@ -427,7 +428,7 @@ namespace CodeWalker.Studio
             renderer.DeviceCreated(device, surface.ClientSize.Width, surface.ClientSize.Height);
             camera.FollowEntity = camEntity;
             camEntity.Position = Vector3.Zero;
-            camEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+            camEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
             camera.TargetDistance = 6.0f; camera.CurrentDistance = 6.0f;
             camera.TargetRotation.Y = 0.2f; camera.CurrentRotation.Y = 0.2f;
             camera.TargetRotation.X = 0.75f * (float)Math.PI; camera.CurrentRotation.X = 0.75f * (float)Math.PI;

@@ -1,6 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D11;
-using SharpDX.Mathematics.Interop;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,7 +15,7 @@ namespace CodeWalker.Rendering
         ID3D11RenderTargetView[] OrigRenderTargetViewArr;
         ID3D11DepthStencilView OrigDepthStencilView;
         ID3D11RasterizerState OrigRasterizerState;
-        RawViewportF[] OrigViewports;
+        Vortice.Mathematics.Viewport[] OrigViewports;
         bool IsReset = true;
         //bool ResetOnDestroy = false;
         int RenderTargetCount = 1;
@@ -52,7 +52,7 @@ namespace CodeWalker.Rendering
 
             OrigRenderTargetViewArr = new ID3D11RenderTargetView[RenderTargetCount];
             context.OMGetRenderTargets((uint)RenderTargetCount, OrigRenderTargetViewArr, out OrigDepthStencilView);
-            OrigViewports = context.RSGetViewports<RawViewportF>().ToArray();
+            OrigViewports = context.RSGetViewports<Vortice.Mathematics.Viewport>().ToArray();
             OrigRasterizerState = context.RSGetState();
 
             //OrigRenderTargetViewArr = new ID3D11RenderTargetView[RenderTargetCount];

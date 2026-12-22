@@ -8,7 +8,7 @@ namespace CodeWalker
 {
     //Glue between CodeWalker and Vortice.Direct3D11.
     //Vortice takes uint for slots, counts and offsets where CodeWalker computes ints, and its own colour/viewport types where
-    //CodeWalker keeps SharpDX.Mathematics ones. These overloads are only picked when the Vortice method itself does not fit
+    //CodeWalker keeps its own (CodeWalker.Mathematics) ones. These overloads are only picked when the Vortice method itself does not fit
     //(an instance method always wins over an extension), so plain literals still go straight to Vortice.
     //Lives in the CodeWalker namespace so every CodeWalker.* namespace sees it without a using.
     //SharpDX had a ready-made binding (buffer + stride + offset) that CodeWalker keeps around per drawable; Vortice has none
@@ -20,13 +20,42 @@ namespace CodeWalker
         public VertexBufferBinding(ID3D11Buffer buffer, int stride, int offset) { Buffer = buffer; Stride = stride; Offset = offset; }
     }
 
+    //SharpDX.DataStream.Create(byte[], ...): the array pinned while a D3D call reads it
+    public sealed class PinnedArray : IDisposable
+    {
+        private System.Runtime.InteropServices.GCHandle handle;
+        public IntPtr DataPointer { get; private set; }
+        public static PinnedArray Create(Array data)
+        {
+            var p = new PinnedArray();
+            p.handle = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned);
+            p.DataPointer = p.handle.AddrOfPinnedObject();
+            return p;
+        }
+        public void Dispose() { if (handle.IsAllocated) handle.Free(); DataPointer = IntPtr.Zero; }
+    }
+
+    //SharpDX.Utilities.Read / Write: copy structs to and from mapped GPU memory
+    public static unsafe class PtrUtil
+    {
+        public static T Read<T>(IntPtr source) where T : struct { return System.Runtime.CompilerServices.Unsafe.Read<T>((void*)source); }
+        public static IntPtr Write<T>(IntPtr destination, ref T data) where T : struct
+        {
+            System.Runtime.CompilerServices.Unsafe.Write((void*)destination, data);
+            return destination + System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
+        }
+        public static IntPtr Write<T>(IntPtr destination, T[] data, int offset, int count) where T : struct
+        {
+            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<T>(data, offset, count));
+            bytes.CopyTo(new Span<byte>((void*)destination, bytes.Length));
+            return destination + bytes.Length;
+        }
+    }
+
     public static class DXCompat
     {
-        public static VColor4 ToVortice(this SharpDX.Color4 c) { return new VColor4(c.Red, c.Green, c.Blue, c.Alpha); }
-        public static VColor4 ToVortice(this SharpDX.Color c) { return new VColor4(c.R / 255.0f, c.G / 255.0f, c.B / 255.0f, c.A / 255.0f); }
-        public static VColor4 ToVortice(this SharpDX.Mathematics.Interop.RawColor4 c) { return new VColor4(c.R, c.G, c.B, c.A); }
-        public static VViewport ToVortice(this SharpDX.ViewportF v) { return new VViewport(v.X, v.Y, v.Width, v.Height, v.MinDepth, v.MaxDepth); }
-        public static VViewport ToVortice(this SharpDX.Viewport v) { return new VViewport(v.X, v.Y, v.Width, v.Height, v.MinDepth, v.MaxDepth); }
+        public static VColor4 ToVortice(this CodeWalker.Mathematics.Color4 c) { return new VColor4(c.Red, c.Green, c.Blue, c.Alpha); }
+        public static VColor4 ToVortice(this CodeWalker.Mathematics.Color c) { return new VColor4(c.R / 255.0f, c.G / 255.0f, c.B / 255.0f, c.A / 255.0f); }
 
 
         //---- shader stages ----
@@ -64,19 +93,15 @@ namespace CodeWalker
         public static void IASetIndexBuffer(this ID3D11DeviceContext c, ID3D11Buffer b, Format format, int offset) { c.IASetIndexBuffer(b, format, (uint)offset); }
 
         public static void OMSetDepthStencilState(this ID3D11DeviceContext c, ID3D11DepthStencilState s, int stencilRef) { c.OMSetDepthStencilState(s, (uint)stencilRef); }
-        public static void OMSetBlendState(this ID3D11DeviceContext c, ID3D11BlendState s, SharpDX.Color4 factor, uint sampleMask = 0xFFFFFFFF) { c.OMSetBlendState(s, factor.ToVortice(), sampleMask); }
-        public static void OMSetBlendState(this ID3D11DeviceContext c, ID3D11BlendState s, SharpDX.Mathematics.Interop.RawColor4 factor, uint sampleMask = 0xFFFFFFFF) { c.OMSetBlendState(s, factor.ToVortice(), sampleMask); }
-        public static void OMSetBlendState(this ID3D11DeviceContext c, ID3D11BlendState s, SharpDX.Mathematics.Interop.RawColor4? factor, int sampleMask) { c.OMSetBlendState(s, (factor ?? new SharpDX.Mathematics.Interop.RawColor4(1, 1, 1, 1)).ToVortice(), unchecked((uint)sampleMask)); }
+        public static void OMSetBlendState(this ID3D11DeviceContext c, ID3D11BlendState s, CodeWalker.Mathematics.Color4 factor, uint sampleMask = 0xFFFFFFFF) { c.OMSetBlendState(s, factor.ToVortice(), sampleMask); }
+        public static void OMSetBlendState(this ID3D11DeviceContext c, ID3D11BlendState s, Vortice.Mathematics.Color4? factor, int sampleMask) { c.OMSetBlendState(s, (factor ?? new Vortice.Mathematics.Color4(1, 1, 1, 1)), unchecked((uint)sampleMask)); }
 
-        public static void RSSetViewport(this ID3D11DeviceContext c, SharpDX.ViewportF v) { c.RSSetViewport(v.ToVortice()); }
-        public static void RSSetViewport(this ID3D11DeviceContext c, SharpDX.Viewport v) { c.RSSetViewport(v.ToVortice()); }
 
 
         //---- clears, draws, resources ----
 
-        public static void ClearRenderTargetView(this ID3D11DeviceContext c, ID3D11RenderTargetView v, SharpDX.Color4 colour) { c.ClearRenderTargetView(v, colour.ToVortice()); }
-        public static void ClearRenderTargetView(this ID3D11DeviceContext c, ID3D11RenderTargetView v, SharpDX.Color colour) { c.ClearRenderTargetView(v, colour.ToVortice()); }
-        public static void ClearRenderTargetView(this ID3D11DeviceContext c, ID3D11RenderTargetView v, SharpDX.Mathematics.Interop.RawColor4 colour) { c.ClearRenderTargetView(v, colour.ToVortice()); }
+        public static void ClearRenderTargetView(this ID3D11DeviceContext c, ID3D11RenderTargetView v, CodeWalker.Mathematics.Color4 colour) { c.ClearRenderTargetView(v, colour.ToVortice()); }
+        public static void ClearRenderTargetView(this ID3D11DeviceContext c, ID3D11RenderTargetView v, CodeWalker.Mathematics.Color colour) { c.ClearRenderTargetView(v, colour.ToVortice()); }
 
         public static void Draw(this ID3D11DeviceContext c, int vertexCount, int startVertex) { c.Draw((uint)vertexCount, (uint)startVertex); }
         public static void DrawIndexed(this ID3D11DeviceContext c, int indexCount, int startIndex, int baseVertex) { c.DrawIndexed((uint)indexCount, (uint)startIndex, baseVertex); }

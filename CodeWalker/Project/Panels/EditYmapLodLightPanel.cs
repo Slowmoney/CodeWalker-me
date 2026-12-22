@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -195,7 +196,7 @@ namespace CodeWalker.Project.Panels
 
             if (CurrentLodLight != null)
             {
-                CurrentLodLight.SetColour(new SharpDX.Color(r, g, b, i));
+                CurrentLodLight.SetColour(new CodeWalker.Mathematics.Color(r, g, b, i));
                 UpdateGraphics();
                 ProjectItemChanged();
             }
@@ -224,7 +225,7 @@ namespace CodeWalker.Project.Panels
 
         private void NormalizeDirectionButton_Click(object sender, EventArgs e)
         {
-            Vector3 d = Vector3.Normalize(FloatUtil.ParseVector3String(DirectionTextBox.Text));
+            Vector3 d = MathCompat.Normalize(FloatUtil.ParseVector3String(DirectionTextBox.Text));
             DirectionTextBox.Text = FloatUtil.GetVector3String(d);
         }
 
@@ -235,7 +236,7 @@ namespace CodeWalker.Project.Panels
             Vector3 v = FloatUtil.ParseVector3String(PositionTextBox.Text);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentLodLight.Position != v)
+                if (!MathCompat.NearEqual(CurrentLodLight.Position, v))
                 {
                     CurrentLodLight.SetPosition(v);
                     ProjectItemChanged();
@@ -259,7 +260,7 @@ namespace CodeWalker.Project.Panels
             Vector3 v = FloatUtil.ParseVector3String(DirectionTextBox.Text);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentLodLight.Direction != v)
+                if (!MathCompat.NearEqual(CurrentLodLight.Direction, v))
                 {
                     CurrentLodLight.Direction = v;
                     CurrentLodLight.UpdateTangentsAndOrientation();

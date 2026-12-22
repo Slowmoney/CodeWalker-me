@@ -7,7 +7,9 @@ using CodeWalker.GameFiles;
 using CodeWalker.World;
 using Vortice.Direct3D11;
 using System.IO;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 
 namespace CodeWalker.Rendering
 {

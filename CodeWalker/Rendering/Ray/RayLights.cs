@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -155,8 +156,8 @@ namespace CodeWalker.Rendering.Ray
             foreach (var l in lights)
             {
                 var r = new Vector3(l.Falloff + l.CapsuleHalf);
-                mn = Vector3.Min(mn, l.Position - r);
-                mx = Vector3.Max(mx, l.Position + r);
+                mn = MathCompat.Min(mn, l.Position - r);
+                mx = MathCompat.Max(mx, l.Position + r);
             }
             float cell = CellSize;
             int nx, ny, nz;
@@ -182,7 +183,7 @@ namespace CodeWalker.Rendering.Ray
                         for (int x = x0; x <= x1; x++)
                         {
                             var bmin = mn + new Vector3(x, y, z) * cell;
-                            var c = Vector3.Clamp(l.Position, bmin, bmin + new Vector3(cell));
+                            var c = MathCompat.Clamp(l.Position, bmin, bmin + new Vector3(cell));
                             if ((c - l.Position).LengthSquared() > rad * rad) continue;
                             int ci = (z * ny + y) * nx + x;
                             (lists[ci] ??= new List<int>()).Add(i);

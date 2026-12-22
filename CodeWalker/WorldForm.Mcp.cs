@@ -3,7 +3,8 @@ using CodeWalker.GameFiles;
 using CodeWalker.Mcp;
 using CodeWalker.Properties;
 using CodeWalker.Rendering;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -628,7 +629,7 @@ namespace CodeWalker
                     double hr = h * Math.PI / 180.0, pr = p * Math.PI / 180.0;
                     //direction the camera looks along (world), and the pivot->camera direction is its opposite
                     var look = new Vector3((float)(Math.Sin(hr) * Math.Cos(pr)), (float)(Math.Cos(hr) * Math.Cos(pr)), (float)Math.Sin(pr));
-                    var rdirLocal = Quaternion.Invert(fe.Orientation).Multiply(-look);
+                    var rdirLocal = MathCompat.Invert(fe.Orientation).Multiply(-look);
                     float ry = (float)Math.Asin(Math.Max(-1.0, Math.Min(1.0, rdirLocal.Y)));
                     float rx = (float)Math.Atan2(rdirLocal.X, -rdirLocal.Z);
                     cam.TargetRotation = new Vector3(rx, ry, cam.TargetRotation.Z);

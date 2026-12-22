@@ -1,4 +1,5 @@
-﻿using CodeWalker.GameFiles;
+﻿using CodeWalker.Mathematics;
+using CodeWalker.GameFiles;
 using CodeWalker.World;
 using System;
 using System.Collections.Generic;
@@ -171,7 +172,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentRule?.AmbientRule == null) return;
 
             var vec = FloatUtil.ParseVector3String(PositionTextBox.Text);
-            if (CurrentRule.AmbientRule.Position != vec)
+            if (!MathCompat.NearEqual(CurrentRule.AmbientRule.Position, vec))
             {
                 CurrentRule.AmbientRule.Position = vec;
 
@@ -509,7 +510,7 @@ namespace CodeWalker.Project.Panels
         {
             if (CurrentRule == null) return;
             if (ProjectForm.WorldForm == null) return;
-            ProjectForm.WorldForm.GoToPosition(CurrentRule.Position, SharpDX.Vector3.One * CurrentRule.OuterRadius);
+            ProjectForm.WorldForm.GoToPosition(CurrentRule.Position, System.Numerics.Vector3.One * CurrentRule.OuterRadius);
         }
 
         private void AddToProjectButton_Click(object sender, EventArgs e)

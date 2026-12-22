@@ -1,6 +1,7 @@
 using CodeWalker.GameFiles;
 using CodeWalker.Utils;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -191,8 +192,8 @@ namespace CodeWalker.ParticleViewer
             float y = Yaw * (float)Math.PI / 180.0f, p = Pitch * (float)Math.PI / 180.0f;
             var dir = new Vector3((float)(Math.Cos(p) * Math.Sin(y)), (float)(-Math.Cos(p) * Math.Cos(y)), (float)Math.Sin(p));
             eye = Target + dir * Distance;
-            fwd = Vector3.Normalize(Target - eye);
-            right = Vector3.Normalize(Vector3.Cross(fwd, Vector3.UnitZ));
+            fwd = MathCompat.Normalize(Target - eye);
+            right = MathCompat.Normalize(Vector3.Cross(fwd, Vector3.UnitZ));
             up = Vector3.Cross(right, fwd);
         }
 

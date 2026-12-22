@@ -1,4 +1,5 @@
-﻿using CodeWalker.GameFiles;
+﻿using CodeWalker.Mathematics;
+using CodeWalker.GameFiles;
 using CodeWalker.World;
 using System;
 using System.Collections.Generic;
@@ -165,7 +166,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentEmitter?.StaticEmitter == null) return;
 
             var vec = FloatUtil.ParseVector3String(PositionTextBox.Text);
-            if (CurrentEmitter.StaticEmitter.Position != vec)
+            if (!MathCompat.NearEqual(CurrentEmitter.StaticEmitter.Position, vec))
             {
                 CurrentEmitter.StaticEmitter.Position = vec;
 
@@ -595,7 +596,7 @@ namespace CodeWalker.Project.Panels
         {
             if (CurrentEmitter == null) return;
             if (ProjectForm.WorldForm == null) return;
-            ProjectForm.WorldForm.GoToPosition(CurrentEmitter.Position, SharpDX.Vector3.One * CurrentEmitter.InnerRadius * 2.0f);
+            ProjectForm.WorldForm.GoToPosition(CurrentEmitter.Position, System.Numerics.Vector3.One * CurrentEmitter.InnerRadius * 2.0f);
         }
 
         private void AddToProjectButton_Click(object sender, EventArgs e)

@@ -58,6 +58,7 @@ namespace RenderLookTests
             RegisterGpuSSAO();
             RegisterAttenuation();
             RegisterReviewFixes();
+            RegisterVectorText();
             RegisterRayDevice();
             RegisterRayOutput();
             RegisterRayGeometry();

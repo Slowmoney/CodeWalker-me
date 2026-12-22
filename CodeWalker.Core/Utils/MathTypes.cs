@@ -595,8 +595,6 @@ namespace CodeWalker.Mathematics
             float dot = MathCompat.Dot(v, v);
             return dot <= sphere.Radius * sphere.Radius;
         }
-        //As in SharpDX 4.2: the region tests there have no early return, so the result is always the last
-        //assignment (the projection on the triangle's plane). Kept: same hits as before.
         //Ericson, Real-Time Collision Detection p.136, with each region's early return (as SharpDX 4.2 has it)
         public static void ClosestPointPointTriangle(ref Vector3 point, ref Vector3 vertex1, ref Vector3 vertex2, ref Vector3 vertex3, out Vector3 result)
         {

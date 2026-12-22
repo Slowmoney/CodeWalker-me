@@ -18,6 +18,7 @@ namespace CodeWalker
         [STAThread]
         static void Main(string[] args)
         {
+            MathTypeConverters.Register(); //vectors in property grids keep SharpDX's "X:1 Y:2 Z:3" text
 
             bool menumode = false;
             bool explorermode = false;

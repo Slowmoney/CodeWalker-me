@@ -301,7 +301,7 @@ namespace CodeWalker.Mathematics
 
         // ---- matrices ----
 
-        //SharpDX: a matrix with |det| < 1e-6 inverts to all zeros (System.Numerics gives NaN)
+        //SharpDX: a matrix whose determinant is exactly 0 inverts to all zeros (System.Numerics gives NaN)
         public static Matrix4x4 Invert(Matrix4x4 value)
         {
             float b0 = (value.M31 * value.M42) - (value.M32 * value.M41);

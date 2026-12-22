@@ -400,7 +400,7 @@ namespace CodeWalker.GameFiles
 
             public override string ToString()
             {
-                return string.Format("{0} - Size: {1},  Pos: {2}", Type, Size, Position);
+                return string.Format("{0} - Size: {1},  Pos: {2}", Type, MathCompat.ToText(Size), MathCompat.ToText(Position));
             }
         }
         public class WaterFlow : WaterItem

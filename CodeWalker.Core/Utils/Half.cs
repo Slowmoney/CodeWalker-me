@@ -6,7 +6,7 @@ namespace CodeWalker.Mathematics
     // Half-precision floats with SharpDX's packing. float -> half TRUNCATES the mantissa (the base/shift tables of
     // "Fast Half Float Conversions", J. van der Zijp, which SharpDX.HalfUtils used); System.Half rounds to nearest,
     // so ~41% of floats would get another bit pattern and vertex data imported from XML would change.
-    // half -> float is identical in both and goes through System.Half.
+    // half -> float uses SharpDX's table unpack too: it matches System.Half except for NaNs, whose payload it keeps unquieted.
     [StructLayout(LayoutKind.Sequential, Pack = 2)]
     public struct Half : IEquatable<Half>
     {

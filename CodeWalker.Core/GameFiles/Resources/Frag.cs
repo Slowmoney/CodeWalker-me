@@ -3075,8 +3075,8 @@ namespace CodeWalker.GameFiles
         {
             switch (type)
             {
-                case FragJointType.DOF1: return new FragPhysJoint1DofType();
-                case FragJointType.DOF3: return new FragPhysJoint3DofType();
+                case FragJointType.DOF1: return new FragPhysJoint1DofType() { Type = FragJointType.DOF1 };
+                case FragJointType.DOF3: return new FragPhysJoint3DofType() { Type = FragJointType.DOF3 }; //Type is written as is: unset, every XML joint became DOF1
                 default: return null;// throw new Exception("Unknown type");
             }
         }

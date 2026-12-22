@@ -3159,6 +3159,11 @@ namespace CodeWalker.GameFiles
                     BVH = null;
                     return;
                 }
+                if (fpa.Owner?.ArticulatedBodyType != null) //ragdoll (ped/animal) yft: no BVH, as in every vanilla ped. A BVH is built
+                {                                           //in the bind pose and the game does not refit it when the ragdoll parts
+                    BVH = null;                             //move, so shots/melee then only hit parts that stay inside its boxes.
+                    return;
+                }
             }
 
             var items = new List<BVHBuilderItem>();

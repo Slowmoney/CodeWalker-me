@@ -229,6 +229,29 @@ namespace CodeWalker
     }
 
 
+    public static class PropertyGridExtension
+    {
+        //width of the label column against the value column: the grid keeps it in PropertyGridView's field,
+        //"labelRatio" on .NET Framework and "_labelRatio" on .NET 8. Does nothing if neither is there
+        public static bool SetLabelRatio(this PropertyGrid grid, double ratio)
+        {
+            if (grid == null) return false;
+            const BindingFlags bf = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            foreach (Control c in grid.Controls)
+            {
+                var t = c.GetType();
+                if (t.Name != "PropertyGridView") continue;
+                var fi = t.GetField("_labelRatio", bf) ?? t.GetField("labelRatio", bf);
+                if ((fi == null) || (fi.FieldType != typeof(double))) return false;
+                fi.SetValue(c, ratio);
+                c.Invalidate();
+                return true;
+            }
+            return false;
+        }
+    }
+
+
     public static class FolderBrowserExtension
     {
 
@@ -248,87 +271,113 @@ namespace CodeWalker
             return ShowDialogCore(fbd, (IntPtr)0, true, out paths);
         }
 
+        //the Vista folder picker (IFileOpenDialog with FOS_PICKFOLDERS), several folders with FOS_ALLOWMULTISELECT.
+        //.NET 8's FolderBrowserDialog has no Multiselect (that's .NET 9), and the old .NET Framework trick
+        //(OpenFileDialog internals by reflection) finds no types on .NET 8
         private static DialogResult ShowDialogCore(FolderBrowserDialog fbd, IntPtr hWndOwner, bool multi, out string[] paths)
         {
             paths = new string[0];
-            if (Environment.OSVersion.Version.Major >= 6)
+            var dlg = (IFileOpenDialog)new FileOpenDialogRCW();
+            try
             {
-                var ofd = new OpenFileDialog();
-                ofd.Filter = "Folders|\n";
-                ofd.AddExtension = false;
-                ofd.CheckFileExists = false;
-                ofd.DereferenceLinks = true;
-                ofd.Multiselect = multi;
-                ofd.InitialDirectory = fbd.SelectedPath;
+                dlg.GetOptions(out var opts);
+                opts |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (multi ? FOS_ALLOWMULTISELECT : 0);
+                dlg.SetOptions(opts);
+                if (!string.IsNullOrEmpty(fbd.Description)) dlg.SetTitle(fbd.Description);
+                var start = fbd.SelectedPath;
+                if (!string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start))
+                {
+                    if (SHCreateItemFromParsingName(start, IntPtr.Zero, typeof(IShellItem).GUID, out var folder) == 0)
+                    {
+                        dlg.SetFolder(folder);
+                        Marshal.ReleaseComObject(folder);
+                    }
+                }
+                if (hWndOwner == IntPtr.Zero) hWndOwner = Form.ActiveForm?.Handle ?? IntPtr.Zero;
+                if (dlg.Show(hWndOwner) != 0) return DialogResult.Cancel;
 
-                int result = 0;
-                var ns = "System.Windows.Forms";
-                var asmb = Assembly.GetAssembly(typeof(OpenFileDialog));
-                var dialogint = GetType(asmb, ns, "FileDialogNative.IFileDialog");
-                var dialog = Call(typeof(OpenFileDialog), ofd, "CreateVistaDialog");
-                Call(typeof(OpenFileDialog), ofd, "OnBeforeVistaDialog", dialog);
-                var options = Convert.ToUInt32(Call(typeof(FileDialog), ofd, "GetOptions"));
-                options |= Convert.ToUInt32(GetEnumValue(asmb, ns, "FileDialogNative.FOS", "FOS_PICKFOLDERS"));
-                Call(dialogint, dialog, "SetOptions", options);
-                var pfde = New(asmb, ns, "FileDialog.VistaDialogEvents", ofd);
-                var parameters = new object[] { pfde, (uint)0 };
-                Call(dialogint, dialog, "Advise", parameters);
-                var adviseres = Convert.ToUInt32(parameters[1]);
-                try { result = Convert.ToInt32(Call(dialogint, dialog, "Show", hWndOwner)); }
-                finally { Call(dialogint, dialog, "Unadvise", adviseres); }
-                GC.KeepAlive(pfde);
-
-                if (result != 0) return DialogResult.Cancel;
-
-                fbd.SelectedPath = ofd.FileName;
-                paths = multi && (ofd.FileNames != null) && (ofd.FileNames.Length > 0) ? ofd.FileNames : new[] { ofd.FileName };
+                dlg.GetResults(out var items);
+                items.GetCount(out var count);
+                var list = new List<string>();
+                for (uint i = 0; i < count; i++)
+                {
+                    items.GetItemAt(i, out var item);
+                    item.GetDisplayName(SIGDN_FILESYSPATH, out var path);
+                    if (!string.IsNullOrEmpty(path)) list.Add(path);
+                    Marshal.ReleaseComObject(item);
+                }
+                Marshal.ReleaseComObject(items);
+                if (list.Count == 0) return DialogResult.Cancel;
+                paths = list.ToArray();
+                fbd.SelectedPath = paths[0];
                 return DialogResult.OK;
             }
-            else
+            finally
             {
-                var r = fbd.ShowDialog();
-                if (r == DialogResult.OK) paths = new[] { fbd.SelectedPath };
-                return r;
+                Marshal.ReleaseComObject(dlg);
             }
         }
 
+        private const uint FOS_PICKFOLDERS = 0x20, FOS_FORCEFILESYSTEM = 0x40, FOS_ALLOWMULTISELECT = 0x200, FOS_PATHMUSTEXIST = 0x800;
+        private const uint SIGDN_FILESYSPATH = 0x80058000;
 
-        private static Type GetType(Assembly asmb, string ns, string name)
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+        private static extern int SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IShellItem item);
+
+        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+        private class FileOpenDialogRCW { }
+
+        [ComImport, Guid("d57c7288-d4ad-4768-be02-9d969532d960"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFileOpenDialog
         {
-            Type type = null;
-            string[] names = name.Split('.');
-            if (names.Length > 0)
-            {
-                type = asmb.GetType(ns + "." + names[0]);
-            }
-            for (int i = 1; i < names.Length; i++)
-            {
-                type = type.GetNestedType(names[i], BindingFlags.NonPublic);
-            }
-            return type;
+            [PreserveSig] int Show(IntPtr hwndOwner);
+            void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);
+            void SetFileTypeIndex(uint iFileType);
+            void GetFileTypeIndex(out uint piFileType);
+            void Advise(IntPtr pfde, out uint pdwCookie);
+            void Unadvise(uint dwCookie);
+            void SetOptions(uint fos);
+            void GetOptions(out uint pfos);
+            void SetDefaultFolder(IShellItem psi);
+            void SetFolder(IShellItem psi);
+            void GetFolder(out IShellItem ppsi);
+            void GetCurrentSelection(out IShellItem ppsi);
+            void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+            void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+            void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);
+            void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+            void GetResult(out IShellItem ppsi);
+            void AddPlace(IShellItem psi, int fdap);
+            void SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+            void Close(int hr);
+            void SetClientGuid(ref Guid guid);
+            void ClearClientData();
+            void SetFilter(IntPtr pFilter);
+            void GetResults(out IShellItemArray ppenum);
+            void GetSelectedItems(out IShellItemArray ppsai);
         }
-        private static object Call(Type type, object obj, string func, params object[] parameters)
+
+        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
         {
-            var mi = type.GetMethod(func, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (mi == null) return null;
-            return mi.Invoke(obj, parameters);
+            void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+            void GetParent(out IShellItem ppsi);
+            void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+            void GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+            void Compare(IShellItem psi, uint hint, out int piOrder);
         }
-        private static object GetEnumValue(Assembly asmb, string ns, string typeName, string name)
+
+        [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItemArray
         {
-            var type = GetType(asmb, ns, typeName);
-            var fieldInfo = type.GetField(name);
-            return fieldInfo.GetValue(null);
-        }
-        private static object New(Assembly asmb, string ns, string name, params object[] parameters)
-        {
-            var type = GetType(asmb, ns, name);
-            var ctorInfos = type.GetConstructors();
-            foreach (ConstructorInfo ci in ctorInfos)
-            {
-                try { return ci.Invoke(parameters); }
-                catch { }
-            }
-            return null;
+            void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppvOut);
+            void GetPropertyStore(int flags, ref Guid riid, out IntPtr ppv);
+            void GetPropertyDescriptionList(IntPtr keyType, ref Guid riid, out IntPtr ppv);
+            void GetAttributes(int attribFlags, uint sfgaoMask, out uint psfgaoAttribs);
+            void GetCount(out uint pdwNumItems);
+            void GetItemAt(uint dwIndex, out IShellItem ppsi);
+            void EnumItems(out IntPtr ppenumShellItems);
         }
     }
 

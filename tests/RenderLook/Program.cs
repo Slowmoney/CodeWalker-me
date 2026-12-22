@@ -71,6 +71,8 @@ namespace RenderLookTests
             RegisterRayWow();
             RegisterRayCapture();
             RegisterDocking();
+            RegisterFolderDialog();
+            RegisterBrowseForm();
         }
 
         static void T_Harness()

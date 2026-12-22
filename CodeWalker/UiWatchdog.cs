@@ -193,7 +193,9 @@ namespace CodeWalker
             int eol = trace.IndexOf('\n');
             string top = (eol > 0) ? trace.Substring(0, eol) : trace;
             if (top.Contains("WaitMessage") || top.Contains("GetMessageW") || top.Contains("MsgWaitForMultipleObjects")) return true;
-            return trace.Contains("FileDialogNative.IFileDialog.Show") || trace.Contains("SafeNativeMethods.MessageBox(") || trace.Contains("Form.ShowDialog(");
+            //"IFileDialog.Show": .NET Framework's FileDialogNative and .NET 8's Windows.Win32.UI.Shell; "IFileOpenDialog.Show": our folder picker
+            return trace.Contains("IFileDialog.Show(") || trace.Contains("IFileOpenDialog.Show(")
+                || trace.Contains("SafeNativeMethods.MessageBox(") || trace.Contains("PInvoke.MessageBox(") || trace.Contains("Form.ShowDialog(");
         }
 
         //the render thread is only waiting for the next frame (vsync in Present, or its sleep when the window is inactive)

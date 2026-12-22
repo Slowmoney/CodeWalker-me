@@ -42,18 +42,7 @@ namespace CodeWalker.Tools
 
         private void BrowseForm_Load(object sender, EventArgs e)
         {
-            var info = DetailsPropertyGrid.GetType().GetProperty("Controls");
-            var collection = info.GetValue(DetailsPropertyGrid, null) as Control.ControlCollection;
-            foreach (var control in collection)
-            {
-                var ctyp = control.GetType();
-                if (ctyp.Name == "PropertyGridView")
-                {
-                    var prop = ctyp.GetField("labelRatio");
-                    var val = prop.GetValue(control);
-                    prop.SetValue(control, 4.0); //somehow this sets the width of the property grid's label column...
-                }
-            }
+            DetailsPropertyGrid.SetLabelRatio(4.0); //wide label column
 
             FolderTextBox.Text = GTAFolder.CurrentGTAFolder;
             DataHexLineCombo.Text = "16";

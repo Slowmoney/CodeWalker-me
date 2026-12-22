@@ -82,7 +82,7 @@ namespace CodeWalker
 
         public static Quaternion ToQuaternion(this Vector4 v)
         {
-            return (v).ToQuaternion();
+            return new Quaternion(v.X, v.Y, v.Z, v.W);
         }
     }
 

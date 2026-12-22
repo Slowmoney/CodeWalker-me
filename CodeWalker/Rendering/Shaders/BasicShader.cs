@@ -6,7 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 
@@ -939,7 +941,7 @@ namespace CodeWalker.Rendering
             InstLocalVars.Vars._vecCollParams = new Vector2(2.0f, -3.0f);//range, offset
             InstLocalVars.Vars.fadeAlphaDistUmTimer = new Vector4(0.0f);
             InstLocalVars.Vars.uMovementParams = new Vector4(0.0f);
-            InstLocalVars.Vars._fakedGrassNormal = new Vector4(Vector3.Normalize(-batch.CamRel), 0.0f);
+            InstLocalVars.Vars._fakedGrassNormal = new Vector4(MathCompat.Normalize(-batch.CamRel), 0.0f);
             InstLocalVars.Vars.gScaleRange = gb.Batch.ScaleRange;
             InstLocalVars.Vars.gWindBendingGlobals = new Vector4(WindVector.X, WindVector.Y, 1.0f, 1.0f);
             InstLocalVars.Vars.gWindBendScaleVar = new Vector2(WindVector.Z, WindVector.W);

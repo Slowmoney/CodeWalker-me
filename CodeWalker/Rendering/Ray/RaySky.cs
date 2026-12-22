@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 
 namespace CodeWalker.Rendering.Ray
@@ -172,7 +173,7 @@ namespace CodeWalker.Rendering.Ray
             float ground = 1;
             if (d.Z < 0) ground = 1 + (GroundAlbedo - 1) * Math.Clamp(-d.Z / 0.05f, 0, 1);
             float cosTheta = Math.Max(d.Z, 0.01f);
-            float cosGamma = Math.Clamp(Vector3.Dot(new Vector3(d.X, d.Y, cosTheta) / new Vector3(d.X, d.Y, cosTheta).Length(), sh), -1, 1);
+            float cosGamma = Math.Clamp(MathCompat.Dot(new Vector3(d.X, d.Y, cosTheta) / new Vector3(d.X, d.Y, cosTheta).Length(), sh), -1, 1);
             float gamma = (float)Math.Acos(cosGamma);
 
             //Preetham: zenith luminance (kcd/m²) and chromaticity
@@ -194,7 +195,7 @@ namespace CodeWalker.Rendering.Ray
             var overcast = new Vector3(oc, oc, oc);
 
             var r = clear * (1 - c) + overcast * c;
-            return Vector3.Max(r * ground, Vector3.Zero);
+            return MathCompat.Max(r * ground, Vector3.Zero);
         }
 
         private static double Perez(double cosTheta, double gamma, double thetaS, double A, double B, double C, double D, double E)

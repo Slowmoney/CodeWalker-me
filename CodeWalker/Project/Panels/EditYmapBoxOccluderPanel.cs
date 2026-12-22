@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -111,7 +112,7 @@ namespace CodeWalker.Project.Panels
             var v = FloatUtil.ParseVector3String(CenterTextBox.Text);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentBoxOccluder.Position != v)
+                if (!MathCompat.NearEqual(CurrentBoxOccluder.Position, v))
                 {
                     CurrentBoxOccluder.Position = v;
                     UpdateGraphics();
@@ -131,7 +132,7 @@ namespace CodeWalker.Project.Panels
             var v = FloatUtil.ParseVector3String(SizeTextBox.Text);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentBoxOccluder.Size != v)
+                if (!MathCompat.NearEqual(CurrentBoxOccluder.Size, v))
                 {
                     CurrentBoxOccluder.SetSize(v);
                     UpdateGraphics();
@@ -147,10 +148,10 @@ namespace CodeWalker.Project.Panels
             if (CurrentBoxOccluder == null) return;
             var v = FloatUtil.ParseVector2String(SinCosZTextBox.Text);
             float angl = (float)Math.Atan2(v.Y, v.X);
-            var q = Quaternion.RotationYawPitchRoll(0.0f, 0.0f, angl);
+            var q = MathCompat.RotationYawPitchRoll(0.0f, 0.0f, angl);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentBoxOccluder.Orientation != q)
+                if (!MathCompat.NearEqual(CurrentBoxOccluder.Orientation, q))
                 {
                     CurrentBoxOccluder.Orientation = q;
                     UpdateGraphics();

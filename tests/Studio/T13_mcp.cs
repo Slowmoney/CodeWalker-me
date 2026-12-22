@@ -7,7 +7,7 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
+using System.Text.Json;
 using System.Windows.Forms;
 using CodeWalker;
 using CodeWalker.GameFiles;
@@ -17,7 +17,7 @@ using CodeWalker.Studio;
 static class P
 {
     static int fails = 0;
-    static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+    static readonly JsonShim json = new JsonShim();
     static void Check(string name, bool ok, string info = "") { Console.WriteLine((ok ? "PASS " : "FAIL ") + name + " " + info); if (!ok) fails++; }
     static bool WaitFor(Func<bool> c, int ms) { var sw = System.Diagnostics.Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < ms) { if (c()) return true; Thread.Sleep(50); } return c(); }
 
@@ -150,5 +150,25 @@ static class P
         mcp.Stop();
         pump = false; loop.Dispose();
         return fails;
+    }
+}
+
+//what System.Web's JavaScriptSerializer gave on .NET Framework: objects as Dictionary<string, object>, arrays as object[]
+class JsonShim
+{
+    public string Serialize(object o) { return JsonSerializer.Serialize(o); }
+    public object DeserializeObject(string text) { using (var d = JsonDocument.Parse(text)) return Conv(d.RootElement); }
+    static object Conv(JsonElement e)
+    {
+        switch (e.ValueKind)
+        {
+            case JsonValueKind.Object: var d = new Dictionary<string, object>(); foreach (var p in e.EnumerateObject()) d[p.Name] = Conv(p.Value); return d;
+            case JsonValueKind.Array: var l = new List<object>(); foreach (var v in e.EnumerateArray()) l.Add(Conv(v)); return l.ToArray();
+            case JsonValueKind.String: return e.GetString();
+            case JsonValueKind.Number: if (e.TryGetInt32(out var i)) return i; return e.GetDecimal();
+            case JsonValueKind.True: return true;
+            case JsonValueKind.False: return false;
+            default: return null;
+        }
     }
 }

@@ -1,6 +1,7 @@
 ﻿using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -875,7 +876,7 @@ namespace CodeWalker.Project
             {
                 if (Entity != null)
                 {
-                    Bounds.Position = Quaternion.Invert(Entity.Orientation).Multiply(p - Entity.Position);
+                    Bounds.Position = MathCompat.Invert(Entity.Orientation).Multiply(p - Entity.Position);
                 }
                 else
                 {
@@ -941,7 +942,7 @@ namespace CodeWalker.Project
             {
                 if (Entity != null)
                 {
-                    Bounds.Orientation = Quaternion.Invert(Entity.Orientation) * q;
+                    Bounds.Orientation = MathCompat.Invert(Entity.Orientation) * q;
                 }
                 else
                 {
@@ -1053,7 +1054,7 @@ namespace CodeWalker.Project
             {
                 if (Entity != null)
                 {
-                    Polygon.Position = Quaternion.Invert(Entity.Orientation).Multiply(p - Entity.Position);
+                    Polygon.Position = MathCompat.Invert(Entity.Orientation).Multiply(p - Entity.Position);
                 }
                 else
                 {
@@ -1117,7 +1118,7 @@ namespace CodeWalker.Project
             {
                 if (Entity != null)
                 {
-                    Polygon.Orientation = Quaternion.Invert(Entity.Orientation) * q;
+                    Polygon.Orientation = MathCompat.Invert(Entity.Orientation) * q;
                 }
                 else
                 {
@@ -1229,7 +1230,7 @@ namespace CodeWalker.Project
             {
                 if (Entity != null)
                 {
-                    Vertex.Position = Quaternion.Invert(Entity.Orientation).Multiply(p - Entity.Position);
+                    Vertex.Position = MathCompat.Invert(Entity.Orientation).Multiply(p - Entity.Position);
                 }
                 else
                 {

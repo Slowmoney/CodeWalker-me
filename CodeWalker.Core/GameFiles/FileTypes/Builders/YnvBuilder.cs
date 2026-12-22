@@ -1,6 +1,7 @@
 ﻿using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -417,8 +418,8 @@ namespace CodeWalker.Core.GameFiles.FileTypes.Builders
                 {
                     foreach (var vert in verts)
                     {
-                        bbmin = Vector3.Min(bbmin, vert);
-                        bbmax = Vector3.Max(bbmax, vert);
+                        bbmin = MathCompat.Min(bbmin, vert);
+                        bbmax = MathCompat.Max(bbmax, vert);
                     }
                 }
             }

@@ -6,7 +6,8 @@ using System.Windows.Forms;
 using System.Threading;
 using System.Diagnostics;
 using System.Linq;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.XInput;
 using CodeWalker.World;
 using CodeWalker.Project;
@@ -379,7 +380,7 @@ namespace CodeWalker
 
             camera.FollowEntity = camEntity;
             camEntity.Position = (startupviewmode!=2) ? prevworldpos : Vector3.Zero;
-            camEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+            camEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
 
             space.AddPersistentEntity(pedEntity);
 
@@ -681,8 +682,8 @@ namespace CodeWalker
                 movecontrol.Y = Math.Max(movecontrol.Y, -1.0f);
 
                 Vector3 fwd = camera.ViewDirection;
-                Vector3 fwdxy = Vector3.Normalize(new Vector3(fwd.X, fwd.Y, 0));
-                Vector3 lftxy = Vector3.Normalize(Vector3.Cross(fwd, Vector3.UnitZ));
+                Vector3 fwdxy = MathCompat.Normalize(new Vector3(fwd.X, fwd.Y, 0));
+                Vector3 lftxy = MathCompat.Normalize(Vector3.Cross(fwd, Vector3.UnitZ));
                 Vector3 move = lftxy * movecontrol.X + fwdxy * movecontrol.Y;
                 Vector2 movexy = new Vector2(move.X, move.Y);
 
@@ -1078,7 +1079,7 @@ namespace CodeWalker
                         break;
                     case Dat151ZoneShape.Sphere:
 
-                        if ((placement.InnerPos != Vector3.Zero) && (placement.OuterPos != Vector3.Zero))
+                        if ((!MathCompat.NearEqual(placement.InnerPos, Vector3.Zero)) && (!MathCompat.NearEqual(placement.OuterPos, Vector3.Zero)))
                         {
                             ms.CamRelPos = placement.InnerPos - camera.Position;
                             ms.Radius = placement.InnerRadius;
@@ -1442,7 +1443,7 @@ namespace CodeWalker
 
                 if (!Renderer.rendercars)//only render selected car if not already rendering cars..
                 {
-                    Quaternion cgtrn = Quaternion.RotationAxis(Vector3.UnitZ, (float)Math.PI * -0.5f); //car fragments currently need to be rotated 90 deg right...
+                    Quaternion cgtrn = MathCompat.RotationAxis(Vector3.UnitZ, (float)Math.PI * -0.5f); //car fragments currently need to be rotated 90 deg right...
                     Quaternion cgori = Quaternion.Multiply(ori, cgtrn);
 
                     Renderer.RenderCar(cg.Position, cgori, cg._CCarGen.carModel, cg._CCarGen.popGroup);
@@ -1527,7 +1528,7 @@ namespace CodeWalker
                     float dl = dirp.Length();
                     Vector3 dir = dirp * (1.0f / dl);
                     Vector3 dup = Vector3.UnitZ;
-                    var aori = Quaternion.Invert(Quaternion.RotationLookAtRH(dir, dup));
+                    var aori = MathCompat.Invert(MathCompat.RotationLookAtRH(dir, dup));
                     float arrowrad = 0.25f;
                     float arrowlen = Math.Max(dl - arrowrad*5.0f, 0);
                     Renderer.RenderSelectionArrowOutline(sn1.Position, -Vector3.UnitZ, Vector3.UnitY, aori, arrowlen, arrowrad, cblu);
@@ -1818,7 +1819,7 @@ namespace CodeWalker
 
             newpos = SnapPosition(newpos);
 
-            if (newpos == oldpos) return;
+            if (MathCompat.NearEqual(newpos, oldpos)) return;
 
             SelectedItem.SetPosition(newpos, EditEntityPivot);
 
@@ -1832,7 +1833,7 @@ namespace CodeWalker
         private void Widget_OnRotationChange(Quaternion newrot, Quaternion oldrot)
         {
             //called during UpdateWidgets()
-            if (newrot == oldrot) return;
+            if (MathCompat.NearEqual(newrot, oldrot)) return;
 
             SelectedItem.SetRotation(newrot, EditEntityPivot);
 
@@ -1846,7 +1847,7 @@ namespace CodeWalker
         private void Widget_OnScaleChange(Vector3 newscale, Vector3 oldscale)
         {
             //called during UpdateWidgets()
-            if (newscale == oldscale) return;
+            if (MathCompat.NearEqual(newscale, oldscale)) return;
 
             SelectedItem.SetScale(newscale, EditEntityPivot);
 
@@ -2116,7 +2117,7 @@ namespace CodeWalker
         {
             camera.FollowEntity.Position = pos;
             camera.FollowEntity.Orientation = rot;
-            camera.FollowEntity.OrientationInv = Quaternion.Invert(rot);
+            camera.FollowEntity.OrientationInv = MathCompat.Invert(rot);
             camera.TargetRotation = Vector3.Zero;
             camera.TargetDistance = 0.01f;
         }
@@ -2240,8 +2241,8 @@ namespace CodeWalker
                 pos = ld.Data.offsetPosition;
                 var lb = ld.Data.bottom;
                 var lt = ld.Data.top;
-                boxmin = Vector3.Min(lb, lt) - new Vector3(0.3f);
-                boxmax = Vector3.Max(lb, lt) + new Vector3(0.3f);
+                boxmin = MathCompat.Min(lb, lt) - new Vector3(0.3f);
+                boxmax = MathCompat.Max(lb, lt) + new Vector3(0.3f);
             }
             else if (ext is MCExtensionDefBuoyancy)
             {
@@ -2270,8 +2271,8 @@ namespace CodeWalker
             }
 
 
-            b.BBMin = boxmin ?? (pos - size);
-            b.BBMax = boxmax ?? (pos + size);
+            b.BBMin = boxmin ?? (pos - new Vector3(size));
+            b.BBMax = boxmax ?? (pos + new Vector3(size));
             b.CamRelPos = camrel;
 
             return b;
@@ -2533,7 +2534,7 @@ namespace CodeWalker
             if ((SelectionMode == MapSelectionMode.EntityExtension) || (SelectionMode == MapSelectionMode.ArchetypeExtension) || (SelectionMode == MapSelectionMode.DrawableLight))
             {
                 //transform the mouse ray into the entity space.
-                orinv = Quaternion.Invert(orientation);
+                orinv = MathCompat.Invert(orientation);
                 mraytrn = new Ray();
                 mraytrn.Position = orinv.Multiply(camera.MouseRay.Position-camrel);
                 mraytrn.Direction = orinv.Multiply(camera.MouseRay.Direction);
@@ -2572,7 +2573,7 @@ namespace CodeWalker
                             if (dl == null) continue;
                             var lpos = dl.Position * scale;
                             float lsize = Math.Max(0.2f, (mraytrn.Position - lpos).Length() * 0.012f);
-                            testBox(dl, lpos - lsize, lpos + lsize);
+                            testBox(dl, lpos - new Vector3(lsize), lpos + new Vector3(lsize));
 
                             if ((dl.Flags & Renderer.LightFlagUseCullPlane) == 0) continue;
                             if (!Renderer.GetLightCullPlane(dl, dl.Position, out Vector3 pc, out Vector3 pn, out Vector3 pu, out Vector3 pv, out float ph)) continue;
@@ -2581,10 +2582,10 @@ namespace CodeWalker
                             for (int ci = 0; ci < 4; ci++)
                             {
                                 var corner = pc + pu * (((ci & 1) == 0) ? -ph : ph) + pv * (((ci & 2) == 0) ? -ph : ph);
-                                pmin = Vector3.Min(pmin, corner);
-                                pmax = Vector3.Max(pmax, corner);
+                                pmin = MathCompat.Min(pmin, corner);
+                                pmax = MathCompat.Max(pmax, corner);
                             }
-                            testBox(dl, (pmin - 0.1f) * scale, (pmax + 0.1f) * scale);
+                            testBox(dl, (pmin - new Vector3(0.1f)) * scale, (pmax + new Vector3(0.1f)) * scale);
                         }
                     }
                     return; //only test lights when in select light mode...
@@ -2676,7 +2677,7 @@ namespace CodeWalker
 
 
             //transform the mouse ray into the entity space.
-            orinv = Quaternion.Invert(orientation);
+            orinv = MathCompat.Invert(orientation);
             mraytrn = new Ray();
             mraytrn.Position = orinv.Multiply(camera.MouseRay.Position-camrel);
             mraytrn.Direction = orinv.Multiply(camera.MouseRay.Direction);
@@ -2895,7 +2896,7 @@ namespace CodeWalker
                     mb.Scale = Vector3.One;
                     Renderer.BoundingBoxes.Add(mb);
 
-                    Quaternion orinv = Quaternion.Invert(cg.Orientation);
+                    Quaternion orinv = MathCompat.Invert(cg.Orientation);
                     Ray mraytrn = new Ray();
                     mraytrn.Position = orinv.Multiply(camera.MouseRay.Position - mb.CamRelPos);
                     mraytrn.Direction = orinv.Multiply(mray.Direction);
@@ -2928,7 +2929,7 @@ namespace CodeWalker
                     mb.Scale = /*ent?.Scale ??*/ Vector3.One;
                     Renderer.BoundingBoxes.Add(mb);
 
-                    Quaternion orinv = Quaternion.Invert(mb.Orientation);
+                    Quaternion orinv = MathCompat.Invert(mb.Orientation);
                     Ray mraytrn = new Ray();
                     mraytrn.Position = orinv.Multiply(camera.MouseRay.Position - mb.CamRelPos);
                     mraytrn.Direction = orinv.Multiply(mray.Direction);
@@ -3021,7 +3022,7 @@ namespace CodeWalker
                     mb.Scale = Vector3.One;
                     //Renderer.BoundingBoxes.Add(mb);
 
-                    Quaternion orinv = Quaternion.Invert(bo.Orientation);
+                    Quaternion orinv = MathCompat.Invert(bo.Orientation);
                     Ray mraytrn = new Ray();
                     mraytrn.Position = orinv.Multiply(camera.MouseRay.Position - mb.CamRelPos);
                     mraytrn.Direction = orinv.Multiply(mray.Direction);
@@ -3305,7 +3306,7 @@ namespace CodeWalker
                         mb.CamRelPos = n.Position - camera.Position;
                         mb.BBMin = new Vector3(-linkrad - outer, -linkrad, 0.0f);
                         mb.BBMax = new Vector3(linkrad - inner, linkrad, dl);
-                        mb.Orientation = Quaternion.Invert(Quaternion.RotationLookAtRH(dir, dup));
+                        mb.Orientation = MathCompat.Invert(MathCompat.RotationLookAtRH(dir, dup));
                         mb.Scale = Vector3.One;
                         if (ln == SelectedItem.PathLink)
                         {
@@ -3365,7 +3366,7 @@ namespace CodeWalker
                         mb.CamRelPos = n.Position - camera.Position;
                         mb.BBMin = new Vector3(-linkrad, -linkrad, 0.0f);
                         mb.BBMax = new Vector3(linkrad, linkrad, dl);
-                        mb.Orientation = Quaternion.Invert(Quaternion.RotationLookAtRH(dir, dup));
+                        mb.Orientation = MathCompat.Invert(MathCompat.RotationLookAtRH(dir, dup));
                         mb.Scale = Vector3.One;
                         Renderer.BoundingBoxes.Add(mb);
                     }
@@ -3425,7 +3426,7 @@ namespace CodeWalker
                 //        mb.CamRelPos = n.Position - camera.Position;
                 //        mb.BBMin = new Vector3(-linkrad, -linkrad, 0.0f);
                 //        mb.BBMax = new Vector3(linkrad, linkrad, dl);
-                //        mb.Orientation = Quaternion.Invert(Quaternion.RotationLookAtRH(dir, dup));
+                //        mb.Orientation = MathCompat.Invert(MathCompat.RotationLookAtRH(dir, dup));
                 //        mb.Scale = Vector3.One;
                 //        BoundingBoxes.Add(mb);
                 //    }
@@ -3498,8 +3499,8 @@ namespace CodeWalker
             bsph.Radius = nrad;
 
             BoundingBox bbox = new BoundingBox();
-            bbox.Minimum = pathbvhnode.Box.Minimum - nrad;
-            bbox.Maximum = pathbvhnode.Box.Maximum + nrad;
+            bbox.Minimum = pathbvhnode.Box.Minimum - new Vector3(nrad);
+            bbox.Maximum = pathbvhnode.Box.Maximum + new Vector3(nrad);
 
             BoundingBox nbox = new BoundingBox();
             nbox.Minimum = new Vector3(-nrad);
@@ -5154,7 +5155,7 @@ namespace CodeWalker
             if (camEntity != null)
             {
                 camEntity.Position = FloatUtil.ParseVector3String(Settings.Default.StartPosition);
-                camEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+                camEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
                 camera.CurrentRotation = Vector3.Zero;
                 camera.TargetRotation = Vector3.Zero;
             }

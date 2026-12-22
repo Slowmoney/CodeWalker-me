@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using Vortice.Direct3D11;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System.IO;
 
 namespace CodeWalker.Rendering
@@ -343,15 +345,15 @@ namespace CodeWalker.Rendering
             //linestrip for arcs and circles
             context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineStrip);
 
-            Vector3 sdir = Vector3.Normalize(camrel);
+            Vector3 sdir = MathCompat.Normalize(camrel);
             //if (cam.IsMapView || cam.IsOrthographic)
             //{
             //    sdir = cam.ViewDirection;
             //}
-            float ad1 = Math.Abs(Vector3.Dot(sdir, Vector3.UnitY));
-            float ad2 = Math.Abs(Vector3.Dot(sdir, Vector3.UnitZ));
-            Vector3 ax1 = Vector3.Normalize(Vector3.Cross(sdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
-            Vector3 ax2 = Vector3.Normalize(Vector3.Cross(sdir, ax1));
+            float ad1 = Math.Abs(MathCompat.Dot(sdir, Vector3.UnitY));
+            float ad2 = Math.Abs(MathCompat.Dot(sdir, Vector3.UnitZ));
+            Vector3 ax1 = MathCompat.Normalize(Vector3.Cross(sdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
+            Vector3 ax2 = MathCompat.Normalize(Vector3.Cross(sdir, ax1));
 
             //drawing circles
             int segcount = 40;

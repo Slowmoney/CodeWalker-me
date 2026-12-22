@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 
 namespace CodeWalker.Rendering
@@ -21,34 +22,34 @@ namespace CodeWalker.Rendering
             float dx = uv.X - 0.5f, dy = uv.Y - 0.5f;
             float vg = Sat(Sat(Pow(1.0f - (dx * dx + dy * dy), v.VignettingParams.Y) + v.VignettingParams.X) * v.VignettingParams.Z);
             var vc = new Vector3(v.VignettingColor.X, v.VignettingColor.Y, v.VignettingColor.Z);
-            c *= Vector3.Lerp(vc, Vector3.One, vg);
+            c *= MathCompat.Lerp(vc, Vector3.One, vg);
 
             //gradient filter (a separate pass in the game, here before the exposure)
             if ((((int)v.Misc.W) & 2) != 0) c *= Gradient(uv.Y, v);
 
-            c = Vector3.Min(c, new Vector3(65504.0f)) * exposure;
-            c = Vector3.Max(c, Vector3.Zero);
+            c = MathCompat.Min(c, new Vector3(65504.0f)) * exposure;
+            c = MathCompat.Max(c, Vector3.Zero);
 
             //Hable
             c = new Vector3(Filmic(c.X, v), Filmic(c.Y, v), Filmic(c.Z, v));
 
             //saturation
-            float lum = Vector3.Dot(c, new Vector3(0.2125f, 0.7154f, 0.0721f));
-            c = Vector3.Lerp(new Vector3(lum), c, v.Misc.X);
+            float lum = MathCompat.Dot(c, new Vector3(0.2125f, 0.7154f, 0.0721f));
+            c = MathCompat.Lerp(new Vector3(lum), c, v.Misc.X);
 
             //shadows / highlights tint
             var shift = new Vector3(v.ColorShiftLowLum.X, v.ColorShiftLowLum.Y, v.ColorShiftLowLum.Z);
             var corr = new Vector3(v.ColorCorrectHighLum.X, v.ColorCorrectHighLum.Y, v.ColorCorrectHighLum.Z);
             float ts = Sat(lum / v.ColorShiftLowLum.W);
-            var tint = Vector3.Lerp(shift, corr, ts);
+            var tint = MathCompat.Lerp(shift, corr, ts);
             float w = 1.0f - v.ColorCorrectHighLum.W;
             float k = Sat((lum - w) / Math.Max(1.0f - w, 0.01f));
             var tinted = c * tint;
-            c = Sat(Vector3.Lerp(tinted, c, k));
+            c = Sat(MathCompat.Lerp(tinted, c, k));
 
             //gamma
             c = new Vector3(Pow(c.X, v.Misc.Y), Pow(c.Y, v.Misc.Y), Pow(c.Z, v.Misc.Y));
-            return Vector3.Min(c, Vector3.One);
+            return MathCompat.Min(c, Vector3.One);
         }
 
         /// <summary>The game look's fog (LightPS.hlsli GameLookFog): xyz = fog colour, w = how much of it covers the pixel.</summary>
@@ -83,18 +84,18 @@ namespace CodeWalker.Rendering
             float a = 1.0f - Math.Min((float)Math.Exp(Math.Min(h * ds * f.FogParams1.W, 1.0f)), 1.0f);
             a *= f.FogParams2.Y;
             Vector3 dir = (d > 0) ? camRel / d : Vector3.Zero;
-            float sun = (float)Math.Pow(Math.Max(Math.Min(Vector3.Dot(dir, new Vector3(f.FogSun.X, f.FogSun.Y, f.FogSun.Z)), 1.0f), 1e-6f), f.FogSun.W);
-            float moon = (float)Math.Pow(Math.Max(Math.Min(Vector3.Dot(dir, new Vector3(f.FogMoon.X, f.FogMoon.Y, f.FogMoon.Z)), 1.0f), 1e-6f), f.FogMoon.W);
+            float sun = (float)Math.Pow(Math.Max(Math.Min(MathCompat.Dot(dir, new Vector3(f.FogSun.X, f.FogSun.Y, f.FogSun.Z)), 1.0f), 1e-6f), f.FogSun.W);
+            float moon = (float)Math.Pow(Math.Max(Math.Min(MathCompat.Dot(dir, new Vector3(f.FogMoon.X, f.FogMoon.Y, f.FogMoon.Z)), 1.0f), 1e-6f), f.FogMoon.W);
             float hz = (1.0f - a) * f.FogParams1.Y;
             float haze = 1.0f - (float)Math.Exp(Math.Max(ds - f.FogParams2.X, 0.0f) * f.FogParams1.X);
             float alpha = Math.Max(Math.Min(hz * haze + a, 1.0f), 0.0f);
             float t2 = 1.0f - (float)Math.Exp(-ds * f.FogParams1.Z);
             Vector3 V(Vector4 c) { return new Vector3(c.X, c.Y, c.Z); }
-            var col = Vector3.Lerp(V(f.FogColourE), V(f.FogColourMoon), moon);
-            col = Vector3.Lerp(col, V(f.FogColour), sun);
-            col = Vector3.Lerp(V(f.FogColourN), col, t2);
+            var col = MathCompat.Lerp(V(f.FogColourE), V(f.FogColourMoon), moon);
+            col = MathCompat.Lerp(col, V(f.FogColour), sun);
+            col = MathCompat.Lerp(V(f.FogColourN), col, t2);
             var hazecol = new Vector3(f.FogColour.W, f.FogColourE.W, f.FogColourN.W);
-            col = Vector3.Lerp(col, hazecol, hz);
+            col = MathCompat.Lerp(col, hazecol, hz);
             return new Vector4(col, alpha);
         }
 
@@ -104,8 +105,8 @@ namespace CodeWalker.Rendering
             var mid = new Vector3(v.GradMiddle.X, v.GradMiddle.Y, v.GradMiddle.Z);
             var bot = new Vector3(v.GradBottom.X, v.GradBottom.Y, v.GradBottom.Z);
             float m = Math.Max(Math.Min(v.GradMidpoints.Y, 0.999f), 0.001f);
-            if (y < m) return Vector3.Lerp(top, mid, y / m);
-            return Vector3.Lerp(mid, bot, (y - m) / (1.0f - m));
+            if (y < m) return MathCompat.Lerp(top, mid, y / m);
+            return MathCompat.Lerp(mid, bot, (y - m) / (1.0f - m));
         }
 
         private static float Filmic(float x, GameLookPSVars v)

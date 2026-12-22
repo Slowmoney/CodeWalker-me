@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -183,7 +184,7 @@ namespace CodeWalker.World
                     InnerPos = zone.PositioningZoneCentre;
                     InnerMax = zone.PositioningZoneSize * 0.5f;
                     InnerMin = -InnerMax;
-                    InnerOri = Quaternion.RotationAxis(Vector3.UnitZ, zone.PositioningZoneRotationAngle * deg2rad);
+                    InnerOri = MathCompat.RotationAxis(Vector3.UnitZ, zone.PositioningZoneRotationAngle * deg2rad);
                     break;
                 case Dat151ZoneShape.Sphere:
                     InnerPos = zone.PositioningZoneCentre;
@@ -195,14 +196,14 @@ namespace CodeWalker.World
                     InnerPos = zone.PositioningZoneCentre;
                     InnerMin = new Vector3(-1.0f, -1.0f, 0.0f);
                     InnerMax = new Vector3(1.0f, 1.0f, (zone.PositioningZoneSize - zone.PositioningZoneCentre).Length());
-                    InnerOri = Quaternion.Invert(Quaternion.LookAtLH(zone.PositioningZoneCentre, zone.PositioningZoneSize, Vector3.UnitZ));
+                    InnerOri = MathCompat.Invert(MathCompat.LookAtLH(zone.PositioningZoneCentre, zone.PositioningZoneSize, Vector3.UnitZ));
                     break;
             }
 
             OuterPos = zone.ActivationZoneCentre;
             OuterMax = zone.ActivationZoneSize * 0.5f;
             OuterMin = -OuterMax;
-            OuterOri = Quaternion.RotationAxis(Vector3.UnitZ, zone.ActivationZoneRotationAngle * deg2rad);
+            OuterOri = MathCompat.RotationAxis(Vector3.UnitZ, zone.ActivationZoneRotationAngle * deg2rad);
 
             bool useouter = ((InnerMax.X == 0) || (InnerMax.Y == 0) || (InnerMax.Z == 0));
             if (useouter && (zone.Shape != Dat151ZoneShape.Sphere))
@@ -211,7 +212,7 @@ namespace CodeWalker.World
             HitboxMax = useouter ? OuterMax : InnerMax;
             HitboxMin = useouter ? OuterMin : InnerMin;
             Orientation = useouter ? OuterOri : InnerOri;
-            OrientationInv = Quaternion.Invert(Orientation);
+            OrientationInv = MathCompat.Invert(Orientation);
             HitSphereRad = InnerRadius;
             if (zone.Shape == Dat151ZoneShape.Sphere)
             {
@@ -298,7 +299,7 @@ namespace CodeWalker.World
         public void SetOrientation(Quaternion ori)
         {
             Orientation = ori;
-            OrientationInv = Quaternion.Invert(ori);
+            OrientationInv = MathCompat.Invert(ori);
 
             Vector3 t = ori.Multiply(Vector3.UnitX);
             float angl = (float)Math.Atan2(t.Y, t.X);
@@ -308,7 +309,7 @@ namespace CodeWalker.World
             uint uangl = (uint)dangl;
 
 
-            if (InnerOri == OuterOri)
+            if (MathCompat.NearEqual(InnerOri, OuterOri))
             {
                 InnerOri = Orientation;
                 OuterOri = Orientation;

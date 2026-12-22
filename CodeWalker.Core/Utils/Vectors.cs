@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,15 +30,15 @@ namespace CodeWalker
             float nz = Math.Abs(n.Z);
             if ((nx < ny) && (nx < nz))
             {
-                return Vector3.Cross(n, Vector3.Right);
+                return Vector3.Cross(n, MathCompat.Right);
             }
             else if (ny < nz)
             {
-                return Vector3.Cross(n, Vector3.Up);
+                return Vector3.Cross(n, MathCompat.Up);
             }
             else
             {
-                return Vector3.Cross(n, Vector3.ForwardLH);
+                return Vector3.Cross(n, MathCompat.ForwardLH);
             }
         }
 
@@ -80,7 +82,7 @@ namespace CodeWalker
 
         public static Quaternion ToQuaternion(this Vector4 v)
         {
-            return new Quaternion(v);
+            return new Quaternion(v.X, v.Y, v.Z, v.W);
         }
     }
 
@@ -126,21 +128,21 @@ namespace CodeWalker
 
         public static BoundingBox Transform(this BoundingBox b, Vector3 position, Quaternion orientation, Vector3 scale)
         {
-            var mat = Matrix.Transformation(Vector3.Zero, Quaternion.Identity, scale, Vector3.Zero, orientation, position);
+            var mat = MathCompat.Transformation(Vector3.Zero, Quaternion.Identity, scale, Vector3.Zero, orientation, position);
             return b.Transform(mat);
         }
 
         public static BoundingBox Transform(this BoundingBox b, Matrix mat)
         {
             var matabs = mat;
-            matabs.Column1 = mat.Column1.Abs();
-            matabs.Column2 = mat.Column2.Abs();
-            matabs.Column3 = mat.Column3.Abs();
-            matabs.Column4 = mat.Column4.Abs();
+            matabs.SetColumn1(mat.Column1().Abs());
+            matabs.SetColumn2(mat.Column2().Abs());
+            matabs.SetColumn3(mat.Column3().Abs());
+            matabs.SetColumn4(mat.Column4().Abs());
             var bbcenter = (b.Maximum + b.Minimum) * 0.5f;
             var bbextent = (b.Maximum - b.Minimum) * 0.5f;
-            var ncenter = Vector3.TransformCoordinate(bbcenter, mat);
-            var nextent = Vector3.TransformNormal(bbextent, matabs).Abs();
+            var ncenter = MathCompat.TransformCoordinate(bbcenter, mat);
+            var nextent = MathCompat.TransformNormal(bbextent, matabs).Abs();
             return new BoundingBox(ncenter - nextent, ncenter + nextent);
         }
 
@@ -163,11 +165,11 @@ namespace CodeWalker
             // intersect capsule : http://www.iquilezles.org/www/articles/intersectors/intersectors.htm
             Vector3  ba = capsule.PointB - capsule.PointA;
             Vector3  oa = r.Position - capsule.PointA;
-            float baba = Vector3.Dot(ba,ba);
-            float bard = Vector3.Dot(ba,r.Direction);
-            float baoa = Vector3.Dot(ba,oa);
-            float rdoa = Vector3.Dot(r.Direction,oa);
-            float oaoa = Vector3.Dot(oa,oa);
+            float baba = MathCompat.Dot(ba,ba);
+            float bard = MathCompat.Dot(ba,r.Direction);
+            float baoa = MathCompat.Dot(ba,oa);
+            float rdoa = MathCompat.Dot(r.Direction,oa);
+            float oaoa = MathCompat.Dot(oa,oa);
 
             float r2 = capsule.Radius * capsule.Radius;
             float a = baba      - bard*bard;
@@ -190,8 +192,8 @@ namespace CodeWalker
 
                 // caps
                 Vector3 oc = (y<=0.0f) ? oa : r.Position - capsule.PointB;
-                b = Vector3.Dot(r.Direction,oc);
-                c = Vector3.Dot(oc,oc) - r2;
+                b = MathCompat.Dot(r.Direction,oc);
+                c = MathCompat.Dot(oc,oc) - r2;
                 h = b*b - c;
                 if( h>0.0f )
                 {
@@ -206,8 +208,8 @@ namespace CodeWalker
         {
             Vector3 ba = c.PointB - c.PointA;
             Vector3 pa = position - c.PointA;
-            float h = Math.Min(Math.Max(Vector3.Dot(pa, ba) / Vector3.Dot(ba, ba), 0.0f), 1.0f);
-            return Vector3.Normalize((pa - h * ba) / c.Radius);
+            float h = Math.Min(Math.Max(MathCompat.Dot(pa, ba) / MathCompat.Dot(ba, ba), 0.0f), 1.0f);
+            return MathCompat.Normalize((pa - h * ba) / c.Radius);
         }
 
 
@@ -222,7 +224,7 @@ namespace CodeWalker
             }
             else
             {
-                norm = Vector3.Up;
+                norm = MathCompat.Up;
                 return false;
             }
         }
@@ -245,20 +247,20 @@ namespace CodeWalker
             // intersect cylinder : https://www.shadertoy.com/view/4lcSRn
             Vector3 ba = cylinder.PointB - cylinder.PointA;
             Vector3 oc = r.Position - cylinder.PointA;
-            float baba = Vector3.Dot(ba, ba);
-            float bard = Vector3.Dot(ba, r.Direction);
-            float baoc = Vector3.Dot(ba, oc);
+            float baba = MathCompat.Dot(ba, ba);
+            float bard = MathCompat.Dot(ba, r.Direction);
+            float baoc = MathCompat.Dot(ba, oc);
 
             float r2 = cylinder.Radius * cylinder.Radius;
             float k2 = baba - bard * bard;
-            float k1 = baba * Vector3.Dot(oc, r.Direction) - baoc * bard;
-            float k0 = baba * Vector3.Dot(oc, oc) - baoc * baoc - r2 * baba;
+            float k1 = baba * MathCompat.Dot(oc, r.Direction) - baoc * bard;
+            float k0 = baba * MathCompat.Dot(oc, oc) - baoc * baoc - r2 * baba;
 
             float h = k1 * k1 - k2 * k0;
             if (h < 0.0f)
             {
                 dist = -1.0f;
-                norm = Vector3.Up;
+                norm = MathCompat.Up;
                 return false;
             }
             h = (float)Math.Sqrt(h);
@@ -269,7 +271,7 @@ namespace CodeWalker
             if (y > 0.0f && y < baba)
             {
                 dist = t;
-                norm = Vector3.Normalize((oc + t * r.Direction - ba * y / baba) / cylinder.Radius);
+                norm = MathCompat.Normalize((oc + t * r.Direction - ba * y / baba) / cylinder.Radius);
                 return true;
             }
 
@@ -278,12 +280,12 @@ namespace CodeWalker
             if (Math.Abs(k1 + k2 * t) < h)
             {
                 dist = t;
-                norm = Vector3.Normalize(ba * Math.Sign(y) / baba);
+                norm = MathCompat.Normalize(ba * Math.Sign(y) / baba);
                 return true;
             }
 
             dist = -1.0f;
-            norm = Vector3.Up;
+            norm = MathCompat.Up;
             return false;
         }
 
@@ -301,13 +303,13 @@ namespace CodeWalker
             Vector3 ab = b - a;
             Vector3 av = v - a;
 
-            if (Vector3.Dot(av, ab) <= 0.0f)// Point is lagging behind start of the segment, so perpendicular distance is not viable.
+            if (MathCompat.Dot(av, ab) <= 0.0f)// Point is lagging behind start of the segment, so perpendicular distance is not viable.
             {
                 return av.Length();         // Use distance to start of segment instead.
             }
 
             Vector3 bv = v - b;
-            if (Vector3.Dot(bv, ab) >= 0.0f)// Point is advanced past the end of the segment, so perpendicular distance is not viable.
+            if (MathCompat.Dot(bv, ab) >= 0.0f)// Point is advanced past the end of the segment, so perpendicular distance is not viable.
             {
                 return bv.Length();         // Use distance to end of the segment instead.
             }
@@ -320,18 +322,18 @@ namespace CodeWalker
             Vector3 ab = b - a;
             Vector3 av = v - a;
 
-            if (Vector3.Dot(av, ab) <= 0.0f)
+            if (MathCompat.Dot(av, ab) <= 0.0f)
             {
-                return Vector3.Normalize(av);
+                return MathCompat.Normalize(av);
             }
 
             Vector3 bv = v - b;
-            if (Vector3.Dot(bv, ab) >= 0.0f)
+            if (MathCompat.Dot(bv, ab) >= 0.0f)
             {
-                return Vector3.Normalize(bv);
+                return MathCompat.Normalize(bv);
             }
 
-            return Vector3.Normalize(Vector3.Cross(Vector3.Cross(ab, av), ab));
+            return MathCompat.Normalize(Vector3.Cross(Vector3.Cross(ab, av), ab));
         }
 
         public static float PointRayDist(ref Vector3 p, ref Vector3 ro, ref Vector3 rd)
@@ -366,7 +368,7 @@ namespace CodeWalker
             var av = v - a;
             var l2 = ab.LengthSquared();
             if (l2 == 0) return av.Length();
-            var t = FloatUtil.Saturate(Vector2.Dot(av, ab) / l2);
+            var t = FloatUtil.Saturate(MathCompat.Dot(av, ab) / l2);
             var p = a + t * ab;
             return (p - v).Length();
         }
@@ -381,11 +383,11 @@ namespace CodeWalker
         {
             var va = v2 - v1;
             var vb = v3 - v1;
-            var na = Vector3.Normalize(va);
-            var nb = Vector3.Normalize(vb);
+            var na = MathCompat.Normalize(va);
+            var nb = MathCompat.Normalize(vb);
             var a = va.Length();
             var b = vb.Length();
-            var c = Math.Acos(Vector3.Dot(na, nb));
+            var c = Math.Acos(MathCompat.Dot(na, nb));
             var area = (float)(0.5 * a * b * Math.Sin(c));
             angle = (float)Math.Abs(c);
             return area;

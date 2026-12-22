@@ -1,5 +1,6 @@
 ﻿using CodeWalker.Properties;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.XInput;
 using System;
 using System.Collections.Specialized;

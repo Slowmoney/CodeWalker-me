@@ -5,7 +5,8 @@ using TC = System.ComponentModel.TypeConverterAttribute;
 using EXP = System.ComponentModel.ExpandableObjectConverter;
 using System.IO;
 using System.Xml;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 namespace CodeWalker.GameFiles
 {
@@ -355,7 +356,7 @@ namespace CodeWalker.GameFiles
 
             public override string ToString()
             {
-                if (Item != null) return Item.ToString() + ": " + Vector.ToString();
+                if (Item != null) return Item.ToString() + ": " + MathCompat.ToText(Vector);
                 return Type.ToString() + ": " + ItemIndex.ToString() + ": " + VectorIndex.ToString();
             }
         }
@@ -399,7 +400,7 @@ namespace CodeWalker.GameFiles
 
             public override string ToString()
             {
-                return string.Format("{0} - Size: {1},  Pos: {2}", Type, Size, Position);
+                return string.Format("{0} - Size: {1},  Pos: {2}", Type, MathCompat.ToText(Size), MathCompat.ToText(Position));
             }
         }
         public class WaterFlow : WaterItem

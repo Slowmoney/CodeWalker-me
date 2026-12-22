@@ -1,6 +1,8 @@
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -376,7 +378,7 @@ namespace CodeWalker.Rendering.Ray
         {
             var f = SafeDir(dir);
             var hint = (Math.Abs(f.Z) > 0.999f) ? Vector3.UnitY : Vector3.UnitZ;
-            var right = Vector3.Normalize(Vector3.Cross(f, hint));
+            var right = MathCompat.Normalize(Vector3.Cross(f, hint));
             var up = Vector3.Cross(right, f);
             float fov = (fovY > 0.01f) ? fovY : 1.0f;
             return new RayFrameConstants

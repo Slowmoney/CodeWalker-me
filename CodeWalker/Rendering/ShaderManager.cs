@@ -1,7 +1,9 @@
 ﻿using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;

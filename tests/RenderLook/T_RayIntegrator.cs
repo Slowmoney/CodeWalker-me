@@ -1,6 +1,8 @@
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering.Ray;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using Vortice.Direct3D12;
@@ -130,9 +132,9 @@ namespace RenderLookTests
 
         static RayFrameConstants LookAt(Vector3 pos, Vector3 target, float tanHalf, int w, int h)
         {
-            var f = Vector3.Normalize(target - pos);
+            var f = MathCompat.Normalize(target - pos);
             var upHint = Math.Abs(f.Z) > 0.99f ? Vector3.UnitY : Vector3.UnitZ;
-            var right = Vector3.Normalize(Vector3.Cross(f, upHint));
+            var right = MathCompat.Normalize(Vector3.Cross(f, upHint));
             var up = Vector3.Cross(right, f);
             return new RayFrameConstants
             {
@@ -191,7 +193,7 @@ namespace RenderLookTests
             var fc = LookAt(new Vector3(0, 0, 10), Vector3.Zero, 0.2f, 32, 32);
             scene.Bind(ref fc);
             sky.Bind(ref fc);
-            fc.SunDir = Vector3.Normalize(new Vector3(0, 1, 1));
+            fc.SunDir = MathCompat.Normalize(new Vector3(0, 1, 1));
             fc.SunIlluminance = new Vector3(1000, 1000, 1000);
             float v = MeanCentre(r, integ, fc, 64, 16);
             float expect = 1000 * (float)Math.Cos(Math.PI / 4) / (float)Math.PI;

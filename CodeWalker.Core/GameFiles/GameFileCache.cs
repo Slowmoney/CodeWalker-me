@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -4234,8 +4235,8 @@ namespace CodeWalker.GameFiles
                                                     var acsq1 = sc1 as AnimChannelStaticQuaternion;
                                                     var acsq2 = sc2 as AnimChannelStaticQuaternion;
                                                     var vdiff = acsq1.Value - acsq2.Value;
-                                                    var len = vdiff.Length();
-                                                    var v1len = Math.Max(acsq1.Value.Length(), 1);
+                                                    var len = MathCompat.Length(vdiff);
+                                                    var v1len = Math.Max(MathCompat.Length(acsq1.Value), 1);
                                                     if (len > 1e-2f * v1len)
                                                     { continue; }
                                                 }
@@ -6546,7 +6547,7 @@ namespace CodeWalker.GameFiles
                                 bool match = true;
                                 for (int j = 0; j < exarr.Length; j++)
                                 {
-                                    if (exarr[j] != arr[j])
+                                    if (!MathCompat.NearEqual(exarr[j], arr[j]))
                                     {
                                         match = false;
                                         break;

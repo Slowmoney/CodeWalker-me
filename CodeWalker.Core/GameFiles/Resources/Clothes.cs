@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -2088,7 +2090,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return Weights.ToString() + "   :   " + Index0.ToString() + ", " + Index1.ToString() + ", " + Index2.ToString() + ", " + Index3.ToString();
+            return MathCompat.ToText(Weights) + "   :   " + Index0.ToString() + ", " + Index1.ToString() + ", " + Index2.ToString() + ", " + Index3.ToString();
         }
     }
 

@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX.Mathematics.Interop;
 using Vortice.Direct3D;
 
 namespace CodeWalker.Rendering
@@ -39,7 +38,7 @@ namespace CodeWalker.Rendering
             td.MiscFlags = miscFlags;
             return device.CreateTexture2D(td);
         }
-        public static ID3D11SamplerState CreateSamplerState(ID3D11Device device, TextureAddressMode addressU, TextureAddressMode addressV, TextureAddressMode addressW, RawColor4 border, ComparisonFunction comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
+        public static ID3D11SamplerState CreateSamplerState(ID3D11Device device, TextureAddressMode addressU, TextureAddressMode addressV, TextureAddressMode addressW, CodeWalker.Mathematics.Color4 border, ComparisonFunction comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
         {
             var smpDesc = new SamplerDescription();
             smpDesc.AddressU = addressU;
@@ -54,7 +53,7 @@ namespace CodeWalker.Rendering
             smpDesc.MipLODBias = mipLODBias;
             return device.CreateSamplerState(smpDesc);
         }
-        public static ID3D11SamplerState CreateSamplerState(ID3D11Device device, TextureAddressMode address, RawColor4 border, ComparisonFunction comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
+        public static ID3D11SamplerState CreateSamplerState(ID3D11Device device, TextureAddressMode address, CodeWalker.Mathematics.Color4 border, ComparisonFunction comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
         {
             return CreateSamplerState(device, address, address, address, border, comparisonFunc, filter, maxAnisotropy, maxLOD, minLOD, mipLODBias);
         }

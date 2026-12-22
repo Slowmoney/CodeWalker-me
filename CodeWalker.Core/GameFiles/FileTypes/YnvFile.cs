@@ -5,7 +5,9 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 
 namespace CodeWalker.GameFiles
 {
@@ -227,7 +229,7 @@ namespace CodeWalker.GameFiles
         {
             Vector3 posoffset = Nav.SectorTree?.AABBMin.XYZ() ?? Vector3.Zero;
             Vector3 aabbsize = Nav.AABBSize;
-            Vector3 aabbsizeinv = 1.0f / aabbsize;
+            Vector3 aabbsizeinv = new Vector3(1.0f) / aabbsize;
 
             var vertlist = new List<NavMeshVertex>();
             var indslist = new List<ushort>();
@@ -266,7 +268,7 @@ namespace CodeWalker.GameFiles
                         {
                             ind = (ushort)vertlist.Count;
                             vertdict[v] = ind;
-                            vertlist.Add(NavMeshVertex.Create(Vector3.Clamp((v - posoffset) * aabbsizeinv, Vector3.Zero, Vector3.One)));
+                            vertlist.Add(NavMeshVertex.Create(MathCompat.Clamp((v - posoffset) * aabbsizeinv, Vector3.Zero, Vector3.One)));
                         }
                         if ((poly.Indices != null) && (n < poly.Indices.Length))
                         {
@@ -1061,8 +1063,8 @@ namespace CodeWalker.GameFiles
                 max = new Vector3(float.MinValue);
                 for (int i = 0; i < Vertices.Length; i++)
                 {
-                    min = Vector3.Min(min, Vertices[i]);
-                    max = Vector3.Max(max, Vertices[i]);
+                    min = MathCompat.Min(min, Vertices[i]);
+                    max = MathCompat.Max(max, Vertices[i]);
                 }
             }
 
@@ -1208,7 +1210,7 @@ namespace CodeWalker.GameFiles
         }
         public Quaternion Orientation
         {
-            get { return Quaternion.RotationAxis(Vector3.UnitZ, Direction); }
+            get { return MathCompat.RotationAxis(Vector3.UnitZ, Direction); }
             set
             {
                 Vector3 dir = value.Multiply(Vector3.UnitX);
@@ -1294,7 +1296,7 @@ namespace CodeWalker.GameFiles
         }
         public Quaternion Orientation
         {
-            get { return Quaternion.RotationAxis(Vector3.UnitZ, Direction); }
+            get { return MathCompat.RotationAxis(Vector3.UnitZ, Direction); }
             set
             {
                 Vector3 dir = value.Multiply(Vector3.UnitX);

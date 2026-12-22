@@ -1,6 +1,7 @@
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering.Ray;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Linq;
 using Vortice.Direct3D12;

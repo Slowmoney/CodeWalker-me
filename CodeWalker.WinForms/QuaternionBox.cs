@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -178,7 +179,7 @@ namespace CodeWalker.WinForms
         {
             var deg = new Vector3((float)x, (float)y, (float)z);
             var rads = deg * (float)(Math.PI / 180.0);
-            return Quaternion.RotationYawPitchRoll(rads.Y, rads.X, rads.Z);
+            return MathCompat.RotationYawPitchRoll(rads.Y, rads.X, rads.Z);
         }
 
 

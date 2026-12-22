@@ -8,8 +8,9 @@ using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.Studio;
 using CodeWalker.World;
-using SharpDX;
-using SharpDX.Direct3D11;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Vortice.Direct3D11;
 using Color = System.Drawing.Color;
 
 // T16: secondary / pearl / wheel colours reach the right parts, and the paint shaders the first version missed now take the primary.
@@ -29,13 +30,13 @@ class PaintHost : Form, DXForm
         var h = Handle;
         Ok = Renderer.Init();
     }
-    public void InitScene(Device device)
+    public void InitScene(ID3D11Device device)
     {
         Renderer.DeviceCreated(device, ClientSize.Width, ClientSize.Height);
         var cam = Renderer.camera;
         cam.FollowEntity = camEntity;
         camEntity.Position = Vector3.Zero;
-        camEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+        camEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
         cam.TargetDistance = 6.5f; cam.CurrentDistance = 6.5f;
         cam.TargetRotation.Y = 0.25f; cam.CurrentRotation.Y = 0.25f;
         cam.TargetRotation.X = 0.9f; cam.CurrentRotation.X = 0.9f;
@@ -43,7 +44,7 @@ class PaintHost : Form, DXForm
         sw.Start();
     }
     public void CleanupScene() { Renderer.DeviceDestroyed(); }
-    public void RenderScene(DeviceContext context)
+    public void RenderScene(ID3D11DeviceContext context)
     {
         float elapsed = (float)sw.Elapsed.TotalSeconds; sw.Restart();
         Gfc.BeginFrame();

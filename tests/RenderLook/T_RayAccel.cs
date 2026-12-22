@@ -1,6 +1,8 @@
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering.Ray;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using Vortice.Direct3D12;
@@ -20,11 +22,11 @@ namespace RenderLookTests
         /// <summary>BasicVS.hlsli ModelTransform, on the CPU: (p × Transform) × Scale, rotated by mulvq, + position.</summary>
         static Vector3 BasicVSWorld(Vector3 p, Matrix model, Vector3 scale, Quaternion q, Vector3 pos)
         {
-            var t = Vector3.TransformCoordinate(p, model);
+            var t = MathCompat.TransformCoordinate(p, model);
             var s = t * scale;
             var u = new Vector3(q.X, q.Y, q.Z);
             float w = q.W;
-            var b = (Vector3.Dot(u, s) * u * 2.0f) + (w * w - Vector3.Dot(u, u)) * s + (Vector3.Cross(u, s) * w * 2.0f); //mulvq
+            var b = (MathCompat.Dot(u, s) * u * 2.0f) + (w * w - MathCompat.Dot(u, u)) * s + (Vector3.Cross(u, s) * w * 2.0f); //mulvq
             return b + pos;
         }
 
@@ -38,9 +40,9 @@ namespace RenderLookTests
 
         static void T_RayEntityWorld()
         {
-            var model = Matrix.RotationYawPitchRoll(0.3f, -0.7f, 1.1f) * Matrix.Translation(0.5f, -2, 3);
+            var model = MathCompat.RotationQuaternion(MathCompat.RotationYawPitchRoll(0.3f, -0.7f, 1.1f)) * MathCompat.Translation(0.5f, -2, 3);
             var scale = new Vector3(1.5f, 0.75f, 2);
-            var q = Quaternion.Normalize(new Quaternion(0.2f, -0.4f, 0.1f, 0.9f));
+            var q = MathCompat.Normalize(new Quaternion(0.2f, -0.4f, 0.1f, 0.9f));
             var pos = new Vector3(100, -200, 30);
             var w = RayAccel.EntityWorld(model, scale, q, pos);
             float worst = 0;
@@ -103,7 +105,7 @@ namespace RenderLookTests
             cache.BuildPending();
             Check("ray-blas-built", blas != null && blas.Built && cache.Bytes > 0, cache.Bytes.ToString());
 
-            var rot = RayAccel.EntityWorld(Matrix.Identity, Vector3.One, Quaternion.RotationAxis(Vector3.UnitZ, MathUtil.PiOverTwo), new Vector3(10, 0, 0));
+            var rot = RayAccel.EntityWorld(Matrix.Identity, Vector3.One, MathCompat.RotationAxis(Vector3.UnitZ, MathUtil.PiOverTwo), new Vector3(10, 0, 0));
             var inst = new List<RayInstance>
             {
                 new RayInstance { World = RayAccel.EntityWorld(Matrix.Identity, Vector3.One, Quaternion.Identity, Vector3.Zero), GeometryIndex = blas.GeometryIndex, MaterialIndex = 7, Mask = 0xFF, Opaque = true },

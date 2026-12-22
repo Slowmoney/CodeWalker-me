@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -112,8 +113,8 @@ namespace CodeWalker
                     {
                         var vp = MetaTypes.ConvertData<Vector3>(vb, i * vs);//position offset should always be 0!
                         allVerts.Add(vp);
-                        bbMin = Vector3.Min(bbMin, vp);
-                        bbMax = Vector3.Max(bbMax, vp);
+                        bbMin = MathCompat.Min(bbMin, vp);
+                        bbMax = MathCompat.Max(bbMax, vp);
                         //bsCen += vp;
                     }
                 }
@@ -480,8 +481,8 @@ namespace CodeWalker
                 dModelAABB.Max = new Vector4(float.MinValue);
                 foreach (var aabb in dGeomAABBs)
                 {
-                    dModelAABB.Min = Vector4.Min(dModelAABB.Min, aabb.Min);
-                    dModelAABB.Max = Vector4.Max(dModelAABB.Max, aabb.Max);
+                    dModelAABB.Min = MathCompat.Min(dModelAABB.Min, aabb.Min);
+                    dModelAABB.Max = MathCompat.Max(dModelAABB.Max, aabb.Max);
                 }
                 dGeomAABBs2.Add(dModelAABB);
                 dGeomAABBs2.AddRange(dGeomAABBs);
@@ -582,8 +583,8 @@ namespace CodeWalker
                 foreach (var vert in vList)
                 {
                     var v = new Vector4(vert.Position, vert.Position.X);
-                    aabb.Min = Vector4.Min(aabb.Min, v);
-                    aabb.Max = Vector4.Max(aabb.Max, v);
+                    aabb.Min = MathCompat.Min(aabb.Min, v);
+                    aabb.Max = MathCompat.Max(aabb.Max, v);
                 }
             }
 

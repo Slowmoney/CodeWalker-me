@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -515,7 +517,7 @@ namespace CodeWalker
             if (node == null) return Matrix.Identity;
             var arr = GetRawFloatArray(node);
             if ((arr == null) || (arr.Length != 16)) return Matrix.Identity;
-            return new Matrix(arr);
+            return MathCompat.MatrixFromArray(arr);
         }
         public static Matrix GetChildMatrix(XmlNode node, string name)
         {

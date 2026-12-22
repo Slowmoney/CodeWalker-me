@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using Vortice.Direct3D12;
 using Vortice.DXGI;

@@ -1,5 +1,7 @@
 using CodeWalker.Rendering.Ray;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 
@@ -48,7 +50,7 @@ namespace RenderLookTests
             var fc = LookAt(new Vector3(0, 0, 10), Vector3.Zero, 0.2f, 32, 32);
             scene.Bind(ref fc);
             sky.Bind(ref fc);
-            fc.SunDir = Vector3.Normalize(new Vector3(0, 1, 1));
+            fc.SunDir = MathCompat.Normalize(new Vector3(0, 1, 1));
             fc.SunIlluminance = new Vector3(1000, 1000, 1000);
             fc.HazeDensity = 0;
             fc.HazeFar = 1500;
@@ -71,7 +73,7 @@ namespace RenderLookTests
             scene.Set(new List<RayGpuScene.Item> { new RayGpuScene.Item { Geometry = MakePlate(10), Material = PlainMaterial(tex, tex.White, 1, 0, 0), World = far } });
             scene.Update();
             const float sigma = 0.01f, len = 100;
-            foreach (var (name, sun) in new[] { ("ray-haze-side", new Vector3(1, 0, 0)), ("ray-haze-forward", Vector3.Normalize(new Vector3(0.866f, 0.5f, 0))) })
+            foreach (var (name, sun) in new[] { ("ray-haze-side", new Vector3(1, 0, 0)), ("ray-haze-forward", MathCompat.Normalize(new Vector3(0.866f, 0.5f, 0))) })
             {
                 var fc = LookAt(Vector3.Zero, new Vector3(0, 100, 0), 0.01f, 32, 32);
                 scene.Bind(ref fc);
@@ -81,7 +83,7 @@ namespace RenderLookTests
                 fc.HazeDensity = sigma;
                 fc.HazeFar = len;
                 float v = MeanCentre(r, integ, fc, 256, 8);
-                double cos = Vector3.Dot(sun, Vector3.UnitY);
+                double cos = MathCompat.Dot(sun, Vector3.UnitY);
                 float expect = (float)(1000 * HazePhase(cos) * (1 - Math.Exp(-sigma * len)));
                 Check(name, Math.Abs(v - expect) <= 0.03f * expect, v + " vs " + expect);
             }
@@ -92,7 +94,7 @@ namespace RenderLookTests
             var fp = LookAt(new Vector3(0, 0, 10), Vector3.Zero, 0.01f, 32, 32);
             scene.Bind(ref fp);
             sky.Bind(ref fp);
-            fp.SunDir = Vector3.Normalize(new Vector3(0, 1, 1));
+            fp.SunDir = MathCompat.Normalize(new Vector3(0, 1, 1));
             fp.SunIlluminance = new Vector3(1000, 1000, 1000);
             fp.HazeDensity = sigma;
             fp.HazeFar = 1500;
@@ -206,7 +208,7 @@ namespace RenderLookTests
                 var fc = LookAt(new Vector3(0, -20, 1.5f), new Vector3(0, 0, 0), 0.05f, 32, 32);
                 scene.Bind(ref fc);
                 sky.Bind(ref fc);
-                fc.SunDir = Vector3.Normalize(new Vector3(0, 1, 0.15f));
+                fc.SunDir = MathCompat.Normalize(new Vector3(0, 1, 0.15f));
                 fc.SunIlluminance = new Vector3(1000, 1000, 1000);
                 return MeanCentre(r, integ, fc, 256, 8);
             }

@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -112,7 +113,7 @@ namespace CodeWalker.Project
             get
             {
                 var pry = RotationYawPitchRoll * -(float)(Math.PI / 180.0);
-                return Quaternion.RotationYawPitchRoll(pry.Z, pry.Y, pry.X).ToVector4();
+                return MathCompat.RotationYawPitchRoll(pry.Z, pry.Y, pry.X).ToVector4();
             }
         }
 
@@ -193,7 +194,7 @@ namespace CodeWalker.Project
 
         public override string ToString()
         {
-            return Type.ToString() + ": " + HashName + ": " + Position.ToString();
+            return Type.ToString() + ": " + HashName + ": " + MathCompat.ToText(Position);
         }
 
     }

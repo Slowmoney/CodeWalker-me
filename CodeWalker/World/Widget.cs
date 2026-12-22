@@ -1,5 +1,6 @@
 ﻿using CodeWalker.Rendering;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D11;
 using System;
 using System.Collections.Generic;
@@ -21,14 +22,14 @@ namespace CodeWalker.World
         {
             //helper method for double sided ray/plane intersection
             Vector3 pn = Vector3.Cross(ax1, ax2);
-            Plane p = new Plane(camrel, pn);
+            Plane p = MathCompat.PlaneFromPointNormal(camrel, pn);
             if (ray.Intersects(ref p, out pos))
             {
                 return true;
             }
             else
             {
-                p = new Plane(camrel, -pn);
+                p = MathCompat.PlaneFromPointNormal(camrel, -pn);
                 if (ray.Intersects(ref p, out pos))
                 {
                     return true;
@@ -313,9 +314,9 @@ namespace CodeWalker.World
 
 
 
-            Quaternion iori = Quaternion.Invert(ori);
+            Quaternion iori = MathCompat.Invert(ori);
             Vector3 camrel = iori.Multiply(Position - cam.Position);
-            Vector3 cdir = Vector3.Normalize(camrel);
+            Vector3 cdir = MathCompat.Normalize(camrel);
             Ray ray = cam.MouseRay;
             ray.Position = iori.Multiply(ray.Position);
             ray.Direction = iori.Multiply(ray.Direction);
@@ -418,7 +419,7 @@ namespace CodeWalker.World
                         {
                             if (i != curax)
                             {
-                                float dp = Math.Abs(Vector3.Dot(cdir, axes[i]));
+                                float dp = Math.Abs(MathCompat.Dot(cdir, axes[i]));
                                 if (dp < mindp)
                                 {
                                     mindp = dp;
@@ -432,10 +433,10 @@ namespace CodeWalker.World
                 if (DraggedAxis == WidgetAxis.XYZ)
                 {
                     //all axes, move in the screen plane
-                    float ad1 = Math.Abs(Vector3.Dot(cdir, Vector3.UnitY));
-                    float ad2 = Math.Abs(Vector3.Dot(cdir, Vector3.UnitZ));
-                    DraggedAxisDir = Vector3.Normalize(Vector3.Cross(cdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
-                    DraggedAxisSideDir = Vector3.Normalize(Vector3.Cross(cdir, DraggedAxisDir));
+                    float ad1 = Math.Abs(MathCompat.Dot(cdir, Vector3.UnitY));
+                    float ad2 = Math.Abs(MathCompat.Dot(cdir, Vector3.UnitZ));
+                    DraggedAxisDir = MathCompat.Normalize(Vector3.Cross(cdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
+                    DraggedAxisSideDir = MathCompat.Normalize(Vector3.Cross(cdir, DraggedAxisDir));
                 }
 
 
@@ -469,7 +470,7 @@ namespace CodeWalker.World
                     {
                         Vector3 oldpos = Position;
                         Position = DragStartPosition + diff;
-                        if (Position != oldpos)
+                        if (!MathCompat.NearEqual(Position, oldpos))
                         {
                             OnPositionChange?.Invoke(Position, oldpos);
                         }
@@ -589,15 +590,15 @@ namespace CodeWalker.World
             //test for the outer ring hit
             if ((hitax == WidgetAxis.None) && (EnableAxes == WidgetAxis.XYZ))
             {
-                Vector3 sdir = Vector3.Normalize(camrel);
+                Vector3 sdir = MathCompat.Normalize(camrel);
                 //if (cam.IsMapView || cam.IsOrthographic)
                 //{
                 //    sdir = cam.ViewDirection;
                 //}
-                float ad1 = Math.Abs(Vector3.Dot(sdir, Vector3.UnitY));
-                float ad2 = Math.Abs(Vector3.Dot(sdir, Vector3.UnitZ));
-                Vector3 ax1 = Vector3.Normalize(Vector3.Cross(sdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
-                Vector3 ax2 = Vector3.Normalize(Vector3.Cross(sdir, ax1));
+                float ad1 = Math.Abs(MathCompat.Dot(sdir, Vector3.UnitY));
+                float ad2 = Math.Abs(MathCompat.Dot(sdir, Vector3.UnitZ));
+                Vector3 ax1 = MathCompat.Normalize(Vector3.Cross(sdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
+                Vector3 ax2 = MathCompat.Normalize(Vector3.Cross(sdir, ax1));
                 if (GetAxisRayHit(ax1, ax2, camrel, ray, out hitp))
                 {
                     Vector3 thitrel = hitp - camrel;
@@ -642,15 +643,15 @@ namespace CodeWalker.World
                     Vector3 diff = newvec - DragStartVec;
                     if (diff.Length() < 10000.0f) //put some limit to the plane intersection...
                     {
-                        Vector3 nv = Vector3.Normalize(newvec - camrel);
-                        Vector3 ov = Vector3.Normalize(DragStartVec - camrel);
+                        Vector3 nv = MathCompat.Normalize(newvec - camrel);
+                        Vector3 ov = MathCompat.Normalize(DragStartVec - camrel);
                         float na = AngleOnAxes(nv, DraggedAxisSideDir1, DraggedAxisSideDir2);
                         float oa = AngleOnAxes(ov, DraggedAxisSideDir1, DraggedAxisSideDir2);
                         float a = SnapAngle(na - oa);
-                        Quaternion rot = Quaternion.RotationAxis(DraggedAxisDir, a);
+                        Quaternion rot = MathCompat.RotationAxis(DraggedAxisDir, a);
                         Quaternion oldrot = Rotation;
-                        Rotation = Quaternion.Normalize(Quaternion.Multiply(rot, DragStartRotation));
-                        if (Rotation != oldrot)
+                        Rotation = MathCompat.Normalize(Quaternion.Multiply(rot, DragStartRotation));
+                        if (!MathCompat.NearEqual(Rotation, oldrot))
                         {
                             OnRotationChange?.Invoke(Rotation, oldrot);
                         }
@@ -664,8 +665,8 @@ namespace CodeWalker.World
 
         private float AngleOnAxes(Vector3 v, Vector3 ax1, Vector3 ax2)
         {
-            float d1 = Vector3.Dot(v, ax1);
-            float d2 = Vector3.Dot(v, ax2);
+            float d1 = MathCompat.Dot(v, ax1);
+            float d2 = MathCompat.Dot(v, ax2);
             return (float)Math.Atan2(d2, d1);
         }
 
@@ -736,9 +737,9 @@ namespace CodeWalker.World
 
 
 
-            Quaternion iori = Quaternion.Invert(ori);
+            Quaternion iori = MathCompat.Invert(ori);
             Vector3 camrel = iori.Multiply(Position - cam.Position);
-            Vector3 cdir = Vector3.Normalize(camrel);
+            Vector3 cdir = MathCompat.Normalize(camrel);
             Ray ray = cam.MouseRay;
             ray.Position = iori.Multiply(ray.Position);
             ray.Direction = iori.Multiply(ray.Direction);
@@ -783,8 +784,8 @@ namespace CodeWalker.World
                     float hitpl = hitp.Length();
                     if (hitpl > hitd) continue;
                     Vector3 hitrel = hitp - camrel;
-                    float d1 = Vector3.Dot(hitrel, s1);
-                    float d2 = Vector3.Dot(hitrel, s2);
+                    float d1 = MathCompat.Dot(hitrel, s1);
+                    float d2 = MathCompat.Dot(hitrel, s2);
 
                     if ((d1 > 0) && (d2 > 0))
                     {
@@ -847,7 +848,7 @@ namespace CodeWalker.World
                         {
                             if (i != curax)
                             {
-                                float dp = Math.Abs(Vector3.Dot(cdir, axes[i]));
+                                float dp = Math.Abs(MathCompat.Dot(cdir, axes[i]));
                                 if (dp < mindp)
                                 {
                                     mindp = dp;
@@ -861,10 +862,10 @@ namespace CodeWalker.World
                 if (DraggedAxis == WidgetAxis.XYZ)
                 {
                     //all axes, move in the screen plane
-                    float ad1 = Math.Abs(Vector3.Dot(cdir, Vector3.UnitY));
-                    float ad2 = Math.Abs(Vector3.Dot(cdir, Vector3.UnitZ));
-                    DraggedAxisDir = Vector3.Normalize(Vector3.Cross(cdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
-                    DraggedAxisSideDir = Vector3.Normalize(Vector3.Cross(cdir, DraggedAxisDir));
+                    float ad1 = Math.Abs(MathCompat.Dot(cdir, Vector3.UnitY));
+                    float ad2 = Math.Abs(MathCompat.Dot(cdir, Vector3.UnitZ));
+                    DraggedAxisDir = MathCompat.Normalize(Vector3.Cross(cdir, (ad1 > ad2) ? Vector3.UnitY : Vector3.UnitZ));
+                    DraggedAxisSideDir = MathCompat.Normalize(Vector3.Cross(cdir, DraggedAxisDir));
                 }
 
 
@@ -911,7 +912,7 @@ namespace CodeWalker.World
                         }
                         Scale = DragStartScale * sv;
 
-                        if (Scale != oldscale)
+                        if (!MathCompat.NearEqual(Scale, oldscale))
                         {
                             OnScaleChange?.Invoke(Scale, oldscale);
                         }

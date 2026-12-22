@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Windows.Forms;
 
@@ -106,8 +107,8 @@ namespace CodeWalker.Project.Panels
                 populatingui = true;
                 var e = CurrentEntity._CEntityDef;
                 var po = CurrentEntity.PivotOrientation;
-                var rot = new Quaternion(e.rotation);
-                var rotupd = (EntityRotationQuatBox.Value != rot);
+                var rot = e.rotation.ToQuaternion();
+                var rotupd = (!MathCompat.NearEqual(EntityRotationQuatBox.Value, rot));
                 //EntityPanel.Enabled = true;
                 EntityAddToProjectButton.Enabled = CurrentEntity.Ymap != null ? !ProjectForm.YmapExistsInProject(CurrentEntity.Ymap) : !ProjectForm.YtypExistsInProject(CurrentEntity.MloParent?.Archetype?.Ytyp);
                 EntityDeleteButton.Enabled = !EntityAddToProjectButton.Enabled;
@@ -395,7 +396,7 @@ namespace CodeWalker.Project.Panels
             Vector3 v = FloatUtil.ParseVector3String(EntityPositionTextBox.Text);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentEntity._CEntityDef.position != v)
+                if (!MathCompat.NearEqual(CurrentEntity._CEntityDef.position, v))
                 {
                     CurrentEntity.SetPositionRaw(v);
                     ProjectItemChanged();
@@ -419,7 +420,7 @@ namespace CodeWalker.Project.Panels
             Vector4 v = q.ToVector4();
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentEntity._CEntityDef.rotation != v)
+                if (!MathCompat.NearEqual(CurrentEntity._CEntityDef.rotation, v))
                 {
                     CurrentEntity.SetOrientationRaw(q);
                     ProjectItemChanged();
@@ -678,7 +679,7 @@ namespace CodeWalker.Project.Panels
             Vector3 v = FloatUtil.ParseVector3String(EntityPivotPositionTextBox.Text);
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentEntity.PivotPosition != v)
+                if (!MathCompat.NearEqual(CurrentEntity.PivotPosition, v))
                 {
                     CurrentEntity.SetPivotPosition(v);
                     //SetYmapHasChanged(true);
@@ -704,7 +705,7 @@ namespace CodeWalker.Project.Panels
             Quaternion q = EntityPivotRotationQuatBox.Value;
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentEntity.PivotOrientation != q)
+                if (!MathCompat.NearEqual(CurrentEntity.PivotOrientation, q))
                 {
                     CurrentEntity.SetPivotOrientation(q);
                     //SetYmapHasChanged(true);

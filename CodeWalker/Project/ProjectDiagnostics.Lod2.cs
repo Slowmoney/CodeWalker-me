@@ -1,5 +1,6 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -348,15 +349,15 @@ namespace CodeWalker.Project
         private static float DistanceToTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
         {
             var ab = b - a; var ac = c - a; var ap = p - a;
-            float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+            float d1 = MathCompat.Dot(ab, ap), d2 = MathCompat.Dot(ac, ap);
             if ((d1 <= 0) && (d2 <= 0)) return (p - a).Length();
             var bp = p - b;
-            float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+            float d3 = MathCompat.Dot(ab, bp), d4 = MathCompat.Dot(ac, bp);
             if ((d3 >= 0) && (d4 <= d3)) return (p - b).Length();
             float vc = d1 * d4 - d3 * d2;
             if ((vc <= 0) && (d1 >= 0) && (d3 <= 0)) { float v = d1 / (d1 - d3); return (p - (a + ab * v)).Length(); }
             var cp = p - c;
-            float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+            float d5 = MathCompat.Dot(ab, cp), d6 = MathCompat.Dot(ac, cp);
             if ((d6 >= 0) && (d5 <= d6)) return (p - c).Length();
             float vb = d5 * d2 - d1 * d6;
             if ((vb <= 0) && (d2 >= 0) && (d6 <= 0)) { float w = d2 / (d2 - d6); return (p - (a + ac * w)).Length(); }
@@ -430,7 +431,7 @@ namespace CodeWalker.Project
                     for (int i = 0; i < pv.Count; i++)
                     {
                         var w = pv[i];
-                        lo = Vector3.Min(lo, w); hi = Vector3.Max(hi, w);
+                        lo = MathCompat.Min(lo, w); hi = MathCompat.Max(hi, w);
                         long key = CellKey((int)Math.Floor(w.X * 2), (int)Math.Floor(w.Y * 2), (int)Math.Floor(w.Z * 2));
                         List<int> l;
                         if (!grid.TryGetValue(key, out l)) { l = new List<int>(); grid[key] = l; }
@@ -451,8 +452,8 @@ namespace CodeWalker.Project
                         for (int t = 0; t + 2 < mt.Length; t += 3)
                         {
                             var a = EntityToWorld(k, mt[t]); var b = EntityToWorld(k, mt[t + 1]); var c = EntityToWorld(k, mt[t + 2]);
-                            var mn = Vector3.Min(Vector3.Min(a, b), c) - new Vector3(tol);
-                            var mx = Vector3.Max(Vector3.Max(a, b), c) + new Vector3(tol);
+                            var mn = MathCompat.Min(MathCompat.Min(a, b), c) - new Vector3(tol);
+                            var mx = MathCompat.Max(MathCompat.Max(a, b), c) + new Vector3(tol);
                             if ((mx.X < lo.X) || (mn.X > hi.X) || (mx.Y < lo.Y) || (mn.Y > hi.Y) || (mx.Z < lo.Z) || (mn.Z > hi.Z)) continue; //nowhere near the parent
                             int x0 = (int)Math.Floor(mn.X * 2), x1 = (int)Math.Floor(mx.X * 2), y0 = (int)Math.Floor(mn.Y * 2), y1 = (int)Math.Floor(mx.Y * 2), z0 = (int)Math.Floor(mn.Z * 2), z1 = (int)Math.Floor(mx.Z * 2);
                             long cells = (long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);

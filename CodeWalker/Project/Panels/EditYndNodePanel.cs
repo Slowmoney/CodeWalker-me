@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -721,7 +722,7 @@ namespace CodeWalker.Project.Panels
             bool change = false;
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (CurrentPathNode.Position != v)
+                if (!MathCompat.NearEqual(CurrentPathNode.Position, v))
                 {
                     CurrentPathNode.SetYndNodePosition(ProjectForm.WorldForm.Space, v, out var affectedFiles);
 

@@ -23,7 +23,9 @@
 //now with enhanced uglification for codewalker
 
 
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -983,7 +985,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return "[Min: "+AABBMin.ToString() + "], [Max:" + AABBMax.ToString() + "]";
+            return "[Min: "+MathCompat.ToText(AABBMin) + "], [Max:" + MathCompat.ToText(AABBMax) + "]";
         }
     }
 
@@ -1092,7 +1094,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return Type.ToString() + ": " + Angle.ToString() + ", " + Position.ToString();
+            return Type.ToString() + ": " + Angle.ToString() + ", " + MathCompat.ToText(Position);
         }
 
 

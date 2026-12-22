@@ -1,5 +1,6 @@
 using CodeWalker.Rendering;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 
@@ -32,7 +33,7 @@ namespace RenderLookTests
             };
         }
 
-        static Vector3 Sun45 => Vector3.Normalize(new Vector3(1, 0, 1));
+        static Vector3 Sun45 => MathCompat.Normalize(new Vector3(1, 0, 1));
         static Vector3 MoonDown => -Vector3.UnitZ;
 
         static void T_FogZeroDensity()
@@ -62,7 +63,7 @@ namespace RenderLookTests
         static void T_FogMonotonic()
         {
             var v = GameLookParams.ComputeFog(Tc(NoonFog()), Sun45, MoonDown, 50.0f);
-            foreach (var dir in new[] { new Vector3(1, 0, 0), Vector3.Normalize(new Vector3(0, 1, -0.05f)), Vector3.Normalize(new Vector3(-1, 1, 0.2f)) })
+            foreach (var dir in new[] { new Vector3(1, 0, 0), MathCompat.Normalize(new Vector3(0, 1, -0.05f)), MathCompat.Normalize(new Vector3(-1, 1, 0.2f)) })
             {
                 float last = -1;
                 bool ok = true;
@@ -75,8 +76,8 @@ namespace RenderLookTests
                 Check("fog-monotonic " + dir.ToString(), ok && (last > 0.3f), last.ToString());
             }
             //denser below the camera than above it, at the same distance
-            float down = GameLookReference.Fog(Vector3.Normalize(new Vector3(1, 0, -0.04f)) * 1500, v).W;
-            float up = GameLookReference.Fog(Vector3.Normalize(new Vector3(1, 0, 0.3f)) * 1500, v).W;
+            float down = GameLookReference.Fog(MathCompat.Normalize(new Vector3(1, 0, -0.04f)) * 1500, v).W;
+            float up = GameLookReference.Fog(MathCompat.Normalize(new Vector3(1, 0, 0.3f)) * 1500, v).W;
             Check("fog-height", down > up, down + " " + up);
         }
 

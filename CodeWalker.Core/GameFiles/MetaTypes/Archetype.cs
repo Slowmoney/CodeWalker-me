@@ -1,4 +1,5 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -765,16 +766,16 @@ namespace CodeWalker.GameFiles
                                     for (int n = 0; n < 8; n++)
                                     {
                                         Vector3 corn = ori.Multiply(c[n] - center) + center + pos;
-                                        min = Vector3.Min(min, corn);
-                                        max = Vector3.Max(max, corn);
+                                        min = MathCompat.Min(min, corn);
+                                        max = MathCompat.Max(max, corn);
                                     }
                                 }
                             }
                         }
                         room.BBMin_CW = min;
                         room.BBMax_CW = max;
-                        mlobbmin = Vector3.Min(mlobbmin, min);
-                        mlobbmax = Vector3.Max(mlobbmax, max);
+                        mlobbmin = MathCompat.Min(mlobbmin, min);
+                        mlobbmax = MathCompat.Max(mlobbmax, max);
                     }
                 }
                 mloa.BBMin = mlobbmin;

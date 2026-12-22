@@ -1,5 +1,7 @@
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -17,7 +19,7 @@ namespace CodeWalker.Rendering.Ray
         /// </summary>
         public static Matrix3x4 EntityWorld(Matrix modelTransform, Vector3 scale, Quaternion orientation, Vector3 position)
         {
-            var w = modelTransform * Matrix.Scaling(scale) * Matrix.RotationQuaternion(orientation) * Matrix.Translation(position);
+            var w = modelTransform * MathCompat.Scaling(scale) * MathCompat.RotationQuaternion(orientation) * MathCompat.Translation(position);
             //SharpDX matrices are for row vectors (p × W); DXR's 3x4 is for column vectors (W' × p): its rows are W's columns
             return new Matrix3x4(
                 w.M11, w.M21, w.M31, w.M41,

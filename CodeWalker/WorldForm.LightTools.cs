@@ -1,7 +1,8 @@
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -319,7 +320,7 @@ namespace CodeWalker
         private static bool CulledByPlane(LightAttributes l, Vector3 modelPoint)
         {
             if ((l.Flags & Renderer.LightFlagUseCullPlane) == 0) return false;
-            return (Vector3.Dot(l.Position - modelPoint, l.CullingPlaneNormal) - l.CullingPlaneOffset) > 0;
+            return (MathCompat.Dot(l.Position - modelPoint, l.CullingPlaneNormal) - l.CullingPlaneOffset) > 0;
         }
 
         /// <summary>The wireframe of a light in world space: the falloff sphere (3 rings), the spot cone (outer and inner), and for a light with a culling plane
@@ -364,7 +365,7 @@ namespace CodeWalker
                 {
                     axis.Normalize();
                     var up = (Math.Abs(axis.Z) < 0.95f) ? Vector3.UnitZ : Vector3.UnitX;
-                    var ax = Vector3.Normalize(Vector3.Cross(axis, up));
+                    var ax = MathCompat.Normalize(Vector3.Cross(axis, up));
                     var ay = Vector3.Cross(axis, ax);
                     Action<float, uint, bool> cone = (deg, col, spokes) =>
                     {
@@ -441,16 +442,16 @@ namespace CodeWalker
             var scale = ent.Scale;
             if ((scale.X == 0) || (scale.Y == 0) || (scale.Z == 0)) scale = Vector3.One;
             var lp = ent.Position + ori.Multiply(l.Position * scale);
-            var inv = Quaternion.Invert(ori);
+            var inv = MathCompat.Invert(ori);
             float range = Math.Max(l.Falloff, 0.5f);
             bool spot = (l.Type == LightType.Spot);
-            var ldir = spot ? Vector3.Normalize(ori.Multiply(l.Direction)) : Vector3.Zero;
+            var ldir = spot ? MathCompat.Normalize(ori.Multiply(l.Direction)) : Vector3.Zero;
             float cosCone = spot ? (float)Math.Cos(Math.Min(Math.Max(Math.Max(l.ConeInnerAngle, l.ConeOuterAngle), 1f), 89f) * Math.PI / 180.0) : -1f;
             uint cred = (uint)new Color4(1.0f, 0.15f, 0.1f, 1.0f).ToRgba();
             uint cgreen = (uint)new Color4(0.2f, 0.9f, 0.3f, 1.0f).ToRgba();
             foreach (var d in SphereDirections(rays))
             {
-                if (spot && (Vector3.Dot(d, ldir) < cosCone)) continue;
+                if (spot && (MathCompat.Dot(d, ldir) < cosCone)) continue;
                 res.Rays++;
                 var hit = Raycast(new Ray(lp, d));
                 if (!hit.Hit) { res.NoHit++; continue; }
@@ -506,7 +507,7 @@ namespace CodeWalker
         {
             YmapEntityDef ent; LightAttributes l; Vector3 lp; Quaternion ori; Vector3 scale;
             if (!LightToolsFrame(out ent, out l, out lp, out ori, out scale)) return;
-            Ray ray = fromScreenCentre ? new Ray(camera.Position, Vector3.Normalize(camera.ViewDirection)) : new Ray(lp, Vector3.UnitZ);
+            Ray ray = fromScreenCentre ? new Ray(camera.Position, MathCompat.Normalize(camera.ViewDirection)) : new Ray(lp, Vector3.UnitZ);
             string err;
             if (!SetLightPlaneFromRay(ent, l, ray, out err))
             {
@@ -535,11 +536,11 @@ namespace CodeWalker
             if (nw.LengthSquared() < 1e-6f) { error = "The surface has no usable normal."; return false; }
             nw.Normalize();
 
-            var inv = Quaternion.Invert(ori);
+            var inv = MathCompat.Invert(ori);
             var pm = inv.Multiply(pw - ent.Position) / scale;
-            var nm = Vector3.Normalize(inv.Multiply(nw));
-            if (Vector3.Dot(nm, l.Position - pm) < 0) nm = -nm; //the lit side is the one the lamp is on
-            float offset = Vector3.Dot(l.Position - pm, nm) + 0.05f;
+            var nm = MathCompat.Normalize(inv.Multiply(nw));
+            if (MathCompat.Dot(nm, l.Position - pm) < 0) nm = -nm; //the lit side is the one the lamp is on
+            float offset = MathCompat.Dot(l.Position - pm, nm) + 0.05f;
 
             l.CullingPlaneNormal = nm;
             l.CullingPlaneOffset = offset;

@@ -1,7 +1,8 @@
 ﻿using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.Utils;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -509,7 +510,7 @@ namespace CodeWalker.World
         public float CameraNearClip { get; set; } = 0.5f;
         public float CameraFarClip { get; set; } = 12000.0f;
         public bool CameraClipUpdate = false;//signal to the form to update the camera clip planes
-        public Quaternion CameraRotationOffset = Quaternion.RotationAxis(Vector3.UnitX, -1.57079632679f) * Quaternion.RotationAxis(Vector3.UnitZ, 3.141592653f);
+        public Quaternion CameraRotationOffset = MathCompat.RotationAxis(Vector3.UnitX, -1.57079632679f) * MathCompat.RotationAxis(Vector3.UnitZ, 3.141592653f);
 
         public AudioPlayer SoundPlayer { get; set; } = null;
         public float SoundStartOffset { get; set; }
@@ -531,7 +532,7 @@ namespace CodeWalker.World
             Duration = csf.fTotalDuration;
             CameraCutList = csf.cameraCutList;
             Position = csf.vOffset;
-            Rotation = Quaternion.RotationAxis(Vector3.UnitZ, csf.fRotation);
+            Rotation = MathCompat.RotationAxis(Vector3.UnitZ, csf.fRotation);
             Objects = csf.ObjectsDict;
             LoadEvents = RecastArray<CutEvent>(csf.pCutsceneLoadEventList);
             PlayEvents = RecastArray<CutEvent>(csf.pCutsceneEventList);
@@ -811,7 +812,7 @@ namespace CodeWalker.World
                 if (c.cSceneName == 0) break;
 
                 Position = c.vOffset;
-                Rotation = Quaternion.RotationAxis(Vector3.UnitZ, c.fRotation * 0.0174532925f); //is this right?
+                Rotation = MathCompat.RotationAxis(Vector3.UnitZ, c.fRotation * 0.0174532925f); //is this right?
             }
             NextConcatData = i;
 
@@ -883,7 +884,7 @@ namespace CodeWalker.World
 
 
             Position = args.vOffset;
-            Rotation = Quaternion.RotationAxis(Vector3.UnitZ, args.fRotation * 0.0174532925f);//is this right?
+            Rotation = MathCompat.RotationAxis(Vector3.UnitZ, args.fRotation * 0.0174532925f);//is this right?
 
         }
         private void LoadAnimation(CutEvent e)
@@ -1190,7 +1191,7 @@ namespace CodeWalker.World
 
 
             var pos = Position;
-            var rot = Rotation * Quaternion.RotationAxis(Vector3.UnitX, 1.57079632679f);
+            var rot = Rotation * MathCompat.RotationAxis(Vector3.UnitX, 1.57079632679f);
             obj.Position = pos + rot.Multiply(args.vPosition);
             obj.Rotation = rot * args.vRotationQuaternion;
 

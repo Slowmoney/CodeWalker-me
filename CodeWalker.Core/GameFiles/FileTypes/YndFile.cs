@@ -1,5 +1,6 @@
 ﻿using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1513,7 +1514,7 @@ namespace CodeWalker.GameFiles
             var p0 = Node1?.Position ?? Vector3.Zero;
             var p1 = Node2?.Position ?? Vector3.Zero;
             var diff = p1 - p0;
-            return Vector3.Normalize(diff);
+            return MathCompat.Normalize(diff);
         }
 
         public void UpdateTargetIndex()
@@ -1723,8 +1724,8 @@ namespace CodeWalker.GameFiles
             Box.Maximum = new Vector3(float.MinValue);
             foreach (var node in Nodes)
             {
-                Box.Minimum = Vector3.Min(Box.Minimum, node.Position);
-                Box.Maximum = Vector3.Max(Box.Maximum, node.Position);
+                Box.Minimum = MathCompat.Min(Box.Minimum, node.Position);
+                Box.Maximum = MathCompat.Max(Box.Maximum, node.Position);
             }
             Sphere.Center = (Box.Minimum + Box.Maximum) * 0.5f;
             Sphere.Radius = (Box.Maximum - Box.Minimum).Length() * 0.5f;
@@ -1800,8 +1801,8 @@ namespace CodeWalker.GameFiles
         public void UpdateForNode(BasePathNode node)
         {
             if (!Nodes.Contains(node)) return;
-            Box.Minimum = Vector3.Min(Box.Minimum, node.Position);
-            Box.Maximum = Vector3.Max(Box.Maximum, node.Position);
+            Box.Minimum = MathCompat.Min(Box.Minimum, node.Position);
+            Box.Maximum = MathCompat.Max(Box.Maximum, node.Position);
 
             if (Node1 != null) Node1.UpdateForNode(node);
             if (Node2 != null) Node2.UpdateForNode(node);

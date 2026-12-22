@@ -1,6 +1,7 @@
 using CodeWalker.GameFiles;
 using CodeWalker.Utils;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -191,19 +192,19 @@ namespace CodeWalker.ParticleViewer
             float y = Yaw * (float)Math.PI / 180.0f, p = Pitch * (float)Math.PI / 180.0f;
             var dir = new Vector3((float)(Math.Cos(p) * Math.Sin(y)), (float)(-Math.Cos(p) * Math.Cos(y)), (float)Math.Sin(p));
             eye = Target + dir * Distance;
-            fwd = Vector3.Normalize(Target - eye);
-            right = Vector3.Normalize(Vector3.Cross(fwd, Vector3.UnitZ));
+            fwd = MathCompat.Normalize(Target - eye);
+            right = MathCompat.Normalize(Vector3.Cross(fwd, Vector3.UnitZ));
             up = Vector3.Cross(right, fwd);
         }
 
         private bool Project(Vector3 p, Vector3 eye, Vector3 r, Vector3 u, Vector3 f, float k, float cx, float cy, out float sx, out float sy, out float depth)
         {
             var d = p - eye;
-            depth = Vector3.Dot(d, f);
+            depth = MathCompat.Dot(d, f);
             sx = sy = 0;
             if (depth < 0.05f) return false;
-            sx = cx + Vector3.Dot(d, r) / depth * k;
-            sy = cy - Vector3.Dot(d, u) / depth * k;
+            sx = cx + MathCompat.Dot(d, r) / depth * k;
+            sy = cy - MathCompat.Dot(d, u) / depth * k;
             return true;
         }
 
@@ -386,7 +387,7 @@ namespace CodeWalker.ParticleViewer
         private void DrawLine(Graphics g, Pen pen, Vector3 a, Vector3 b, Vector3 eye, Vector3 r, Vector3 u, Vector3 f, float k, float cx, float cy)
         {
             //clip against the near plane
-            float da = Vector3.Dot(a - eye, f), db = Vector3.Dot(b - eye, f);
+            float da = MathCompat.Dot(a - eye, f), db = MathCompat.Dot(b - eye, f);
             const float near = 0.1f;
             if ((da < near) && (db < near)) return;
             if (da < near) a = a + (b - a) * ((near - da) / (db - da));

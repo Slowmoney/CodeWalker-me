@@ -1,7 +1,8 @@
 ﻿using CodeWalker.GameFiles;
 using CodeWalker.Project;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1004,7 +1005,7 @@ namespace CodeWalker
                 else
                 {
                     var dpos = newpos - MultipleSelectionCenter;// oldpos;
-                    if (dpos == Vector3.Zero) return; //nothing moved.. (probably due to snap)
+                    if (MathCompat.NearEqual(dpos, Vector3.Zero)) return; //nothing moved.. (probably due to snap)
                     YmapEntityDef ent = null;//hack to use an entity for multple selections... buggy if entities mismatch!!!
                     for (int i = 0; i < MultipleSelectionItems.Length; i++)
                     {
@@ -1017,7 +1018,7 @@ namespace CodeWalker
                         }
                         ent = MultipleSelectionItems[i].EntityDef ?? ent;
                     }
-                    if (ent != null) dpos = Quaternion.Invert(ent.Orientation).Multiply(dpos);
+                    if (ent != null) dpos = MathCompat.Invert(ent.Orientation).Multiply(dpos);
                     if (GatheredCollisionVerts != null)
                     {
                         for (int i = 0; i < GatheredCollisionVerts.Length; i++)
@@ -1032,17 +1033,17 @@ namespace CodeWalker
             }
             else if (CollisionVertex != null)
             {
-                if (EntityDef != null) newpos = Quaternion.Invert(EntityDef.Orientation).Multiply(newpos - EntityDef.Position);
+                if (EntityDef != null) newpos = MathCompat.Invert(EntityDef.Orientation).Multiply(newpos - EntityDef.Position);
                 CollisionVertex.Position = newpos;
             }
             else if (CollisionPoly != null)
             {
-                if (EntityDef != null) newpos = Quaternion.Invert(EntityDef.Orientation).Multiply(newpos - EntityDef.Position);
+                if (EntityDef != null) newpos = MathCompat.Invert(EntityDef.Orientation).Multiply(newpos - EntityDef.Position);
                 CollisionPoly.Position = newpos;
             }
             else if (CollisionBounds != null)
             {
-                if (EntityDef != null) newpos = Quaternion.Invert(EntityDef.Orientation).Multiply(newpos - EntityDef.Position);
+                if (EntityDef != null) newpos = MathCompat.Invert(EntityDef.Orientation).Multiply(newpos - EntityDef.Position);
                 CollisionBounds.Position = newpos;
             }
             else if (EntityDef != null)
@@ -1116,7 +1117,7 @@ namespace CodeWalker
                 else
                 {
                     var cen = MultipleSelectionCenter;
-                    var orinv = Quaternion.Invert(MultipleSelectionRotation);
+                    var orinv = MathCompat.Invert(MultipleSelectionRotation);
                     var trans = newrot * orinv;
                     YmapEntityDef ent = null;//hack to use an entity for multple selections... buggy if entities mismatch!!!
                     for (int i = 0; i < MultipleSelectionItems.Length; i++)
@@ -1135,7 +1136,7 @@ namespace CodeWalker
                         }
                         ent = MultipleSelectionItems[i].EntityDef ?? ent;
                     }
-                    var eorinv = (ent != null) ? Quaternion.Invert(ent.Orientation) : Quaternion.Identity;
+                    var eorinv = (ent != null) ? MathCompat.Invert(ent.Orientation) : Quaternion.Identity;
                     if (GatheredCollisionVerts != null)
                     {
                         for (int i = 0; i < GatheredCollisionVerts.Length; i++)
@@ -1161,12 +1162,12 @@ namespace CodeWalker
             }
             else if (CollisionPoly != null)
             {
-                if (EntityDef != null) newrot = Quaternion.Normalize(Quaternion.Invert(EntityDef.Orientation) * newrot);
+                if (EntityDef != null) newrot = MathCompat.Normalize(MathCompat.Invert(EntityDef.Orientation) * newrot);
                 CollisionPoly.Orientation = newrot;
             }
             else if (CollisionBounds != null)
             {
-                if (EntityDef != null) newrot = Quaternion.Normalize(Quaternion.Invert(EntityDef.Orientation) * newrot);
+                if (EntityDef != null) newrot = MathCompat.Normalize(MathCompat.Invert(EntityDef.Orientation) * newrot);
                 CollisionBounds.Orientation = newrot;
             }
             else if (EntityDef != null)
@@ -1224,7 +1225,7 @@ namespace CodeWalker
                 {
                     var cen = MultipleSelectionCenter;
                     var ori = MultipleSelectionRotation;
-                    var orinv = Quaternion.Invert(ori);
+                    var orinv = MathCompat.Invert(ori);
                     var rsca = newscale / MultipleSelectionScale;
                     YmapEntityDef ent = null;//hack to use an entity for multple selections... buggy if entities mismatch!!!
                     for (int i = 0; i < MultipleSelectionItems.Length; i++)
@@ -1241,7 +1242,7 @@ namespace CodeWalker
                         }
                         ent = MultipleSelectionItems[i].EntityDef ?? ent;
                     }
-                    var eorinv = (ent != null) ? Quaternion.Invert(ent.Orientation) : Quaternion.Identity;
+                    var eorinv = (ent != null) ? MathCompat.Invert(ent.Orientation) : Quaternion.Identity;
                     if (GatheredCollisionVerts != null)
                     {
                         for (int i = 0; i < GatheredCollisionVerts.Length; i++)
@@ -1305,7 +1306,7 @@ namespace CodeWalker
             var orientation = hit.HitEntity?.Orientation ?? Quaternion.Identity;
             var scale = hit.HitEntity?.Scale ?? Vector3.One;
             var camrel = position - camera.Position;
-            var trans = hit.HitBounds?.Transform.TranslationVector ?? Vector3.Zero;
+            var trans = hit.HitBounds?.Transform.Translation ?? Vector3.Zero;
 
             CollisionPoly = hit.HitPolygon;
             CollisionBounds = hit.HitBounds;

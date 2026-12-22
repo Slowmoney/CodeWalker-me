@@ -2,7 +2,8 @@ using CodeWalker.GameFiles;
 using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D11;
 using Vortice.XInput;
 using System;
@@ -16,7 +17,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Color = SharpDX.Color;
+using Color = CodeWalker.Mathematics.Color;
 
 namespace CodeWalker
 {
@@ -192,7 +193,7 @@ namespace CodeWalker
 
             camera.FollowEntity = camEntity;
             camera.FollowEntity.Position = Vector3.Zero;// prevworldpos;
-            camera.FollowEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+            camera.FollowEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
             camera.TargetDistance = 2.0f;
             camera.CurrentDistance = 2.0f;
             camera.TargetRotation.Y = 0.2f;

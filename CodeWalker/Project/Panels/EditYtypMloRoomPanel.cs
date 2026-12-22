@@ -1,7 +1,8 @@
 ﻿using System;
 using System.Windows.Forms;
 using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 namespace CodeWalker.Project.Panels
 {
@@ -97,7 +98,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentRoom == null) return;
 
             Vector3 bb = FloatUtil.ParseVector3String(MinBoundsTextBox.Text);
-            if (CurrentRoom._Data.bbMin != bb)
+            if (!MathCompat.NearEqual(CurrentRoom._Data.bbMin, bb))
             {
                 CurrentRoom._Data.bbMin = bb;
                 //CurrentRoom.BBMin_CW = bb;
@@ -111,7 +112,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentRoom == null) return;
 
             Vector3 bb = FloatUtil.ParseVector3String(MaxBoundsTextBox.Text);
-            if (CurrentRoom._Data.bbMax != bb)
+            if (!MathCompat.NearEqual(CurrentRoom._Data.bbMax, bb))
             {
                 CurrentRoom._Data.bbMax = bb;
                 //CurrentRoom.BBMax_CW = bb;

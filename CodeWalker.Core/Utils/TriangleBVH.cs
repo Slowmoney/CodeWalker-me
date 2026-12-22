@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -17,8 +18,8 @@ namespace CodeWalker
             {
                 var tri = tris[i];
                 tri.UpdateBox();
-                min = Vector3.Min(min, tri.Box.Minimum);
-                max = Vector3.Max(max, tri.Box.Maximum);
+                min = MathCompat.Min(min, tri.Box.Minimum);
+                max = MathCompat.Max(max, tri.Box.Maximum);
             }
             Box = new BoundingBox(min, max);
 
@@ -170,7 +171,7 @@ namespace CodeWalker
             }
             set
             {
-                var inv = Quaternion.Invert(_Orientation);
+                var inv = MathCompat.Invert(_Orientation);
                 var delta = value * inv;
                 var cen = Center;
                 Corner1 = cen + delta.Multiply(Corner1 - cen);
@@ -188,7 +189,7 @@ namespace CodeWalker
             }
             set
             {
-                var inv = Quaternion.Invert(_Orientation);
+                var inv = MathCompat.Invert(_Orientation);
                 var delta = value / _Scale;
                 var cen = Center;
                 Corner1 = cen + _Orientation.Multiply(inv.Multiply(Corner1 - cen) * delta);
@@ -203,12 +204,12 @@ namespace CodeWalker
         {
             var min = new Vector3(float.MaxValue);
             var max = new Vector3(float.MinValue);
-            min = Vector3.Min(min, Corner1);
-            min = Vector3.Min(min, Corner2);
-            min = Vector3.Min(min, Corner3);
-            max = Vector3.Max(max, Corner1);
-            max = Vector3.Max(max, Corner2);
-            max = Vector3.Max(max, Corner3);
+            min = MathCompat.Min(min, Corner1);
+            min = MathCompat.Min(min, Corner2);
+            min = MathCompat.Min(min, Corner3);
+            max = MathCompat.Max(max, Corner1);
+            max = MathCompat.Max(max, Corner2);
+            max = MathCompat.Max(max, Corner3);
             Box = new BoundingBox(min, max);
         }
 

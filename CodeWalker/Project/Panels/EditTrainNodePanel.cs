@@ -1,6 +1,7 @@
 ﻿using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -74,7 +75,7 @@ namespace CodeWalker.Project.Panels
             bool change = false;
             lock (ProjectForm.ProjectSyncRoot)
             {
-                if (TrainNode.Position != v)
+                if (!MathCompat.NearEqual(TrainNode.Position, v))
                 {
                     TrainNode.SetPosition(v);
                     ProjectForm.SetTrainTrackHasChanged(true);

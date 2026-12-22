@@ -1,5 +1,6 @@
 ﻿using System;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 namespace CodeWalker.Core.Utils
 {
@@ -20,8 +21,8 @@ namespace CodeWalker.Core.Utils
 
         public static BoundingBox Encapsulate(this BoundingBox box, BoundingBox bounds)
         {
-            box.Minimum = Vector3.Min(box.Minimum, bounds.Minimum);
-            box.Maximum = Vector3.Max(box.Maximum, bounds.Maximum);
+            box.Minimum = MathCompat.Min(box.Minimum, bounds.Minimum);
+            box.Maximum = MathCompat.Max(box.Maximum, bounds.Maximum);
             return box;
         }
 

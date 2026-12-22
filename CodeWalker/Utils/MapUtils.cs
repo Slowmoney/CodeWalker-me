@@ -3,7 +3,8 @@ using System.IO;
 using System.Globalization;
 using System.ComponentModel;
 using System.Collections.Generic;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D11;
 using CodeWalker.Utils;
 

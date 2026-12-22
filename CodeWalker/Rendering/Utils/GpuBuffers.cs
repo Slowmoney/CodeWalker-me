@@ -6,7 +6,8 @@ using System.Threading.Tasks;
 using Vortice.DXGI;
 using Vortice.Direct3D11;
 using MapFlags = Vortice.Direct3D11.MapFlags;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D;
 
 namespace CodeWalker.Rendering
@@ -35,7 +36,7 @@ namespace CodeWalker.Rendering
             try
             {
                 var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
-                Utilities.Write(dataBox.DataPointer, ref Vars);
+                PtrUtil.Write(dataBox.DataPointer, ref Vars);
                 context.Unmap(Buffer, 0);
             }
             catch { } //not much we can do about this except ignore it..
@@ -76,7 +77,7 @@ namespace CodeWalker.Rendering
         public void Update(ID3D11DeviceContext context, T[] data)
         {
             var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
-            Utilities.Write(dataBox.DataPointer, data, 0, Math.Min(data.Length, StructCount));
+            PtrUtil.Write(dataBox.DataPointer, data, 0, Math.Min(data.Length, StructCount));
             context.Unmap(Buffer, 0);
         }
 
@@ -193,13 +194,13 @@ namespace CodeWalker.Rendering
                 DataArray[i] = Data[i];
             }
             var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
-            Utilities.Write(dataBox.DataPointer, DataArray, 0, CurrentCount);
+            PtrUtil.Write(dataBox.DataPointer, DataArray, 0, CurrentCount);
             context.Unmap(Buffer, 0);
         }
         public void Update(ID3D11DeviceContext context, T[] data)
         {
             var dataBox = context.Map(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
-            Utilities.Write(dataBox.DataPointer, data, 0, data.Length);
+            PtrUtil.Write(dataBox.DataPointer, data, 0, data.Length);
             context.Unmap(Buffer, 0);
         }
 

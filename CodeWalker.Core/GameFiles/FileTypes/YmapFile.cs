@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1453,10 +1455,10 @@ namespace CodeWalker.GameFiles
                     var ori = ent.Orientation;
                     float loddist = ent._CEntityDef.lodDist;
 
-                    Vector3 bbmin = ent.Position - ent.BSRadius; //sphere
-                    Vector3 bbmax = ent.Position + ent.BSRadius;
-                    Vector3 sbmin = bbmin - loddist;
-                    Vector3 sbmax = bbmax + loddist;
+                    Vector3 bbmin = ent.Position - new Vector3(ent.BSRadius); //sphere
+                    Vector3 bbmax = ent.Position + new Vector3(ent.BSRadius);
+                    Vector3 sbmin = bbmin - new Vector3(loddist);
+                    Vector3 sbmax = bbmax + new Vector3(loddist);
                     if (arch != null)
                     {
                         if (loddist <= 0.0f)
@@ -1475,8 +1477,8 @@ namespace CodeWalker.GameFiles
                         c[6] = new Vector3(abmax.X, abmax.Y, abmin.Z);
                         c[7] = abmax;
 
-                        abmin = arch.BBMin * ent.Scale - loddist; //streaming box
-                        abmax = arch.BBMax * ent.Scale + loddist;
+                        abmin = arch.BBMin * ent.Scale - new Vector3(loddist); //streaming box
+                        abmax = arch.BBMax * ent.Scale + new Vector3(loddist);
                         s[0] = abmin;
                         s[1] = new Vector3(abmin.X, abmin.Y, abmax.Z);
                         s[2] = new Vector3(abmin.X, abmax.Y, abmin.Z);
@@ -1493,19 +1495,19 @@ namespace CodeWalker.GameFiles
                         for (int j = 0; j < 8; j++)
                         {
                             Vector3 corn = ori.Multiply(c[j]) + ent.Position;
-                            bbmin = Vector3.Min(bbmin, corn);
-                            bbmax = Vector3.Max(bbmax, corn);
+                            bbmin = MathCompat.Min(bbmin, corn);
+                            bbmax = MathCompat.Max(bbmax, corn);
 
                             corn = ori.Multiply(s[j]) + ent.Position;
-                            sbmin = Vector3.Min(sbmin, corn);
-                            sbmax = Vector3.Max(sbmax, corn);
+                            sbmin = MathCompat.Min(sbmin, corn);
+                            sbmax = MathCompat.Max(sbmax, corn);
                         }
                     }
 
-                    emin = Vector3.Min(emin, bbmin);
-                    emax = Vector3.Max(emax, bbmax);
-                    smin = Vector3.Min(smin, sbmin);
-                    smax = Vector3.Max(smax, sbmax);
+                    emin = MathCompat.Min(emin, bbmin);
+                    emax = MathCompat.Max(emax, bbmax);
+                    smin = MathCompat.Min(smin, sbmin);
+                    smax = MathCompat.Max(smax, sbmax);
                 }
             }
 
@@ -1514,10 +1516,10 @@ namespace CodeWalker.GameFiles
                 //var lodoffset = Vector3.Zero;// new Vector3(0, 0, 100);  //IDK WHY -neos7  //dexy: i guess it's not completely necessary... //blame neos
                 foreach (var batch in GrassInstanceBatches) //thanks to Neos7
                 {
-                    emin = Vector3.Min(emin, batch.AABBMin);
-                    emax = Vector3.Max(emax, batch.AABBMax);
-                    smin = Vector3.Min(smin, (batch.AABBMin - batch.Batch.lodDist)); // + lodoffset
-                    smax = Vector3.Max(smax, (batch.AABBMax + batch.Batch.lodDist)); // - lodoffset
+                    emin = MathCompat.Min(emin, batch.AABBMin);
+                    emax = MathCompat.Max(emax, batch.AABBMax);
+                    smin = MathCompat.Min(smin, (batch.AABBMin - new Vector3(batch.Batch.lodDist))); // + lodoffset
+                    smax = MathCompat.Max(smax, (batch.AABBMax + new Vector3(batch.Batch.lodDist))); // - lodoffset
                 }
             }
 
@@ -1526,29 +1528,29 @@ namespace CodeWalker.GameFiles
                 foreach (var cargen in CarGenerators)
                 {
                     var len = cargen._CCarGen.perpendicularLength;
-                    emin = Vector3.Min(emin, cargen.Position - len);
-                    emax = Vector3.Max(emax, cargen.Position + len);
-                    smin = Vector3.Min(smin, cargen.Position - len*2.0f); //just a random guess, maybe should be more?
-                    smax = Vector3.Max(smax, cargen.Position + len*2.0f);
+                    emin = MathCompat.Min(emin, cargen.Position - new Vector3(len));
+                    emax = MathCompat.Max(emax, cargen.Position + new Vector3(len));
+                    smin = MathCompat.Min(smin, cargen.Position - new Vector3(len*2.0f)); //just a random guess, maybe should be more?
+                    smax = MathCompat.Max(smax, cargen.Position + new Vector3(len*2.0f));
                 }
             }
 
             if (LODLights != null)
             {
                 LODLights.CalcBB();
-                emin = Vector3.Min(emin, LODLights.BBMin - 20.0f); //about right
-                emax = Vector3.Max(emax, LODLights.BBMax + 20.0f);
-                smin = Vector3.Min(smin, (LODLights.BBMin - 950.0f)); //seems correct
-                smax = Vector3.Max(smax, (LODLights.BBMax + 950.0f));
+                emin = MathCompat.Min(emin, LODLights.BBMin - new Vector3(20.0f)); //about right
+                emax = MathCompat.Max(emax, LODLights.BBMax + new Vector3(20.0f));
+                smin = MathCompat.Min(smin, (LODLights.BBMin - new Vector3(950.0f))); //seems correct
+                smax = MathCompat.Max(smax, (LODLights.BBMax + new Vector3(950.0f)));
             }
 
             if (DistantLODLights != null)
             {
                 DistantLODLights.CalcBB();
-                emin = Vector3.Min(emin, DistantLODLights.BBMin - 20.0f); //not exact, but probably close enough
-                emax = Vector3.Max(emax, DistantLODLights.BBMax + 20.0f);
-                smin = Vector3.Min(smin, (DistantLODLights.BBMin - 3000.0f)); //seems correct
-                smax = Vector3.Max(smax, (DistantLODLights.BBMax + 3000.0f));
+                emin = MathCompat.Min(emin, DistantLODLights.BBMin - new Vector3(20.0f)); //not exact, but probably close enough
+                emax = MathCompat.Max(emax, DistantLODLights.BBMax + new Vector3(20.0f));
+                smin = MathCompat.Min(smin, (DistantLODLights.BBMin - new Vector3(3000.0f))); //seems correct
+                smax = MathCompat.Max(smax, (DistantLODLights.BBMax + new Vector3(3000.0f)));
             }
 
             if (BoxOccluders != null)
@@ -1556,10 +1558,10 @@ namespace CodeWalker.GameFiles
                 foreach (var box in BoxOccluders)
                 {
                     var siz = box.Size.Length() * 0.5f;//should really use box rotation instead....
-                    emin = Vector3.Min(emin, box.Position - siz);
-                    emax = Vector3.Max(emax, box.Position + siz);
-                    smin = Vector3.Min(smin, box.Position - siz);//check this! for some vanilla ymaps it seems right, others not
-                    smax = Vector3.Max(smax, box.Position + siz);//occluders don't seem to have a loddist
+                    emin = MathCompat.Min(emin, box.Position - new Vector3(siz));
+                    emax = MathCompat.Max(emax, box.Position + new Vector3(siz));
+                    smin = MathCompat.Min(smin, box.Position - new Vector3(siz));//check this! for some vanilla ymaps it seems right, others not
+                    smax = MathCompat.Max(smax, box.Position + new Vector3(siz));//occluders don't seem to have a loddist
                 }
             }
 
@@ -1567,30 +1569,30 @@ namespace CodeWalker.GameFiles
             {
                 foreach (var model in OccludeModels)
                 {
-                    emin = Vector3.Min(emin, (model.BVH?.Box.Minimum ?? model._OccludeModel.bmin));//this needs to be updated!
-                    emax = Vector3.Max(emax, (model.BVH?.Box.Maximum ?? model._OccludeModel.bmax));
-                    smin = Vector3.Min(smin, (model.BVH?.Box.Minimum ?? model._OccludeModel.bmin));//check this! for some vanilla ymaps it seems right, others not
-                    smax = Vector3.Max(smax, (model.BVH?.Box.Maximum ?? model._OccludeModel.bmax));//occluders don't seem to have a loddist
+                    emin = MathCompat.Min(emin, (model.BVH?.Box.Minimum ?? model._OccludeModel.bmin));//this needs to be updated!
+                    emax = MathCompat.Max(emax, (model.BVH?.Box.Maximum ?? model._OccludeModel.bmax));
+                    smin = MathCompat.Min(smin, (model.BVH?.Box.Minimum ?? model._OccludeModel.bmin));//check this! for some vanilla ymaps it seems right, others not
+                    smax = MathCompat.Max(smax, (model.BVH?.Box.Maximum ?? model._OccludeModel.bmax));//occluders don't seem to have a loddist
                 }
             }
 
             bool change = false;
-            if (_CMapData.entitiesExtentsMin != emin)
+            if (!MathCompat.NearEqual(_CMapData.entitiesExtentsMin, emin))
             {
                 _CMapData.entitiesExtentsMin = emin;
                 change = true;
             }
-            if (_CMapData.entitiesExtentsMax != emax)
+            if (!MathCompat.NearEqual(_CMapData.entitiesExtentsMax, emax))
             {
                 _CMapData.entitiesExtentsMax = emax;
                 change = true;
             }
-            if (_CMapData.streamingExtentsMin != smin)
+            if (!MathCompat.NearEqual(_CMapData.streamingExtentsMin, smin))
             {
                 _CMapData.streamingExtentsMin = smin;
                 change = true;
             }
-            if (_CMapData.streamingExtentsMax != smax)
+            if (!MathCompat.NearEqual(_CMapData.streamingExtentsMax, smax))
             {
                 _CMapData.streamingExtentsMax = smax;
                 change = true;
@@ -1742,10 +1744,10 @@ namespace CodeWalker.GameFiles
             CEntityDef = def;
             Scale = new Vector3(new Vector2(_CEntityDef.scaleXY), _CEntityDef.scaleZ);
             Position = _CEntityDef.position;
-            Orientation = new Quaternion(_CEntityDef.rotation);
-            if (Orientation != Quaternion.Identity)
+            Orientation = (_CEntityDef.rotation).ToQuaternion();
+            if (!MathCompat.NearEqual(Orientation, Quaternion.Identity))
             {
-                Orientation = Quaternion.Invert(Orientation);
+                Orientation = MathCompat.Invert(Orientation);
             }
             IsMlo = false;
 
@@ -1761,10 +1763,10 @@ namespace CodeWalker.GameFiles
             CEntityDef = mlo.CEntityDef;
             Scale = new Vector3(new Vector2(_CEntityDef.scaleXY), _CEntityDef.scaleZ);
             Position = _CEntityDef.position;
-            Orientation = new Quaternion(_CEntityDef.rotation);
+            Orientation = (_CEntityDef.rotation).ToQuaternion();
             //if (Orientation != Quaternion.Identity)
             //{
-            //    Orientation = Quaternion.Invert(Orientation);
+            //    Orientation = MathCompat.Invert(Orientation);
             //}
             IsMlo = true;
 
@@ -1783,10 +1785,10 @@ namespace CodeWalker.GameFiles
             CEntityDef = ent._Data;
             Scale = new Vector3(new Vector2(_CEntityDef.scaleXY), _CEntityDef.scaleZ);
             MloRefPosition = _CEntityDef.position;
-            MloRefOrientation = new Quaternion(_CEntityDef.rotation);
-            if (MloRefOrientation != Quaternion.Identity)
+            MloRefOrientation = (_CEntityDef.rotation).ToQuaternion();
+            if (!MathCompat.NearEqual(MloRefOrientation, Quaternion.Identity))
             {
-                MloRefOrientation = Quaternion.Invert(MloRefOrientation);
+                MloRefOrientation = MathCompat.Invert(MloRefOrientation);
             }
             IsMlo = false;
 
@@ -1837,10 +1839,10 @@ namespace CodeWalker.GameFiles
                     {
                         BSRadius = LodDist;//need something so it doesn't get culled...
                     }
-                    if (BBMin == BBMax)
+                    if (MathCompat.NearEqual(BBMin, BBMax))
                     {
-                        BBMin = Position - BSRadius;
-                        BBMax = Position + BSRadius;//it's not ideal
+                        BBMin = Position - new Vector3(BSRadius);
+                        BBMax = Position + new Vector3(BSRadius);//it's not ideal
                         BBCenter = (BBMax + BBMin) * 0.5f;
                         BBExtent = (BBMax - BBMin) * 0.5f;
                     }
@@ -1867,7 +1869,7 @@ namespace CodeWalker.GameFiles
             Position = pos;
             if (MloParent != null)
             {
-                _CEntityDef.position = Quaternion.Normalize(Quaternion.Invert(MloParent.Orientation)).Multiply(pos - MloParent.Position);
+                _CEntityDef.position = MathCompat.Normalize(MathCompat.Invert(MloParent.Orientation)).Multiply(pos - MloParent.Position);
                 MloRefPosition = _CEntityDef.position;
                 UpdateBB();
                 UpdateMloArchetype();
@@ -1925,25 +1927,25 @@ namespace CodeWalker.GameFiles
             {
                 BSCenter = Orientation.Multiply(Archetype.BSCenter) * Scale;
                 BSRadius = Archetype.BSRadius * Math.Max(Scale.X, Scale.Z);
-                if (Orientation == Quaternion.Identity)
+                if (MathCompat.NearEqual(Orientation, Quaternion.Identity))
                 {
-                    BBMin = (Vector3.Min(Archetype.BBMin, Archetype.BBMax) * Scale) + Position;
-                    BBMax = (Vector3.Max(Archetype.BBMin, Archetype.BBMax) * Scale) + Position;
+                    BBMin = (MathCompat.Min(Archetype.BBMin, Archetype.BBMax) * Scale) + Position;
+                    BBMax = (MathCompat.Max(Archetype.BBMin, Archetype.BBMax) * Scale) + Position;
                     BBCenter = (BBMax + BBMin) * 0.5f;
                     BBExtent = (BBMax - BBMin) * 0.5f;
                 }
                 else
                 {
-                    var mat = Matrix.Transformation(Vector3.Zero, Quaternion.Identity, Scale, Vector3.Zero, Orientation, Position);
+                    var mat = MathCompat.Transformation(Vector3.Zero, Quaternion.Identity, Scale, Vector3.Zero, Orientation, Position);
                     var matabs = mat;
-                    matabs.Column1 = mat.Column1.Abs();
-                    matabs.Column2 = mat.Column2.Abs();
-                    matabs.Column3 = mat.Column3.Abs();
-                    matabs.Column4 = mat.Column4.Abs();
+                    matabs.SetColumn1(mat.Column1().Abs());
+                    matabs.SetColumn2(mat.Column2().Abs());
+                    matabs.SetColumn3(mat.Column3().Abs());
+                    matabs.SetColumn4(mat.Column4().Abs());
                     var bbcenter = (Archetype.BBMax + Archetype.BBMin) * 0.5f;
                     var bbextent = (Archetype.BBMax - Archetype.BBMin) * 0.5f;
-                    var ncenter = Vector3.TransformCoordinate(bbcenter, mat);
-                    var nextent = Vector3.TransformNormal(bbextent, matabs).Abs();
+                    var ncenter = MathCompat.TransformCoordinate(bbcenter, mat);
+                    var nextent = MathCompat.TransformNormal(bbextent, matabs).Abs();
                     BBCenter = ncenter;
                     BBExtent = nextent;
                     BBMin = ncenter - nextent;
@@ -1974,22 +1976,22 @@ namespace CodeWalker.GameFiles
         {
             if (MloParent != null)
             {
-                var mloInv = Quaternion.Normalize(Quaternion.Invert(MloParent.Orientation));
-                Quaternion rel = Quaternion.Normalize(Quaternion.Multiply(mloInv, ori));
-                Quaternion inv = Quaternion.Normalize(Quaternion.Invert(rel));
+                var mloInv = MathCompat.Normalize(MathCompat.Invert(MloParent.Orientation));
+                Quaternion rel = MathCompat.Normalize(Quaternion.Multiply(mloInv, ori));
+                Quaternion inv = MathCompat.Normalize(MathCompat.Invert(rel));
                 Orientation = ori;
                 _CEntityDef.rotation = inv.ToVector4();
             }
             else
             {
-                Orientation = inverse ? Quaternion.Normalize(Quaternion.Invert(ori)) : ori;
+                Orientation = inverse ? MathCompat.Normalize(MathCompat.Invert(ori)) : ori;
                 if (MloInstance != null)
                 {
                     _CEntityDef.rotation = Orientation.ToVector4();
                 }
                 else
                 {
-                    Quaternion inv = inverse ? ori : Quaternion.Normalize(Quaternion.Invert(ori));
+                    Quaternion inv = inverse ? ori : MathCompat.Normalize(MathCompat.Invert(ori));
                     _CEntityDef.rotation = inv.ToVector4();
                 }
             }
@@ -2015,9 +2017,9 @@ namespace CodeWalker.GameFiles
             if (MloParent != null)
             {
                 MloRefOrientation = ori;
-                if (MloRefOrientation != Quaternion.Identity)
+                if (!MathCompat.NearEqual(MloRefOrientation, Quaternion.Identity))
                 {
-                    MloRefOrientation = Quaternion.Invert(MloRefOrientation);
+                    MloRefOrientation = MathCompat.Invert(MloRefOrientation);
                 }
                 Orientation = Quaternion.Multiply(MloParent.Orientation, MloRefOrientation);
             }
@@ -2026,9 +2028,9 @@ namespace CodeWalker.GameFiles
                 Orientation = ori;
                 if (MloInstance == null)//CMloInstanceDef quaternions aren't inverted, but CEntityDef ones are
                 {
-                    if (Orientation != Quaternion.Identity)
+                    if (!MathCompat.NearEqual(Orientation, Quaternion.Identity))
                     {
-                        Orientation = Quaternion.Invert(Orientation);
+                        Orientation = MathCompat.Invert(Orientation);
                     }
                 }
             }
@@ -2112,19 +2114,19 @@ namespace CodeWalker.GameFiles
         }
         public void SetOrientationFromWidget(Quaternion ori)
         {
-            var newori = Quaternion.Normalize(Quaternion.Multiply(ori, Quaternion.Invert(PivotOrientation)));
+            var newori = MathCompat.Normalize(Quaternion.Multiply(ori, MathCompat.Invert(PivotOrientation)));
             var newpos = WidgetPosition - newori.Multiply(PivotPosition);
             SetOrientation(newori);
             SetPosition(newpos);
         }
         public void SetPivotPositionFromWidget(Vector3 pos)
         {
-            var orinv = Quaternion.Invert(Orientation);
+            var orinv = MathCompat.Invert(Orientation);
             SetPivotPosition(orinv.Multiply(pos - Position));
         }
         public void SetPivotOrientationFromWidget(Quaternion ori)
         {
-            var orinv = Quaternion.Invert(Orientation);
+            var orinv = MathCompat.Invert(Orientation);
             SetPivotOrientation(Quaternion.Multiply(orinv, ori));
         }
 
@@ -2234,12 +2236,12 @@ namespace CodeWalker.GameFiles
             }
             if (lightAttrs == null) return;
 
-            var abmin = Vector3.Min(Archetype.BBMin, db.BoundingBoxMin);
-            var abmax = Vector3.Max(Archetype.BBMax, db.BoundingBoxMax);
+            var abmin = MathCompat.Min(Archetype.BBMin, db.BoundingBoxMin);
+            var abmax = MathCompat.Max(Archetype.BBMax, db.BoundingBoxMax);
             if (b != null)
             {
-                abmin = Vector3.Min(abmin, b.BoxMin);
-                abmax = Vector3.Max(abmax, b.BoxMax);
+                abmin = MathCompat.Min(abmin, b.BoxMin);
+                abmax = MathCompat.Max(abmax, b.BoxMax);
             }
             var bb = new BoundingBox(abmin, abmax).Transform(Position, Orientation, Scale);
             var ints = new uint[7];
@@ -2818,7 +2820,7 @@ namespace CodeWalker.GameFiles
         {
             foreach (var pos in positions)
             {
-                var posBounds = new BoundingBox(pos - (GrassMinMax + 0.1f), pos + (GrassMinMax + 0.1f));
+                var posBounds = new BoundingBox(pos - (GrassMinMax + new Vector3(0.1f)), pos + (GrassMinMax + new Vector3(0.1f)));
                 bounds = bounds.Encapsulate(posBounds);
             }
             return bounds;
@@ -2877,8 +2879,8 @@ namespace CodeWalker.GameFiles
                 {
                     var p = positions[i];
                     Vector3 pv = p.ToVector3();
-                    min = Vector3.Min(min, pv);
-                    max = Vector3.Max(max, pv);
+                    min = MathCompat.Min(min, pv);
+                    max = MathCompat.Max(max, pv);
                 }
                 BBMin = min;
                 BBMax = max;
@@ -2994,8 +2996,8 @@ namespace CodeWalker.GameFiles
                 {
                     var p = positions[i];
                     Vector3 pv = p.ToVector3();
-                    min = Vector3.Min(min, pv);
-                    max = Vector3.Max(max, pv);
+                    min = MathCompat.Min(min, pv);
+                    max = MathCompat.Max(max, pv);
                 }
                 BBMin = min;
                 BBMax = max;
@@ -3168,12 +3170,12 @@ namespace CodeWalker.GameFiles
                     Orientation = Quaternion.Identity;
                     break;
                 case LightType.Spot:
-                    TangentX = Vector3.Normalize(Direction.GetPerpVec());
-                    TangentY = Vector3.Normalize(Vector3.Cross(Direction, TangentX));
+                    TangentX = MathCompat.Normalize(Direction.GetPerpVec());
+                    TangentY = MathCompat.Normalize(Vector3.Cross(Direction, TangentX));
                     break;
                 case LightType.Capsule:
-                    TangentX = -Vector3.Normalize(Direction.GetPerpVec());
-                    TangentY = Vector3.Normalize(Vector3.Cross(Direction, TangentX));
+                    TangentX = -MathCompat.Normalize(Direction.GetPerpVec());
+                    TangentY = MathCompat.Normalize(Vector3.Cross(Direction, TangentX));
                     break;
             }
 
@@ -3184,10 +3186,10 @@ namespace CodeWalker.GameFiles
             else
             {
                 var m = new Matrix();
-                m.Row1 = new Vector4(TangentX, 0);
-                m.Row2 = new Vector4(TangentY, 0);
-                m.Row3 = new Vector4(Direction, 0);
-                Orientation = Quaternion.RotationMatrix(m);
+                m.SetRow1(new Vector4(TangentX, 0));
+                m.SetRow2(new Vector4(TangentY, 0));
+                m.SetRow3(new Vector4(Direction, 0));
+                Orientation = MathCompat.RotationMatrix(m);
             }
         }
 
@@ -3213,11 +3215,11 @@ namespace CodeWalker.GameFiles
         }
         public void SetOrientation(Quaternion ori)
         {
-            var inv = Quaternion.Invert(Orientation);
+            var inv = MathCompat.Invert(Orientation);
             var delta = ori * inv;
-            TangentX = Vector3.Normalize(delta.Multiply(TangentX));
-            TangentY = Vector3.Normalize(delta.Multiply(TangentY));
-            Direction = Vector3.Normalize(delta.Multiply(Direction));
+            TangentX = MathCompat.Normalize(delta.Multiply(TangentX));
+            TangentY = MathCompat.Normalize(delta.Multiply(TangentY));
+            Direction = MathCompat.Normalize(delta.Multiply(Direction));
             Orientation = ori;
         }
         public void SetScale(Vector3 scale)
@@ -3260,7 +3262,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return Index.ToString() + ": " + Position.ToString();
+            return Index.ToString() + ": " + MathCompat.ToText(Position);
         }
     }
 
@@ -3306,7 +3308,7 @@ namespace CodeWalker.GameFiles
         public void CalcOrientation()
         {
             float angl = (float)Math.Atan2(_CCarGen.orientY, _CCarGen.orientX);
-            Orientation = Quaternion.RotationYawPitchRoll(0.0f, 0.0f, angl);
+            Orientation = MathCompat.RotationYawPitchRoll(0.0f, 0.0f, angl);
         }
 
         public void SetPosition(Vector3 pos)
@@ -3356,7 +3358,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return _CCarGen.carModel.ToString() + ", " + Position.ToString() + ", " + _CCarGen.popGroup.ToString() + ", " + _CCarGen.livery.ToString();
+            return _CCarGen.carModel.ToString() + ", " + MathCompat.ToText(Position) + ", " + _CCarGen.popGroup.ToString() + ", " + _CCarGen.livery.ToString();
         }
     }
 
@@ -3490,8 +3492,8 @@ namespace CodeWalker.GameFiles
             var max = new Vector3(float.MinValue);
             for (int i = 0; i < Vertices.Length; i++)
             {
-                min = Vector3.Min(min, Vertices[i]);
-                max = Vector3.Max(max, Vertices[i]);
+                min = MathCompat.Min(min, Vertices[i]);
+                max = MathCompat.Max(max, Vertices[i]);
             }
             _OccludeModel.bmin = min;
             _OccludeModel.bmax = max;
@@ -3595,7 +3597,7 @@ namespace CodeWalker.GameFiles
             float sinz = box.iSinZ / 32767.0f;
 
             float angl = (float)Math.Atan2(cosz, sinz);
-            Orientation = Quaternion.RotationYawPitchRoll(0.0f, 0.0f, angl);
+            Orientation = MathCompat.RotationYawPitchRoll(0.0f, 0.0f, angl);
 
         }
 

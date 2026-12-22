@@ -3,7 +3,8 @@ using CodeWalker.Project.Panels;
 using CodeWalker.Properties;
 using CodeWalker.Utils;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -3350,8 +3351,8 @@ namespace CodeWalker.Project
             {
                 yll.TimeAndStateFlags = 0x00FFFFFF;
                 yll.Type = LightType.Point;
-                yll.Colour = new SharpDX.Color(255, 255, 255, 127);
-                yll.Direction = Vector3.ForwardRH;
+                yll.Colour = new CodeWalker.Mathematics.Color(255, 255, 255, 127);
+                yll.Direction = MathCompat.ForwardRH;
                 yll.Falloff = 10.0f;
                 //...
             }
@@ -3890,7 +3891,7 @@ namespace CodeWalker.Project
                 else if (placement.Type == 2)
                 {
                     CCarGen ccg = new CCarGen();
-                    var rotq = Quaternion.Invert(new Quaternion(placement.Rotation));
+                    var rotq = MathCompat.Invert(placement.Rotation.ToQuaternion());
                     Vector3 cdir = rotq.Multiply(new Vector3(0, 5, 0));
                     ccg.flags = 3680;
                     ccg.orientX = cdir.X;
@@ -8507,7 +8508,7 @@ namespace CodeWalker.Project
                         {
                             if ((ybn != null) && (ybn.Loaded) && (ybn.Bounds != null))
                             {
-                                var eorinv = Quaternion.Invert(mlo.Orientation);
+                                var eorinv = MathCompat.Invert(mlo.Orientation);
                                 eray.Position = eorinv.Multiply(mray.Position - mlo.Position);
                                 eray.Direction = eorinv.Multiply(mray.Direction);
                                 var hit = ybn.Bounds.RayIntersect(ref eray);
@@ -9643,7 +9644,7 @@ namespace CodeWalker.Project
                 Vector3 camdir = WorldForm.GetCameraViewDir();
                 pos = campos + camdir * dist;
 
-                Quaternion rot = Quaternion.Invert(relRot);
+                Quaternion rot = MathCompat.Invert(relRot);
                 Vector3 delta = pos - relPos;
                 Vector3 relativePos = rot.Multiply(delta);
                 pos = relativePos;

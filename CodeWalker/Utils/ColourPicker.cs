@@ -1,5 +1,6 @@
 ﻿using CodeWalker.Properties;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -240,7 +241,7 @@ namespace CodeWalker.Utils
                     var c1 = (dw > 0) ? Vector4.One : Vector4.Zero;
                     var a2 = FloatUtil.Saturate(1.0f - (d * outlineThickInv));
                     var c2 = new Vector4(0, 0, 0, a2);
-                    var c = NewColour(Vector4.Lerp(c1, c2, a2));
+                    var c = NewColour(MathCompat.Lerp(c1, c2, a2));
                     var px = dirL ? x : SliderBox - x - 1;
                     b.SetPixel(px, y, c);
                 }

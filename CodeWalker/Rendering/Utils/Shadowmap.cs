@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -20,7 +22,7 @@ namespace CodeWalker.Rendering
         ID3D11DepthStencilView DepthTextureDSV;
         ID3D11RasterizerState DepthRenderRS;
         ID3D11DepthStencilState DepthRenderDS;
-        ViewportF DepthRenderVP;
+        Vortice.Mathematics.Viewport DepthRenderVP;
         GpuVarsBuffer<ShadowmapVars> ShadowVars;
         RenderTargetSwitch RTS = new RenderTargetSwitch();
         public List<ShadowmapCascade> Cascades;
@@ -99,7 +101,7 @@ namespace CodeWalker.Rendering
                 c.ZFar = 1.0f;
                 c.IntervalNear = 0.0f;
                 c.IntervalFar = 1.0f;
-                c.DepthRenderVP = new ViewportF()
+                c.DepthRenderVP = new Vortice.Mathematics.Viewport()
                 {
                     Height = (float)TextureSize,
                     Width = (float)TextureSize,
@@ -114,7 +116,7 @@ namespace CodeWalker.Rendering
             DepthRenderRS = DXUtility.CreateRasterizerState(device, FillMode.Solid, CullMode.None, true, false, true, 0, 0.0f, 1.0f);
             DepthRenderDS = DXUtility.CreateDepthStencilState(device, true, DepthWriteMask.All);
 
-            DepthRenderVP = new ViewportF();
+            DepthRenderVP = new Vortice.Mathematics.Viewport();
             DepthRenderVP.Height = (float)TextureSize;
             DepthRenderVP.Width = (float)TextureSize;
             DepthRenderVP.MaxDepth = 1.0f;
@@ -202,23 +204,23 @@ namespace CodeWalker.Rendering
             {
                 var inst = items[i].Inst;
 
-                Vector3 imin = inst.BBMin - 100.0f; //extra bias to make sure scene isn't too small in model view...
-                Vector3 imax = inst.BBMax + 100.0f;
+                Vector3 imin = inst.BBMin - new Vector3(100.0f); //extra bias to make sure scene isn't too small in model view...
+                Vector3 imax = inst.BBMax + new Vector3(100.0f);
 
-                WorldMin = Vector3.Min(WorldMin, imin);
-                WorldMax = Vector3.Max(WorldMax, imax);
+                WorldMin = MathCompat.Min(WorldMin, imin);
+                WorldMax = MathCompat.Max(WorldMax, imax);
             }
             SceneMin = (WorldMin - SceneOrigin);
             SceneMax = (WorldMax - SceneOrigin);
             SceneCenter = (SceneMax + SceneMin) * 0.5f;
             SceneExtent = (SceneMax - SceneMin) * 0.5f;
 
-            Matrix sceneCamTrans = Matrix.Translation(-SceneCamPos);
+            Matrix sceneCamTrans = MathCompat.Translation(-SceneCamPos);
             SceneCamView = Matrix.Multiply(sceneCamTrans, view);
-            Matrix camViewInv = Matrix.Invert(SceneCamView);
+            Matrix camViewInv = MathCompat.Invert(SceneCamView);
 
             Vector3 lightUp = new Vector3(0.0f, 1.0f, 0.0f); //BUG: should select this depending on light dir!?
-            LightView = Matrix.LookAtLH(lightDir, Vector3.Zero, lightUp); //BUG?: pos/lightdir wrong way around??
+            LightView = MathCompat.MatrixLookAtLH(lightDir, Vector3.Zero, lightUp); //BUG?: pos/lightdir wrong way around??
             LightDirection = lightDir;
 
             Vector4[] vSceneAABBPointsLightSpace = new Vector4[8];
@@ -269,8 +271,8 @@ namespace CodeWalker.Rendering
                     // Transform the point from world space to Light Camera Space.
                     vTempTranslatedCornerPoint = LightView.Multiply(vFrustumPoints[icpIndex]);
                     // Find the closest point.
-                    vLightCameraOrthographicMin = Vector4.Min(vTempTranslatedCornerPoint, vLightCameraOrthographicMin);
-                    vLightCameraOrthographicMax = Vector4.Max(vTempTranslatedCornerPoint, vLightCameraOrthographicMax);
+                    vLightCameraOrthographicMin = MathCompat.Min(vTempTranslatedCornerPoint, vLightCameraOrthographicMin);
+                    vLightCameraOrthographicMax = MathCompat.Max(vTempTranslatedCornerPoint, vLightCameraOrthographicMax);
                 }
 
                 // This code removes the shimmering effect along the edges of shadows due to
@@ -325,7 +327,7 @@ namespace CodeWalker.Rendering
 
 
                 // Create the orthographic projection for this cascade.
-                cascade.Ortho = Matrix.OrthoOffCenterLH(vLightCameraOrthographicMin.X, vLightCameraOrthographicMax.X, vLightCameraOrthographicMin.Y, vLightCameraOrthographicMax.Y, fNearPlane, fFarPlane);
+                cascade.Ortho = MathCompat.OrthoOffCenterLH(vLightCameraOrthographicMin.X, vLightCameraOrthographicMax.X, vLightCameraOrthographicMin.Y, vLightCameraOrthographicMax.Y, fNearPlane, fFarPlane);
 
                 cascade.ZNear = fNearPlane;
                 cascade.ZFar = fFarPlane;
@@ -333,7 +335,7 @@ namespace CodeWalker.Rendering
                 cascade.IntervalFar = fFrustumIntervalEnd;
 
                 cascade.Matrix = Matrix.Multiply(LightView, cascade.Ortho);
-                cascade.MatrixInv = Matrix.Invert(cascade.Matrix);
+                cascade.MatrixInv = MathCompat.Invert(cascade.Matrix);
                 cascade.WorldUnitsPerTexel = fWorldUnitsPerTexel;
                 cascade.WorldUnitsToCascadeUnits = 2.0f / fCascadeBound;
             }
@@ -369,8 +371,8 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.LightView = Matrix.Transpose(LightView);
             ShadowVars.Vars.LightDir = new Vector4(LightDirection, 0.0f);
 
-            Matrix dxmatTextureScale = Matrix.Scaling(0.5f, -0.5f, 1.0f);
-            Matrix dxmatTextureTranslation = Matrix.Translation(0.5f, 0.5f, 0.0f);
+            Matrix dxmatTextureScale = MathCompat.Scaling(0.5f, -0.5f, 1.0f);
+            Matrix dxmatTextureTranslation = MathCompat.Translation(0.5f, 0.5f, 0.0f);
             Matrix dxmatTextureST = Matrix.Multiply(dxmatTextureScale, dxmatTextureTranslation);
 
             for (int i = 0; i < CascadeCount; ++i)
@@ -471,7 +473,7 @@ namespace CodeWalker.Rendering
 
             Matrix matInverse;
 
-            Matrix.Invert(ref pProjection, out matInverse);
+            MathCompat.Invert(ref pProjection, out matInverse);
 
             // Compute the frustum corners in world space.
             Vector4[] Points = new Vector4[6];
@@ -944,7 +946,7 @@ namespace CodeWalker.Rendering
         public Matrix Ortho { get; set; }
         public Matrix Matrix { get; set; }
         public Matrix MatrixInv { get; set; }
-        public ViewportF DepthRenderVP { get; set; }
+        public Vortice.Mathematics.Viewport DepthRenderVP { get; set; }
         public float WorldUnitsPerTexel { get; set; } //updated each frame for culling
         public float WorldUnitsToCascadeUnits { get; set; }
     }

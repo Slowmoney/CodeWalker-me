@@ -5,11 +5,12 @@ using System.Text;
 using System.Threading.Tasks;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
-using Color = SharpDX.Color;
+using Color = CodeWalker.Mathematics.Color;
 using MapFlags = Vortice.Direct3D11.MapFlags;
 using System.Threading;
 using System.Windows.Forms;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D;
 
 namespace CodeWalker.Rendering
@@ -37,7 +38,7 @@ namespace CodeWalker.Rendering
         public int multisamplequality { get; private set; } = 0; //should be a setting...
         public Color clearcolour { get; private set; } = new Color(0.2f, 0.4f, 0.6f, 1.0f); //gross
         private System.Drawing.Size beginSize;
-        private ViewportF Viewport;
+        private Vortice.Mathematics.Viewport Viewport;
         private bool autoStartLoop = false;
 
         private static Control SurfaceOf(DXForm f) { return (f as IDXHost)?.RenderControl ?? f.Form; }

@@ -1,5 +1,6 @@
 using CodeWalker.Rendering.Ray;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 
 namespace RenderLookTests

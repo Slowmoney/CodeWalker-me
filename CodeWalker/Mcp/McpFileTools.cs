@@ -99,7 +99,7 @@ namespace CodeWalker.Mcp
 
         private static string Num(float f) { return f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); }
 
-        private static string V3(SharpDX.Vector3 v) { return Num(v.X) + ", " + Num(v.Y) + ", " + Num(v.Z); }
+        private static string V3(System.Numerics.Vector3 v) { return Num(v.X) + ", " + Num(v.Y) + ", " + Num(v.Z); }
 
         private static string RequirePath(McpArgs a)
         {

@@ -9,7 +9,8 @@ using System.Windows.Forms;
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.World;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using Vortice.Direct3D11;
 using WeifenLuo.WinFormsUI.Docking;
 using Point = System.Drawing.Point;
@@ -454,7 +455,7 @@ namespace CodeWalker.Studio
 
             camera.FollowEntity = camEntity;
             camEntity.Position = Vector3.Zero;
-            camEntity.Orientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+            camEntity.Orientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
             camera.TargetDistance = 6.0f; camera.CurrentDistance = 6.0f;
             camera.TargetRotation.Y = 0.2f; camera.CurrentRotation.Y = 0.2f;
             camera.TargetRotation.X = 0.75f * (float)Math.PI; camera.CurrentRotation.X = 0.75f * (float)Math.PI;
@@ -798,7 +799,7 @@ namespace CodeWalker.Studio
                     orbitFocus = camEntity.Position;
                     orbitDistance = camera.TargetDistance;
                     var eye = camera.Position;
-                    if (eye == Vector3.Zero) eye = orbitFocus - camera.ViewDirection * orbitDistance;
+                    if (MathCompat.NearEqual(eye, Vector3.Zero)) eye = orbitFocus - camera.ViewDirection * orbitDistance;
                     camEntity.Position = eye;
                     camera.TargetDistance = 0.01f; camera.CurrentDistance = 0.01f;
                 }

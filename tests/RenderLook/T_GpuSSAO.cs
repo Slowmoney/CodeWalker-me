@@ -1,5 +1,7 @@
 using CodeWalker.Rendering;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -22,10 +24,10 @@ namespace RenderLookTests
         /// <summary>A camera at the origin looking along +Y and down; depth and normals of the given planes (nearest hit wins).</summary>
         static (float[] depth, float[] normals, Matrix viewProjInv, float projScale) MakeScene(params Vector4[] planes)
         {
-            var view = Matrix.LookAtLH(Vector3.Zero, new Vector3(0, 1, -0.35f), Vector3.UnitZ);
-            var proj = Matrix.PerspectiveFovLH((float)Math.PI / 3, (float)AoW / AoH, 0.1f, 1000.0f);
+            var view = MathCompat.MatrixLookAtLH(Vector3.Zero, new Vector3(0, 1, -0.35f), Vector3.UnitZ);
+            var proj = MathCompat.PerspectiveFovLH((float)Math.PI / 3, (float)AoW / AoH, 0.1f, 1000.0f);
             var vp = view * proj;
-            var vpi = Matrix.Invert(vp);
+            var vpi = MathCompat.Invert(vp);
             var depth = new float[AoW * AoH];
             var normals = new float[AoW * AoH * 4];
             for (int y = 0; y < AoH; y++)
@@ -33,21 +35,21 @@ namespace RenderLookTests
                 for (int x = 0; x < AoW; x++)
                 {
                     float nx = (x + 0.5f) / AoW * 2 - 1, ny = 1 - (y + 0.5f) / AoH * 2;
-                    var a = Vector4.Transform(new Vector4(nx, ny, 0, 1), vpi); var p0 = new Vector3(a.X, a.Y, a.Z) / a.W;
-                    var b = Vector4.Transform(new Vector4(nx, ny, 1, 1), vpi); var p1 = new Vector3(b.X, b.Y, b.Z) / b.W;
-                    var dir = Vector3.Normalize(p1 - p0);
+                    var a = MathCompat.Transform(new Vector4(nx, ny, 0, 1), vpi); var p0 = new Vector3(a.X, a.Y, a.Z) / a.W;
+                    var b = MathCompat.Transform(new Vector4(nx, ny, 1, 1), vpi); var p1 = new Vector3(b.X, b.Y, b.Z) / b.W;
+                    var dir = MathCompat.Normalize(p1 - p0);
                     float best = float.MaxValue; Vector3 bn = Vector3.Zero;
                     foreach (var pl in planes) //plane: n.p + w = 0, n towards the camera
                     {
                         var n = new Vector3(pl.X, pl.Y, pl.Z);
-                        float dn = Vector3.Dot(n, dir);
+                        float dn = MathCompat.Dot(n, dir);
                         if (dn >= 0) continue;
-                        float t = -(Vector3.Dot(n, p0) + pl.W) / dn;
+                        float t = -(MathCompat.Dot(n, p0) + pl.W) / dn;
                         if ((t > 0) && (t < best)) { best = t; bn = n; }
                     }
                     int i = y * AoW + x;
                     if (best == float.MaxValue) { depth[i] = 0; continue; } //nothing: sky
-                    var c = Vector4.Transform(new Vector4(p0 + dir * best, 1), vp);
+                    var c = MathCompat.Transform(new Vector4(p0 + dir * best, 1), vp);
                     depth[i] = c.Z / c.W;
                     normals[i * 4] = bn.X * 0.5f + 0.5f; normals[i * 4 + 1] = bn.Y * 0.5f + 0.5f; normals[i * 4 + 2] = bn.Z * 0.5f + 0.5f; normals[i * 4 + 3] = 1;
                 }

@@ -7,7 +7,9 @@ using System.Text;
 using System.Threading.Tasks;
 using CodeWalker.World;
 using Vortice.Direct3D;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 
 namespace CodeWalker.Rendering
 {
@@ -290,20 +292,20 @@ namespace CodeWalker.Rendering
                         if (fragtransformid < fragtransforms.Length)
                         {
                             trans = fragtransforms[fragtransformid];
-                            trans.Row4 += fragoffset;
+                            trans.SetRow4(trans.Row4() + fragoffset);
                         }
                         else
                         { }
                     }
                     else if (!usepose) //when using the skeleton's matrices, they need to be transformed by parent
                     {
-                        trans.Column4 = Vector4.UnitW;
+                        trans.SetColumn4(Vector4.UnitW);
                         short[] pinds = skeleton.ParentIndices;
                         short parentind = ((pinds != null) && (boneidx < pinds.Length)) ? pinds[boneidx] : (short)-1;
                         while ((parentind >= 0) && (parentind < pinds.Length))
                         {
                             Matrix ptrans = (parentind < modeltransforms.Length) ? modeltransforms[parentind] : Matrix.Identity;
-                            ptrans.Column4 = Vector4.UnitW;
+                            ptrans.SetColumn4(Vector4.UnitW);
                             trans = Matrix.Multiply(trans, ptrans);
                             parentind = ((pinds != null) && (parentind < pinds.Length)) ? pinds[parentind] : (short)-1;
                         }
@@ -646,7 +648,7 @@ namespace CodeWalker.Rendering
                     case 25://face stuff
                         v = anim.EvaluateVector4(frame, i, interpolate); //vector3 roll/pitch/yaw
                         var mult = -0.314159265f;
-                        q = Quaternion.RotationYawPitchRoll(v.Z * mult, v.Y * mult, v.X * mult);
+                        q = MathCompat.RotationYawPitchRoll(v.Z * mult, v.Y * mult, v.X * mult);
                         bone.AnimRotation = bone.Rotation * q;
                         break;
                     case 26://face stuff
@@ -1268,7 +1270,7 @@ namespace CodeWalker.Rendering
         {
             if ((Key != null) && (Key.Data != null) && (Key.Data.FullData != null))
             {
-                using (var stream = DataStream.Create(Key.Data.FullData, true, false))
+                using (var stream = PinnedArray.Create(Key.Data.FullData))
                 {
 
                     var format = TextureFormats.GetDXGIFormat(Key.Format);
@@ -1406,7 +1408,7 @@ namespace CodeWalker.Rendering
             Colour = new Vector3(l.ColorR, l.ColorG, l.ColorB) * (2.0f * l.Intensity  / 255.0f);
             Direction = dir;
             TangentX = tan;
-            TangentY = Vector3.Normalize(Vector3.Cross(l.Direction, TangentX));
+            TangentY = MathCompat.Normalize(Vector3.Cross(l.Direction, TangentX));
             Type = l.Type;
             Intensity = l.Intensity;
             Falloff = l.Falloff;
@@ -2156,7 +2158,7 @@ namespace CodeWalker.Rendering
                         p1 = bgeom.GetVertex(ptri.vertIndex1);
                         p2 = bgeom.GetVertex(ptri.vertIndex2);
                         p3 = bgeom.GetVertex(ptri.vertIndex3);
-                        n1 = Vector3.Normalize(Vector3.Cross(p2 - p1, p3 - p1));
+                        n1 = MathCompat.Normalize(Vector3.Cross(p2 - p1, p3 - p1));
                         AddVertex(p1, n1, colour, rverts, ref curvert);
                         AddVertex(p2, n1, colour, rverts, ref curvert);
                         AddVertex(p3, n1, colour, rverts, ref curvert);
@@ -2173,10 +2175,10 @@ namespace CodeWalker.Rendering
                         p1 = bgeom.GetVertex(bcap.capsuleIndex1);
                         p2 = bgeom.GetVertex(bcap.capsuleIndex2);
                         a1 = p2 - p1;
-                        n1 = Vector3.Normalize(a1);
-                        p3 = Vector3.Normalize(n1.GetPerpVec());
-                        //p4 = Vector3.Normalize(Vector3.Cross(n1, p3));
-                        Quaternion q1 = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, p3, n1));
+                        n1 = MathCompat.Normalize(a1);
+                        p3 = MathCompat.Normalize(n1.GetPerpVec());
+                        //p4 = MathCompat.Normalize(Vector3.Cross(n1, p3));
+                        Quaternion q1 = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, p3, n1));
                         rcapsules[curcapsule].Point1 = p1;
                         rcapsules[curcapsule].Orientation = q1;
                         rcapsules[curcapsule].Length = a1.Length();
@@ -2206,10 +2208,10 @@ namespace CodeWalker.Rendering
                         p1 = bgeom.GetVertex(pcyl.cylinderIndex1);
                         p2 = bgeom.GetVertex(pcyl.cylinderIndex2);
                         a1 = p2 - p1;
-                        n1 = Vector3.Normalize(a1);
-                        p3 = Vector3.Normalize(n1.GetPerpVec());
-                        //p4 = Vector3.Normalize(Vector3.Cross(n1, p3));
-                        Quaternion q2 = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, p3, n1));
+                        n1 = MathCompat.Normalize(a1);
+                        p3 = MathCompat.Normalize(n1.GetPerpVec());
+                        //p4 = MathCompat.Normalize(Vector3.Cross(n1, p3));
+                        Quaternion q2 = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, p3, n1));
                         rcylinders[curcylinder].Point1 = p1;
                         rcylinders[curcylinder].Orientation = q2;
                         rcylinders[curcylinder].Length = a1.Length();
@@ -2240,13 +2242,13 @@ namespace CodeWalker.Rendering
         public void Init(BoundCapsule bcap, ref Matrix xform)
         {
             Matrix rmat = xform;
-            rmat.TranslationVector = Vector3.Zero;
+            rmat.Translation = Vector3.Zero;
 
             Bound = bcap;
             BBMin = bcap.BoxMin;
             BBMax = bcap.BoxMax;
-            BBOffset = xform.TranslationVector;
-            BBOrientation = Quaternion.RotationMatrix(rmat);
+            BBOffset = xform.Translation;
+            BBOrientation = MathCompat.RotationMatrix(rmat);
 
             var mat = (BoundsMaterialType)bcap.MaterialIndex;
             var colourf = BoundsMaterialTypes.GetMaterialColour(mat);
@@ -2256,7 +2258,7 @@ namespace CodeWalker.Rendering
 
             var rcap = new RenderableCapsule();
             rcap.Colour = colour;
-            rcap.Point1 = Vector3.TransformCoordinate(bcap.SphereCenter - new Vector3(0, extent, 0), xform);
+            rcap.Point1 = MathCompat.TransformCoordinate(bcap.SphereCenter - new Vector3(0, extent, 0), xform);
             rcap.Orientation = BBOrientation;
             rcap.Length = extent * 2.0f;
             rcap.Radius = bcap.Margin;
@@ -2270,7 +2272,7 @@ namespace CodeWalker.Rendering
             Bound = bsph;
             BBMin = bsph.BoxMin;
             BBMax = bsph.BoxMax;
-            BBOffset = xform.TranslationVector;
+            BBOffset = xform.Translation;
 
             var mat = (BoundsMaterialType)bsph.MaterialIndex;
             var colourf = BoundsMaterialTypes.GetMaterialColour(mat);
@@ -2278,7 +2280,7 @@ namespace CodeWalker.Rendering
 
             var rsph = new RenderableSphere();
             rsph.Colour = colour;
-            rsph.Center = Vector3.TransformCoordinate(bsph.SphereCenter, xform);
+            rsph.Center = MathCompat.TransformCoordinate(bsph.SphereCenter, xform);
             rsph.Radius = bsph.SphereRadius;
 
             Spheres = new[] { rsph };
@@ -2288,13 +2290,13 @@ namespace CodeWalker.Rendering
         public void Init(BoundBox bbox, ref Matrix xform)
         {
             Matrix rmat = xform;
-            rmat.TranslationVector = Vector3.Zero;
+            rmat.Translation = Vector3.Zero;
 
             Bound = bbox;
             BBMin = bbox.BoxMin;
             BBMax = bbox.BoxMax;
-            BBOffset = xform.TranslationVector;
-            BBOrientation = Quaternion.RotationMatrix(rmat);
+            BBOffset = xform.Translation;
+            BBOrientation = MathCompat.RotationMatrix(rmat);
 
             var mat = (BoundsMaterialType)bbox.MaterialIndex;
             var colourf = BoundsMaterialTypes.GetMaterialColour(mat);
@@ -2304,10 +2306,10 @@ namespace CodeWalker.Rendering
 
             var rbox = new RenderableBox();
             rbox.Colour = colour;
-            rbox.Corner = Vector3.TransformCoordinate(bbox.BoxMin, xform);
-            rbox.Edge1 = Vector3.TransformNormal(new Vector3(extent.X, 0, 0), xform);
-            rbox.Edge2 = Vector3.TransformNormal(new Vector3(0, extent.Y, 0), xform);
-            rbox.Edge3 = Vector3.TransformNormal(new Vector3(0, 0, extent.Z), xform);
+            rbox.Corner = MathCompat.TransformCoordinate(bbox.BoxMin, xform);
+            rbox.Edge1 = MathCompat.TransformNormal(new Vector3(extent.X, 0, 0), xform);
+            rbox.Edge2 = MathCompat.TransformNormal(new Vector3(0, extent.Y, 0), xform);
+            rbox.Edge3 = MathCompat.TransformNormal(new Vector3(0, 0, extent.Z), xform);
 
             Boxes = new[] { rbox };
 
@@ -2316,13 +2318,13 @@ namespace CodeWalker.Rendering
         public void Init(BoundCylinder bcyl, ref Matrix xform)
         {
             Matrix rmat = xform;
-            rmat.TranslationVector = Vector3.Zero;
+            rmat.Translation = Vector3.Zero;
 
             Bound = bcyl;
             BBMin = bcyl.BoxMin;
             BBMax = bcyl.BoxMax;
-            BBOffset = xform.TranslationVector;
-            BBOrientation = Quaternion.RotationMatrix(rmat);
+            BBOffset = xform.Translation;
+            BBOrientation = MathCompat.RotationMatrix(rmat);
 
             var mat = (BoundsMaterialType)bcyl.MaterialIndex;
             var colourf = BoundsMaterialTypes.GetMaterialColour(mat);
@@ -2334,7 +2336,7 @@ namespace CodeWalker.Rendering
 
             var rcyl = new RenderableCylinder();
             rcyl.Colour = colour;
-            rcyl.Point1 = Vector3.TransformCoordinate(bcyl.SphereCenter - new Vector3(0, length * 0.5f, 0), xform);
+            rcyl.Point1 = MathCompat.TransformCoordinate(bcyl.SphereCenter - new Vector3(0, length * 0.5f, 0), xform);
             rcyl.Orientation = BBOrientation;
             rcyl.Length = length;
             rcyl.Radius = radius;
@@ -2346,13 +2348,13 @@ namespace CodeWalker.Rendering
         public void Init(BoundDisc bdisc, ref Matrix xform)
         {
             Matrix rmat = xform;
-            rmat.TranslationVector = Vector3.Zero;
+            rmat.Translation = Vector3.Zero;
 
             Bound = bdisc;
             BBMin = bdisc.BoxMin;
             BBMax = bdisc.BoxMax;
-            BBOffset = xform.TranslationVector;
-            BBOrientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ) * Quaternion.RotationMatrix(rmat);
+            BBOffset = xform.Translation;
+            BBOrientation = MathCompat.LookAtLH(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ) * MathCompat.RotationMatrix(rmat);
 
             var mat = (BoundsMaterialType)bdisc.MaterialIndex;
             var colourf = BoundsMaterialTypes.GetMaterialColour(mat);
@@ -2360,7 +2362,7 @@ namespace CodeWalker.Rendering
 
             var rcyl = new RenderableCylinder();
             rcyl.Colour = colour;
-            rcyl.Point1 = Vector3.TransformCoordinate(bdisc.SphereCenter - new Vector3(bdisc.Margin, 0, 0), xform);
+            rcyl.Point1 = MathCompat.TransformCoordinate(bdisc.SphereCenter - new Vector3(bdisc.Margin, 0, 0), xform);
             rcyl.Orientation = BBOrientation;
             rcyl.Length = bdisc.Margin * 2.0f;
             rcyl.Radius = bdisc.SphereRadius;

@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1206,7 +1207,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return base.ToString() + "  -  " + Value;
+            return base.ToString() + "  -  " + MathCompat.ToText(Value);
         }
     }
     [TC(typeof(EXP))] public class ExpressionInstrSpring : ExpressionInstrBase
@@ -1339,7 +1340,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return base.ToString() + "  -  " + Offset + "   -   " + LookAtAxis + ", " + UpAxis + ", " + Origin;
+            return base.ToString() + "  -  " + MathCompat.ToText(Offset) + "   -   " + LookAtAxis + ", " + UpAxis + ", " + Origin;
         }
     }
 
@@ -1540,34 +1541,34 @@ namespace CodeWalker.GameFiles
 
         public bool Compare(ExpressionSpringDescription o)
         {
-            if (o.Vector01 !=  Vector01) return false;
+            if (!MathCompat.NearEqual(o.Vector01, Vector01)) return false;
             if (o.Ushort01a != Ushort01a) return false;
             if (o.Ushort01b != Ushort01b) return false;
-            if (o.Vector02 !=  Vector02) return false;
+            if (!MathCompat.NearEqual(o.Vector02, Vector02)) return false;
             if (o.Ushort02a != Ushort02a) return false;
             if (o.Ushort02b != Ushort02b) return false;
-            if (o.Vector03 !=  Vector03) return false;
+            if (!MathCompat.NearEqual(o.Vector03, Vector03)) return false;
             if (o.Ushort03a != Ushort03a) return false;
             if (o.Ushort03b != Ushort03b) return false;
-            if (o.Vector04 !=  Vector04) return false;
+            if (!MathCompat.NearEqual(o.Vector04, Vector04)) return false;
             if (o.Ushort04a != Ushort04a) return false;
             if (o.Ushort04b != Ushort04b) return false;
-            if (o.Vector05 !=  Vector05) return false;
+            if (!MathCompat.NearEqual(o.Vector05, Vector05)) return false;
             if (o.Ushort05a != Ushort05a) return false;
             if (o.Ushort05b != Ushort05b) return false;
-            if (o.Vector06 !=  Vector06) return false;
+            if (!MathCompat.NearEqual(o.Vector06, Vector06)) return false;
             if (o.Ushort06a != Ushort06a) return false;
             if (o.Ushort06b != Ushort06b) return false;
-            if (o.Vector07 !=  Vector07) return false;
+            if (!MathCompat.NearEqual(o.Vector07, Vector07)) return false;
             if (o.Ushort07a != Ushort07a) return false;
             if (o.Ushort07b != Ushort07b) return false;
-            if (o.Vector08 !=  Vector08) return false;
+            if (!MathCompat.NearEqual(o.Vector08, Vector08)) return false;
             if (o.Ushort08a != Ushort08a) return false;
             if (o.Ushort08b != Ushort08b) return false;
-            if (o.Vector09 !=  Vector09) return false;
+            if (!MathCompat.NearEqual(o.Vector09, Vector09)) return false;
             if (o.Ushort09a != Ushort09a) return false;
             if (o.Ushort09b != Ushort09b) return false;
-            if (o.Gravity != Gravity) return false;
+            if (!MathCompat.NearEqual(o.Gravity, Gravity)) return false;
             if (o.BoneId != BoneId) return false;
             if (o.Ushort10b != Ushort10b) return false;
             return true;

@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -989,7 +990,7 @@ namespace CodeWalker.World
                                 float erem = elapsed * trem;
                                 float drem = vl * erem;
                                 Vector3 hitn = coll.SphereHit.Normal;
-                                Vector3 bdir = Vector3.Reflect(coll.HitVelDir, hitn);
+                                Vector3 bdir = MathCompat.Reflect(coll.HitVelDir, hitn);
                                 Vector3 newvel = bdir * (vl * 0.5f); //restitution/bouncyness
                                 e.Velocity = newvel;
 
@@ -1060,7 +1061,7 @@ namespace CodeWalker.World
             Vector3 disp = e.Velocity * elapsed;
             float absdisp = disp.Length();
 
-            r.HitVelDir = Vector3.Normalize(disp);
+            r.HitVelDir = MathCompat.Normalize(disp);
             r.HitPos = pos + disp;
             r.HitVel = e.Velocity;
             r.HitT = 1.0f;
@@ -1225,8 +1226,8 @@ namespace CodeWalker.World
             if (BoundsStore == null) return;
             float dist = 50.0f * gridrange;
             var pos = cam.Position;
-            var min = pos - dist;
-            var max = pos + dist;
+            var min = pos - new Vector3(dist);
+            var max = pos + new Vector3(dist);
             var items = BoundsStore.GetItems(ref min, ref max, layers);
             boundslist.AddRange(items);
         }
@@ -1404,7 +1405,7 @@ namespace CodeWalker.World
             if (drawable != null)
             {
                 var eori = ent.Orientation;
-                var eorinv = Quaternion.Invert(ent.Orientation);
+                var eorinv = MathCompat.Invert(ent.Orientation);
                 var eray = new Ray();
                 eray.Position = eorinv.Multiply(ray.Position - ent.Position);
                 eray.Direction = eorinv.Multiply(ray.Direction);
@@ -1460,7 +1461,7 @@ namespace CodeWalker.World
             { return res; }
 
             var iori = mlo.Orientation;
-            var iorinv = Quaternion.Invert(mlo.Orientation);
+            var iorinv = MathCompat.Invert(mlo.Orientation);
             var iray = new Ray();
             iray.Position = iorinv.Multiply(ray.Position - mlo.Position);
             iray.Direction = iorinv.Multiply(ray.Direction);
@@ -1547,8 +1548,8 @@ namespace CodeWalker.World
             var res = new SpaceSphereIntersectResult();
             if (GameFileCache == null) return res;
             bool testcomplete = true;
-            Vector3 sphmin = sph.Center - sph.Radius;
-            Vector3 sphmax = sph.Center + sph.Radius;
+            Vector3 sphmin = sph.Center - new Vector3(sph.Radius);
+            Vector3 sphmax = sph.Center + new Vector3(sph.Radius);
             var box = new BoundingBox();
 
             if ((BoundsStore == null) || (MapDataStore == null)) return res;
@@ -1644,7 +1645,7 @@ namespace CodeWalker.World
             if (drawable != null)
             {
                 var eori = ent.Orientation;
-                var eorinv = Quaternion.Invert(ent.Orientation);
+                var eorinv = MathCompat.Invert(ent.Orientation);
                 var esph = sph;
                 esph.Center = eorinv.Multiply(sph.Center - ent.Position);
 
@@ -1694,7 +1695,7 @@ namespace CodeWalker.World
             { return res; }
 
             var iori = mlo.Orientation;
-            var iorinv = Quaternion.Invert(mlo.Orientation);
+            var iorinv = MathCompat.Invert(mlo.Orientation);
             var isph = sph;
             isph.Center = iorinv.Multiply(sph.Center - mlo.Position);
 
@@ -1860,8 +1861,8 @@ namespace CodeWalker.World
             {
                 Items = new List<MapDataStoreNode>();
             }
-            BBMin = Vector3.Min(BBMin, item.streamingExtentsMin);
-            BBMax = Vector3.Max(BBMax, item.streamingExtentsMax);
+            BBMin = MathCompat.Min(BBMin, item.streamingExtentsMin);
+            BBMax = MathCompat.Max(BBMax, item.streamingExtentsMax);
             Items.Add(item);
         }
 
@@ -2068,8 +2069,8 @@ namespace CodeWalker.World
             {
                 Items = new List<BoundsStoreItem>();
             }
-            BBMin = Vector3.Min(BBMin, item.Min);
-            BBMax = Vector3.Max(BBMax, item.Max);
+            BBMin = MathCompat.Min(BBMin, item.Min);
+            BBMax = MathCompat.Max(BBMax, item.Max);
             Items.Add(item);
         }
 

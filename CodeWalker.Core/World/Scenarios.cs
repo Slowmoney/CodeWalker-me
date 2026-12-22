@@ -4,7 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System.Xml;
 using System.ComponentModel;
 
@@ -1059,8 +1060,8 @@ namespace CodeWalker.World
                 foreach (var point in points)
                 {
                     var pos = point.Position;
-                    vmin = Vector3.Min(vmin, pos);
-                    vmax = Vector3.Max(vmax, pos);
+                    vmin = MathCompat.Min(vmin, pos);
+                    vmax = MathCompat.Max(vmax, pos);
                 }
             }
             else

@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -157,8 +158,8 @@ namespace CodeWalker.GameFiles
                     cell.Index = i;
                     cell.CellX = x;
                     cell.CellY = y;
-                    cell.CellMin = new Vector2(x, y) * CellSize - 8192.0f;
-                    cell.CellMax = cell.CellMin + CellSize;
+                    cell.CellMin = new Vector2(x, y) * CellSize - new Vector2(8192.0f);
+                    cell.CellMax = cell.CellMin + new Vector2(CellSize);
                     var pc1 = PathCounts1[i];
                     if (pc1 > 0)
                     {
@@ -219,7 +220,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return Vector.ToString();
+            return MathCompat.ToText(Vector);
         }
     }
 
@@ -319,7 +320,7 @@ namespace CodeWalker.GameFiles
         {
             return Index.ToString() + " (" + CellX.ToString() + ", " + CellY.ToString() + ") - " +
                 (Paths1?.Length ?? 0).ToString() + ", " + (Paths2?.Length ?? 0).ToString() + " - (" +
-                CellMin.ToString() + " - " + CellMax.ToString() + ")";
+                MathCompat.ToText(CellMin) + " - " + MathCompat.ToText(CellMax) + ")";
         }
     }
 

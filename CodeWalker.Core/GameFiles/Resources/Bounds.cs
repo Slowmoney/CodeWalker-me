@@ -23,7 +23,9 @@
 //shamelessly stolen and mangled
 
 
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -244,28 +246,28 @@ namespace CodeWalker.GameFiles
         {
             get
             {
-                return Transform.ScaleVector;
+                return Transform.ScaleVector();
             }
             set
             {
                 var m = Transform;
-                m.ScaleVector = value;
+                m.SetScaleVector(value);
                 Transform = m;
-                TransformInv = Matrix.Invert(m);
+                TransformInv = MathCompat.Invert(m);
             }
         }
         public virtual Vector3 Position
         {
             get
             {
-                return Transform.TranslationVector;
+                return Transform.Translation;
             }
             set
             {
                 var m = Transform;
-                m.TranslationVector = value;
+                m.Translation = value;
                 Transform = m;
-                TransformInv = Matrix.Invert(m);
+                TransformInv = MathCompat.Invert(m);
             }
         }
         public virtual Quaternion Orientation
@@ -277,10 +279,10 @@ namespace CodeWalker.GameFiles
             set
             {
                 var m = value.ToMatrix();
-                m.TranslationVector = Transform.TranslationVector;
-                m.ScaleVector = Transform.ScaleVector;
+                m.Translation = Transform.Translation;
+                m.SetScaleVector(Transform.ScaleVector());
                 Transform = m;
-                TransformInv = Matrix.Invert(m);
+                TransformInv = MathCompat.Invert(m);
             }
         }
 
@@ -466,8 +468,8 @@ namespace CodeWalker.GameFiles
             Unknown_3Ch = (byte)Xml.GetChildUIntAttribute(node, "UnkType", "value");
             if (Parent != null)
             {
-                Transform = new Matrix(Xml.GetChildRawFloatArray(node, "CompositeTransform"));
-                TransformInv = Matrix.Invert(Transform);
+                Transform = MathCompat.MatrixFromArray(Xml.GetChildRawFloatArray(node, "CompositeTransform"));
+                TransformInv = MathCompat.Invert(Transform);
                 if (!Parent.OwnerIsFragment)
                 {
                     var f = new BoundCompositeChildrenFlags();
@@ -578,7 +580,7 @@ namespace CodeWalker.GameFiles
             if (sph.Intersects(ref bsph))
             {
                 res.Hit = true;
-                res.Normal = Vector3.Normalize(sph.Center - SphereCenter);
+                res.Normal = MathCompat.Normalize(sph.Center - SphereCenter);
             }
             return res;
         }
@@ -595,7 +597,7 @@ namespace CodeWalker.GameFiles
                 res.HitDist = testdist;
                 res.HitBounds = this;
                 res.Position = ray.Position + ray.Direction * testdist;
-                res.Normal = Vector3.Normalize(res.Position - SphereCenter);
+                res.Normal = MathCompat.Normalize(res.Position - SphereCenter);
                 res.Material.Type = MaterialIndex;
             }
             return res;
@@ -688,8 +690,8 @@ namespace CodeWalker.GameFiles
             var bbox = new BoundingBox(BoxMin, BoxMax);
             if (sph.Intersects(ref bbox))
             {
-                var sphmin = sph.Center - sph.Radius;
-                var sphmax = sph.Center + sph.Radius;
+                var sphmin = sph.Center - new Vector3(sph.Radius);
+                var sphmax = sph.Center + new Vector3(sph.Radius);
                 var n = Vector3.Zero;
                 float eps = sph.Radius * 0.8f;
                 if (Math.Abs(sphmax.X - BoxMin.X) < eps) n -= Vector3.UnitX;
@@ -700,7 +702,7 @@ namespace CodeWalker.GameFiles
                 else if (Math.Abs(sphmin.Z - BoxMax.Z) < eps) n += Vector3.UnitZ;
                 else
                 { n = Vector3.UnitZ; } //ray starts inside the box...
-                res.Normal = Vector3.Normalize(n);
+                res.Normal = MathCompat.Normalize(n);
                 res.Hit = true;
             }
             return res;
@@ -782,7 +784,7 @@ namespace CodeWalker.GameFiles
             if (sph.Intersects(ref bsph))
             {
                 res.Hit = true;
-                res.Normal = Vector3.Normalize(sph.Center - SphereCenter);
+                res.Normal = MathCompat.Normalize(sph.Center - SphereCenter);
             }
             return res;
         }
@@ -1421,13 +1423,13 @@ namespace CodeWalker.GameFiles
         public Vector3 GetVertexPos(int index)
         {
             var v = GetVertex(index) + CenterGeom;
-            return Vector3.Transform(v, Transform).XYZ();
+            return MathCompat.Transform(v, Transform).XYZ();
         }
         public void SetVertexPos(int index, Vector3 v)
         {
             if ((index >= 0) && (index < Vertices.Length))
             {
-                var t = Vector3.Transform(v, TransformInv).XYZ() - CenterGeom;
+                var t = MathCompat.Transform(v, TransformInv).XYZ() - CenterGeom;
                 Vertices[index] = t;
             }
         }
@@ -1509,14 +1511,14 @@ namespace CodeWalker.GameFiles
                         p2 = GetVertexPos(ptri.vertIndex2);
                         p3 = GetVertexPos(ptri.vertIndex3);
                         polyhit = sph.Intersects(ref p1, ref p2, ref p3);
-                        if (polyhit) n1 = Vector3.Normalize(Vector3.Cross(p2 - p1, p3 - p1));
+                        if (polyhit) n1 = MathCompat.Normalize(Vector3.Cross(p2 - p1, p3 - p1));
                         break;
                     case BoundPolygonType.Sphere:
                         var psph = polygon as BoundPolygonSphere;
                         tsph.Center = GetVertexPos(psph.sphereIndex);
                         tsph.Radius = psph.sphereRadius;
                         polyhit = sph.Intersects(ref tsph);
-                        if (polyhit) n1 = Vector3.Normalize(sph.Center - tsph.Center);
+                        if (polyhit) n1 = MathCompat.Normalize(sph.Center - tsph.Center);
                         break;
                     case BoundPolygonType.Capsule:
                         var pcap = polygon as BoundPolygonCapsule;
@@ -1550,8 +1552,8 @@ namespace CodeWalker.GameFiles
                         polyhit = spht.Intersects(ref box);
                         if (polyhit)
                         {
-                            Vector3 smin = spht.Center - spht.Radius;
-                            Vector3 smax = spht.Center + spht.Radius;
+                            Vector3 smin = spht.Center - new Vector3(spht.Radius);
+                            Vector3 smax = spht.Center + new Vector3(spht.Radius);
                             float eps = spht.Radius * 0.8f;
                             n1 = Vector3.Zero;
                             if (Math.Abs(smax.X) < eps) n1 -= m1;
@@ -1616,14 +1618,14 @@ namespace CodeWalker.GameFiles
                         p2 = GetVertexPos(ptri.vertIndex2);
                         p3 = GetVertexPos(ptri.vertIndex3);
                         polyhit = ray.Intersects(ref p1, ref p2, ref p3, out polyhittestdist);
-                        if (polyhit) n1 = Vector3.Normalize(Vector3.Cross(p2 - p1, p3 - p1));
+                        if (polyhit) n1 = MathCompat.Normalize(Vector3.Cross(p2 - p1, p3 - p1));
                         break;
                     case BoundPolygonType.Sphere:
                         var psph = polygon as BoundPolygonSphere;
                         tsph.Center = GetVertexPos(psph.sphereIndex);
                         tsph.Radius = psph.sphereRadius;
                         polyhit = ray.Intersects(ref tsph, out polyhittestdist);
-                        if (polyhit) n1 = Vector3.Normalize((ray.Position + ray.Direction * polyhittestdist) - tsph.Center);
+                        if (polyhit) n1 = MathCompat.Normalize((ray.Position + ray.Direction * polyhittestdist) - tsph.Center);
                         break;
                     case BoundPolygonType.Capsule:
                         var pcap = polygon as BoundPolygonCapsule;
@@ -1823,7 +1825,7 @@ namespace CodeWalker.GameFiles
             VerticesShrunk = null;
             if (Type != BoundsType.Geometry) return;//don't use VerticesShrunk for BoundBVH
             if (Vertices == null) return;//must have existing vertices for this!
-            var size = Vector3.Abs(BoxMax - BoxMin) * 0.5f;
+            var size = MathCompat.Abs(BoxMax - BoxMin) * 0.5f;
             var margin = Math.Min(Math.Min(Math.Min(Margin, size.X), size.Y), size.Z);
             while (margin > 1e-6f)
             {
@@ -1844,14 +1846,14 @@ namespace CodeWalker.GameFiles
             margin = Math.Max(margin, 0.025f);
             //Margin = margin;//should we actually update this here?
 
-            var shrunkMin = BoxMin + margin - CenterGeom;
-            var shrunkMax = BoxMax - margin - CenterGeom;
+            var shrunkMin = BoxMin + new Vector3(margin) - CenterGeom;
+            var shrunkMax = BoxMax - new Vector3(margin) - CenterGeom;
             for (int i = 0; i < VerticesShrunk.Length; i++)//make sure the shrunk vertices fit in the box. (usually shouldn't do anything)
             {
                 var vertex = VerticesShrunk[i];
-                vertex = Vector3.Min(vertex, shrunkMax);
-                vertex = Vector3.Max(vertex, shrunkMin);
-                if (VerticesShrunk[i] != vertex)
+                vertex = MathCompat.Min(vertex, shrunkMax);
+                vertex = MathCompat.Max(vertex, shrunkMin);
+                if (!MathCompat.NearEqual(VerticesShrunk[i], vertex))
                 {
                     VerticesShrunk[i] = vertex;
                 }
@@ -1876,7 +1878,7 @@ namespace CodeWalker.GameFiles
                 var v1 = Vertices[vi1];//test against non-shrunk triangle
                 var v2 = Vertices[vi2];
                 var v3 = Vertices[vi3];
-                polyNormals[polyIndex] = Vector3.Normalize(Vector3.Cross(v3 - v2, v1 - v2));
+                polyNormals[polyIndex] = MathCompat.Normalize(Vector3.Cross(v3 - v2, v1 - v2));
             }
 
             var normals = new Vector3[64];//first is current poly normal, and remaining are neighbours (assumes 63 neighbours is enough!) 
@@ -1939,7 +1941,7 @@ namespace CodeWalker.GameFiles
                         if (newNeighbour == polyIndex) break; //check the circle is closed and iterated all neighbours
                         if (neighbourCount >= 63) break;//too many neighbours! possibly a mesh error
                     }
-                    averageNormal = Vector3.Normalize(averageNormal);
+                    averageNormal = MathCompat.Normalize(averageNormal);
 
                     if (normalCount == 1)
                     {
@@ -2079,7 +2081,7 @@ namespace CodeWalker.GameFiles
 
             for (int i = 0; i < vertNormals.Length; i++)
             {
-                if (vertNormals[i].IsZero) { continue; }
+                if (MathCompat.IsZero(vertNormals[i])) { continue; }
 
                 vertNormals[i].Normalize();
             }
@@ -2096,22 +2098,22 @@ namespace CodeWalker.GameFiles
             {
                 foreach (var v in Vertices)
                 {
-                    min = Vector3.Min(min, v);
-                    max = Vector3.Max(max, v);
+                    min = MathCompat.Min(min, v);
+                    max = MathCompat.Max(max, v);
                 }
             }
             if (VerticesShrunk != null)//this shouldn't be needed
             {
                 foreach (var v in VerticesShrunk)
                 {
-                    min = Vector3.Min(min, v);
-                    max = Vector3.Max(max, v);
+                    min = MathCompat.Min(min, v);
+                    max = MathCompat.Max(max, v);
                 }
             }
             if (min.X == float.MaxValue) min = Vector3.Zero;
             if (max.X == float.MinValue) max = Vector3.Zero;
-            BoxMin = min - Margin;
-            BoxMax = max + Margin;
+            BoxMin = min - new Vector3(Margin);
+            BoxMax = max + new Vector3(Margin);
         }
 
         public void CalculateQuantum()
@@ -2125,19 +2127,19 @@ namespace CodeWalker.GameFiles
             //{
             //    foreach (var v in Vertices)
             //    {
-            //        min = Vector3.Min(min, v);
-            //        max = Vector3.Max(max, v);
+            //        min = MathCompat.Min(min, v);
+            //        max = MathCompat.Max(max, v);
             //    }
             //}
             //if (VerticesShrunk != null)
             //{
             //    foreach (var v in VerticesShrunk)
             //    {
-            //        min = Vector3.Min(min, v);
-            //        max = Vector3.Max(max, v);
+            //        min = MathCompat.Min(min, v);
+            //        max = MathCompat.Max(max, v);
             //    }
             //}
-            //var maxsiz = Vector3.Max(min.Abs(), max.Abs());
+            //var maxsiz = MathCompat.Max(min.Abs(), max.Abs());
             //var q = (maxsiz+Margin) / 32767.0f;
             //Quantum = q;
         }
@@ -2917,7 +2919,7 @@ namespace CodeWalker.GameFiles
 
                         var xform = ((childTransforms != null) && (i < childTransforms.Length)) ? childTransforms[i].ToMatrix() : Matrix.Identity;
                         child.Transform = xform;
-                        child.TransformInv = Matrix.Invert(xform);
+                        child.TransformInv = MathCompat.Invert(xform);
                         child.CompositeFlags1 = ((ChildrenFlags1 != null) && (i < ChildrenFlags1.Length)) ? ChildrenFlags1[i] : new BoundCompositeChildrenFlags();
                         child.CompositeFlags2 = ((ChildrenFlags2 != null) && (i < ChildrenFlags2.Length)) ? ChildrenFlags2[i] : new BoundCompositeChildrenFlags();
 
@@ -3538,14 +3540,14 @@ namespace CodeWalker.GameFiles
         {
             get
             {
-                return Vector3.Min(Vector3.Min(Vertex1, Vertex2), Vertex3);
+                return MathCompat.Min(MathCompat.Min(Vertex1, Vertex2), Vertex3);
             }
         }
         public override Vector3 BoxMax
         {
             get
             {
-                return Vector3.Max(Vector3.Max(Vertex1, Vertex2), Vertex3);
+                return MathCompat.Max(MathCompat.Max(Vertex1, Vertex2), Vertex3);
             }
         }
         public override Vector3 Scale
@@ -3564,7 +3566,7 @@ namespace CodeWalker.GameFiles
                 var cen = (v1 + v2 + v3) * (1.0f / 3.0f);
                 var trans = value / Scale;
                 var ori = Orientation;
-                var orinv = Quaternion.Invert(ori);
+                var orinv = MathCompat.Invert(ori);
                 Vertex1 = cen + ori.Multiply(trans * orinv.Multiply(v1 - cen));
                 Vertex2 = cen + ori.Multiply(trans * orinv.Multiply(v2 - cen));
                 Vertex3 = cen + ori.Multiply(trans * orinv.Multiply(v3 - cen));
@@ -3595,8 +3597,8 @@ namespace CodeWalker.GameFiles
                 var v3 = Vertex3;
                 var dir = v2 - v1;
                 var side = Vector3.Cross((v3 - v1), dir);
-                var up = Vector3.Normalize(Vector3.Cross(dir, side));
-                var ori = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, side, up));
+                var up = MathCompat.Normalize(Vector3.Cross(dir, side));
+                var ori = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, side, up));
                 OrientationCached = ori;
                 return ori;
             }
@@ -3606,7 +3608,7 @@ namespace CodeWalker.GameFiles
                 var v2 = Vertex2;
                 var v3 = Vertex3;
                 var cen = (v1 + v2 + v3) * (1.0f / 3.0f);
-                var trans = value * Quaternion.Invert(Orientation);
+                var trans = value * MathCompat.Invert(Orientation);
                 Vertex1 = cen + trans.Multiply(v1 - cen);
                 Vertex2 = cen + trans.Multiply(v2 - cen);
                 Vertex3 = cen + trans.Multiply(v3 - cen);
@@ -3772,14 +3774,14 @@ namespace CodeWalker.GameFiles
         {
             get
             {
-                return Position - sphereRadius;
+                return Position - new Vector3(sphereRadius);
             }
         }
         public override Vector3 BoxMax
         {
             get
             {
-                return Position + sphereRadius;
+                return Position + new Vector3(sphereRadius);
             }
         }
         public override Vector3 Scale
@@ -3900,14 +3902,14 @@ namespace CodeWalker.GameFiles
         {
             get
             {
-                return Vector3.Min(Vertex1, Vertex2) - capsuleRadius;
+                return MathCompat.Min(Vertex1, Vertex2) - new Vector3(capsuleRadius);
             }
         }
         public override Vector3 BoxMax
         {
             get
             {
-                return Vector3.Max(Vertex1, Vertex2) + capsuleRadius;
+                return MathCompat.Max(Vertex1, Vertex2) + new Vector3(capsuleRadius);
             }
         }
         public override Vector3 Scale
@@ -3925,7 +3927,7 @@ namespace CodeWalker.GameFiles
                 var cen = (v1 + v2) * 0.5f;
                 var trans = value / Scale;
                 var ori = Orientation;
-                var orinv = Quaternion.Invert(ori);
+                var orinv = MathCompat.Invert(ori);
                 Vertex1 = cen + ori.Multiply(trans * orinv.Multiply(v1 - cen));
                 Vertex2 = cen + ori.Multiply(trans * orinv.Multiply(v2 - cen));
                 capsuleRadius = trans.X * capsuleRadius;
@@ -3953,8 +3955,8 @@ namespace CodeWalker.GameFiles
                 var v1 = Vertex1;
                 var v2 = Vertex2;
                 var dir = v2 - v1;
-                var up = Vector3.Normalize(dir.GetPerpVec());
-                var ori = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, dir, up));
+                var up = MathCompat.Normalize(dir.GetPerpVec());
+                var ori = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, dir, up));
                 OrientationCached = ori;
                 return ori;
             }
@@ -3963,7 +3965,7 @@ namespace CodeWalker.GameFiles
                 var v1 = Vertex1;
                 var v2 = Vertex2;
                 var cen = (v1 + v2) * 0.5f;
-                var trans = value * Quaternion.Invert(Orientation);
+                var trans = value * MathCompat.Invert(Orientation);
                 Vertex1 = cen + trans.Multiply(v1 - cen);
                 Vertex2 = cen + trans.Multiply(v2 - cen);
                 OrientationCached = value;
@@ -4082,14 +4084,14 @@ namespace CodeWalker.GameFiles
         {
             get
             {
-                return Vector3.Min(Vector3.Min(Vector3.Min(Vertex1, Vertex2), Vertex3), Vertex4);
+                return MathCompat.Min(MathCompat.Min(MathCompat.Min(Vertex1, Vertex2), Vertex3), Vertex4);
             }
         }
         public override Vector3 BoxMax
         {
             get
             {
-                return Vector3.Max(Vector3.Max(Vector3.Max(Vertex1, Vertex2), Vertex3), Vertex4);
+                return MathCompat.Max(MathCompat.Max(MathCompat.Max(Vertex1, Vertex2), Vertex3), Vertex4);
             }
         }
         public override Vector3 Scale
@@ -4109,7 +4111,7 @@ namespace CodeWalker.GameFiles
                 var cen = (v1 + v2 + v3 + v4) * 0.25f;
                 var trans = value / Scale;
                 var ori = Orientation;
-                var orinv = Quaternion.Invert(ori);
+                var orinv = MathCompat.Invert(ori);
                 Vertex1 = cen + ori.Multiply(trans * orinv.Multiply(v1 - cen));
                 Vertex2 = cen + ori.Multiply(trans * orinv.Multiply(v2 - cen));
                 Vertex3 = cen + ori.Multiply(trans * orinv.Multiply(v3 - cen));
@@ -4142,8 +4144,8 @@ namespace CodeWalker.GameFiles
                 var v3 = Vertex3;
                 var v4 = Vertex4;
                 var dir = (v1+v4) - (v2+v3);
-                var up = Vector3.Normalize((v3+v4) - (v1+v2));
-                var ori = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, dir, up));
+                var up = MathCompat.Normalize((v3+v4) - (v1+v2));
+                var ori = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, dir, up));
                 OrientationCached = ori;
                 return ori;
             }
@@ -4154,7 +4156,7 @@ namespace CodeWalker.GameFiles
                 var v3 = Vertex3;
                 var v4 = Vertex4;
                 var cen = (v1 + v2 + v3 + v4) * 0.25f;
-                var trans = value * Quaternion.Invert(Orientation);
+                var trans = value * MathCompat.Invert(Orientation);
                 Vertex1 = cen + trans.Multiply(v1 - cen);
                 Vertex2 = cen + trans.Multiply(v2 - cen);
                 Vertex3 = cen + trans.Multiply(v3 - cen);
@@ -4275,14 +4277,14 @@ namespace CodeWalker.GameFiles
         {
             get
             {
-                return Vector3.Min(Vertex1, Vertex2) - cylinderRadius;//not perfect but meh
+                return MathCompat.Min(Vertex1, Vertex2) - new Vector3(cylinderRadius);//not perfect but meh
             }
         }
         public override Vector3 BoxMax
         {
             get
             {
-                return Vector3.Max(Vertex1, Vertex2) + cylinderRadius;//not perfect but meh
+                return MathCompat.Max(Vertex1, Vertex2) + new Vector3(cylinderRadius);//not perfect but meh
             }
         }
         public override Vector3 Scale
@@ -4300,7 +4302,7 @@ namespace CodeWalker.GameFiles
                 var cen = (v1 + v2) * 0.5f;
                 var trans = value / Scale;
                 var ori = Orientation;
-                var orinv = Quaternion.Invert(ori);
+                var orinv = MathCompat.Invert(ori);
                 Vertex1 = cen + ori.Multiply(trans * orinv.Multiply(v1 - cen));
                 Vertex2 = cen + ori.Multiply(trans * orinv.Multiply(v2 - cen));
                 cylinderRadius = trans.X * cylinderRadius;
@@ -4328,8 +4330,8 @@ namespace CodeWalker.GameFiles
                 var v1 = Vertex1;
                 var v2 = Vertex2;
                 var dir = v2 - v1;
-                var up = Vector3.Normalize(dir.GetPerpVec());
-                var ori = Quaternion.Invert(Quaternion.LookAtRH(Vector3.Zero, dir, up));
+                var up = MathCompat.Normalize(dir.GetPerpVec());
+                var ori = MathCompat.Invert(MathCompat.LookAtRH(Vector3.Zero, dir, up));
                 OrientationCached = ori;
                 return ori;
             }
@@ -4338,7 +4340,7 @@ namespace CodeWalker.GameFiles
                 var v1 = Vertex1;
                 var v2 = Vertex2;
                 var cen = (v1 + v2) * 0.5f;
-                var trans = value * Quaternion.Invert(Orientation);
+                var trans = value * MathCompat.Invert(Orientation);
                 Vertex1 = cen + trans.Multiply(v1 - cen);
                 Vertex2 = cen + trans.Multiply(v2 - cen);
                 OrientationCached = value;
@@ -4812,15 +4814,15 @@ namespace CodeWalker.GameFiles
                 var item = items[i];
                 if (item == null) continue;
                 iteml.Add(item);
-                min = Vector3.Min(min, item.Min);
-                max = Vector3.Max(max, item.Max);
+                min = MathCompat.Min(min, item.Min);
+                max = MathCompat.Max(max, item.Max);
             }
             var cen = (min + max) * 0.5f;
             bvh.BoundingBoxMin = new Vector4(min, float.NaN);
             bvh.BoundingBoxMax = new Vector4(max, float.NaN);
             bvh.BoundingBoxCenter = new Vector4(cen, float.NaN);
-            bvh.Quantum = new Vector4(Vector3.Max((min - cen).Abs(), (max - cen).Abs()) / 32767.0f, float.NaN);
-            bvh.QuantumInverse = new Vector4(1.0f / bvh.Quantum.XYZ(), float.NaN);
+            bvh.Quantum = new Vector4(MathCompat.Max((min - cen).Abs(), (max - cen).Abs()) / 32767.0f, float.NaN);
+            bvh.QuantumInverse = new Vector4(new Vector3(1.0f) / bvh.Quantum.XYZ(), float.NaN);
 
             var root = new BVHBuilderNode();
             root.Items = iteml.ToList();
@@ -5049,8 +5051,8 @@ namespace CodeWalker.GameFiles
             {
                 foreach (var item in Items)
                 {
-                    min = Vector3.Min(min, item.Min);
-                    max = Vector3.Max(max, item.Max);
+                    min = MathCompat.Min(min, item.Min);
+                    max = MathCompat.Max(max, item.Max);
                 }
             }
             if (Children != null)
@@ -5058,8 +5060,8 @@ namespace CodeWalker.GameFiles
                 foreach (var child in Children)
                 {
                     child.UpdateMinMax();
-                    min = Vector3.Min(min, child.Min);
-                    max = Vector3.Max(max, child.Max);
+                    min = MathCompat.Min(min, child.Min);
+                    max = MathCompat.Max(max, child.Max);
                 }
             }
             Min = min;

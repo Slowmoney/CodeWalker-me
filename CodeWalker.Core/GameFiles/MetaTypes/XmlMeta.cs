@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 namespace CodeWalker.GameFiles
 {

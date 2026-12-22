@@ -9,8 +9,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX;
-using Color = SharpDX.Color;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Color = CodeWalker.Mathematics.Color;
+using Half = CodeWalker.Mathematics.Half;
 
 namespace CodeWalker
 {

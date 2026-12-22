@@ -1,4 +1,6 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1607,10 +1609,10 @@ namespace CodeWalker.GameFiles
 
                     bone.UpdateAnimTransform();
                     bone.AbsTransform = bone.AnimTransform;
-                    bone.BindTransformInv = (i < (TransformationsInverted?.Length ?? 0)) ? TransformationsInverted[i] : Matrix.Invert(bone.AnimTransform);
+                    bone.BindTransformInv = (i < (TransformationsInverted?.Length ?? 0)) ? TransformationsInverted[i] : MathCompat.Invert(bone.AnimTransform);
                     bone.BindTransformInv.M44 = 1.0f;
                     bone.UpdateSkinTransform();
-                    bone.TransformUnk = (i < (Transformations?.Length ?? 0)) ? Transformations[i].Column4 : Vector4.Zero;//still dont know what this is
+                    bone.TransformUnk = (i < (Transformations?.Length ?? 0)) ? Transformations[i].Column4() : Vector4.Zero;//still dont know what this is
                 }
                 bonesSorted.Sort((a, b) => a.Index.CompareTo(b.Index));
                 BonesSorted = bonesSorted.ToArray();
@@ -1853,9 +1855,9 @@ namespace CodeWalker.GameFiles
                     var pos = bone.Translation;
                     var ori = bone.Rotation;
                     var sca = bone.Scale;
-                    var m = Matrix.AffineTransformation(1.0f, ori, pos);//(local transform)
-                    m.ScaleVector *= sca;
-                    m.Column4 = bone.TransformUnk;// new Vector4(0, 4, -3, 0);//???
+                    var m = MathCompat.AffineTransformation(1.0f, ori, pos);//(local transform)
+                    m.SetScaleVector(m.ScaleVector() * sca);
+                    m.SetColumn4(bone.TransformUnk);// new Vector4(0, 4, -3, 0);//???
 
                     var pbone = bone.Parent;
                     while (pbone != null)
@@ -1864,9 +1866,9 @@ namespace CodeWalker.GameFiles
                         ori = pbone.Rotation * ori;
                         pbone = pbone.Parent;
                     }
-                    var m2 = Matrix.AffineTransformation(1.0f, ori, pos);//(global transform)
-                    var mi = Matrix.Invert(m2);
-                    mi.Column4 = Vector4.Zero;
+                    var m2 = MathCompat.AffineTransformation(1.0f, ori, pos);//(global transform)
+                    var mi = MathCompat.Invert(m2);
+                    mi.SetColumn4(Vector4.Zero);
 
                     transforms.Add(m);
                     transformsinv.Add(mi);
@@ -1955,9 +1957,9 @@ namespace CodeWalker.GameFiles
                 var bone = Bones.Items[i];
                 Matrix b = bone.SkinTransform;
                 Matrix3_s bt = new Matrix3_s();
-                bt.Row1 = b.Column1;
-                bt.Row2 = b.Column2;
-                bt.Row3 = b.Column3;
+                bt.Row1 = b.Column1();
+                bt.Row2 = b.Column2();
+                bt.Row3 = b.Column3();
                 BoneTransforms[i] = bt;
             }
         }
@@ -2615,7 +2617,7 @@ namespace CodeWalker.GameFiles
         public override void Read(ResourceDataReader reader, params object[] parameters)
         {
             // read structure data
-            this.Rotation = new Quaternion(reader.ReadVector4());
+            this.Rotation = (reader.ReadVector4()).ToQuaternion();
             this.Translation = reader.ReadVector3();
             this.Unknown_1Ch = reader.ReadUInt32();
             this.Scale = reader.ReadVector3();
@@ -2719,14 +2721,14 @@ namespace CodeWalker.GameFiles
 
         public void UpdateAnimTransform()
         {
-            AnimTransform = Matrix.AffineTransformation(1.0f, AnimRotation, AnimTranslation);
-            AnimTransform.ScaleVector *= AnimScale;
+            AnimTransform = MathCompat.AffineTransformation(1.0f, AnimRotation, AnimTranslation);
+            AnimTransform.SetScaleVector(AnimTransform.ScaleVector() * AnimScale);
             if (Parent != null)
             {
                 AnimTransform = AnimTransform * Parent.AnimTransform;
             }
 
-            ////AnimTransform = Matrix.AffineTransformation(1.0f, AnimRotation, AnimTranslation);//(local transform)
+            ////AnimTransform = MathCompat.AffineTransformation(1.0f, AnimRotation, AnimTranslation);//(local transform)
 
             //var pos = AnimTranslation;
             //var ori = AnimRotation;
@@ -2738,7 +2740,7 @@ namespace CodeWalker.GameFiles
             //    ori = pbone.AnimRotation * ori;
             //    pbone = pbone.Parent;
             //}
-            //AnimTransform = Matrix.AffineTransformation(1.0f, ori, pos);//(global transform)
+            //AnimTransform = MathCompat.AffineTransformation(1.0f, ori, pos);//(global transform)
             //AnimTransform.ScaleVector *= sca;
         }
         public void UpdateSkinTransform()
@@ -3613,8 +3615,8 @@ namespace CodeWalker.GameFiles
                 {
                     aabbs.Add(geom.AABB);
                     shids.Add(geom.ShaderID);
-                    min = Vector4.Min(min, geom.AABB.Min);
-                    max = Vector4.Max(max, geom.AABB.Max);
+                    min = MathCompat.Min(min, geom.AABB.Min);
+                    max = MathCompat.Max(max, geom.AABB.Max);
                 }
                 GeometriesCount1 = GeometriesCount2 = GeometriesCount3 = (ushort)geoms.Length;
             }
@@ -5743,23 +5745,23 @@ namespace CodeWalker.GameFiles
                         return Quaternion.Identity;
                     case LightType.Spot:
                     case LightType.Capsule:
-                        tx = Vector3.Normalize(Tangent);
-                        ty = Vector3.Normalize(Vector3.Cross(Direction, Tangent));
+                        tx = MathCompat.Normalize(Tangent);
+                        ty = MathCompat.Normalize(Vector3.Cross(Direction, Tangent));
                         break;
                 }
 
                 var m = new Matrix();
-                m.Row1 = new Vector4(tx, 0);
-                m.Row2 = new Vector4(ty, 0);
-                m.Row3 = new Vector4(Direction, 0);
-                return Quaternion.RotationMatrix(m);
+                m.SetRow1(new Vector4(tx, 0));
+                m.SetRow2(new Vector4(ty, 0));
+                m.SetRow3(new Vector4(Direction, 0));
+                return MathCompat.RotationMatrix(m);
             }
             set
             {
-                var inv = Quaternion.Invert(Orientation);
+                var inv = MathCompat.Invert(Orientation);
                 var delta = value * inv;
-                Direction = Vector3.Normalize(delta.Multiply(Direction));
-                Tangent = Vector3.Normalize(delta.Multiply(Tangent));
+                Direction = MathCompat.Normalize(delta.Multiply(Direction));
+                Tangent = MathCompat.Normalize(delta.Multiply(Tangent));
             }
         }
 

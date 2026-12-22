@@ -5,7 +5,8 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 
 namespace CodeWalker.World
 {

@@ -1,5 +1,6 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -214,7 +215,7 @@ namespace CodeWalker.World
             YDirection = Xml.GetChildFloatAttribute(node, "YDirection", "value");
 
             float angl = (float)Math.Atan2(YDirection, XDirection);
-            WaveOrientation = Quaternion.RotationYawPitchRoll(0.0f, 0.0f, angl);
+            WaveOrientation = MathCompat.RotationYawPitchRoll(0.0f, 0.0f, angl);
 
             /*
             <minX value="1664" />

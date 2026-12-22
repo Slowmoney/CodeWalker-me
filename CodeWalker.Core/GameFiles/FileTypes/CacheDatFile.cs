@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -471,8 +472,8 @@ namespace CodeWalker.GameFiles
         public override string ToString()
         {
             return Name.ToString() + ", " +
-                   Min.ToString() + ", " +
-                   Max.ToString() + ", " +
+                   MathCompat.ToText(Min) + ", " +
+                   MathCompat.ToText(Max) + ", " +
                    Layer.ToString();
         }
     }
@@ -772,10 +773,10 @@ namespace CodeWalker.GameFiles
                    Unk03.ToString() + ", " +
                    Name.ToString() + ", " +
                    Parent.ToString() + ", " +
-                   Position.ToString() + ", " +
-                   Orientation.ToString() + ", " +
-                   BBMin.ToString() + ", " +
-                   BBMax.ToString() + ", " +
+                   MathCompat.ToText(Position) + ", " +
+                   MathCompat.ToText(Orientation) + ", " +
+                   MathCompat.ToText(BBMin) + ", " +
+                   MathCompat.ToText(BBMax) + ", " +
                    Unk11.ToString() + ", " +
                    Unk12.ToString() + ", " +
                    Unk13.ToString() + ", " +
@@ -940,10 +941,10 @@ namespace CodeWalker.GameFiles
             return Name.ToString() + ", " +
                    ParentName.ToString() + ", " +
                    ContentFlags.ToString() + ", " +
-                   streamingExtentsMin.ToString() + ", " +
-                   streamingExtentsMax.ToString() + ", " +
-                   entitiesExtentsMin.ToString() + ", " +
-                   entitiesExtentsMax.ToString();// + ", " +
+                   MathCompat.ToText(streamingExtentsMin) + ", " +
+                   MathCompat.ToText(streamingExtentsMax) + ", " +
+                   MathCompat.ToText(entitiesExtentsMin) + ", " +
+                   MathCompat.ToText(entitiesExtentsMax);// + ", " +
         }
     }
 

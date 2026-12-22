@@ -1,4 +1,5 @@
-﻿using SharpDX;
+﻿using System.Numerics;
+using CodeWalker.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -2876,7 +2877,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return JenkIndex.GetString(archetypeName) + ": " + JenkIndex.GetString(guid) + ": " + position.ToString();
+            return JenkIndex.GetString(archetypeName) + ": " + JenkIndex.GetString(guid) + ": " + MathCompat.ToText(position);
         }
     }
     [TC(typeof(EXP))] public class MCEntityDef : MetaWrapper
@@ -3072,7 +3073,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return carModel.ToString() + ", " + position.ToString() + ", " + popGroup.ToString() + ", " + livery.ToString();
+            return carModel.ToString() + ", " + MathCompat.ToText(position) + ", " + popGroup.ToString() + ", " + livery.ToString();
         }
     }
 
@@ -3342,7 +3343,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return "CExtensionDefAudioEmitter - " + name.ToString() + ": " + effectHash.ToString() + ": " + offsetPosition.ToString();
+            return "CExtensionDefAudioEmitter - " + name.ToString() + ": " + effectHash.ToString() + ": " + MathCompat.ToText(offsetPosition);
         }
     }
     [TC(typeof(EXP))] public class MCExtensionDefAudioEmitter : MetaWrapper
@@ -3768,7 +3769,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return position.ToString() + ", " + rotationZ.ToString();
+            return MathCompat.ToText(position) + ", " + rotationZ.ToString();
         }
     }
     [TC(typeof(EXP))] public class MCExtensionDefScript : MetaWrapper
@@ -4069,7 +4070,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return "CExtensionDefDoor - " + name.ToString() + ", " + audioHash.ToString() + ", " + offsetPosition.ToString() + ", " + limitAngle.ToString();
+            return "CExtensionDefDoor - " + name.ToString() + ", " + audioHash.ToString() + ", " + MathCompat.ToText(offsetPosition) + ", " + limitAngle.ToString();
         }
     }
     [TC(typeof(EXP))] public class MCExtensionDefDoor : MetaWrapper
@@ -4163,7 +4164,7 @@ namespace CodeWalker.GameFiles
         public bool ShortRange { get { return _Data.shortRange == 1; } set { _Data.shortRange = (byte)(value ? 1 : 0); } }
 
         public Vector3 Position { get { return _Data.offsetPosition + ParentPosition; } set { _Data.offsetPosition = value - ParentPosition; } }
-        public Quaternion Orientation { get { return new Quaternion(_Data.offsetRotation);  } set { _Data.offsetRotation = value.ToVector4(); } }
+        public Quaternion Orientation { get { return (_Data.offsetRotation).ToQuaternion();  } set { _Data.offsetRotation = value.ToVector4(); } }
 
         public MCExtensionDefSpawnPoint() { }
         public MCExtensionDefSpawnPoint(MCScenarioPointRegion region, Meta meta, CExtensionDefSpawnPoint data, object parent)
@@ -4560,7 +4561,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return "min: " + min.ToString() + ", max: " + max.ToString();
+            return "min: " + MathCompat.ToText(min) + ", max: " + MathCompat.ToText(max);
         }
         public void SwapEnd()
         {
@@ -4575,7 +4576,7 @@ namespace CodeWalker.GameFiles
 
         public override string ToString()
         {
-            return centerAndRadius.ToString();
+            return MathCompat.ToText(centerAndRadius);
         }
     }
 
@@ -5207,7 +5208,7 @@ namespace CodeWalker.GameFiles
         public float Direction { get { return _Data.vPositionAndDirection.W; } set { _Data.vPositionAndDirection = new Vector4(Position, value); } }
         public Quaternion Orientation
         {
-            get { return Quaternion.RotationAxis(Vector3.UnitZ, Direction); }
+            get { return MathCompat.RotationAxis(Vector3.UnitZ, Direction); }
             set
             {
                 Vector3 dir = value.Multiply(Vector3.UnitX);

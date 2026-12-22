@@ -1,5 +1,7 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -52,7 +54,7 @@ namespace CodeWalker.World
 
         public Vector3 ForwardVec;
 
-        public Quaternion CameraOrientation = Quaternion.LookAtLH(Vector3.Zero, Vector3.Up, Vector3.ForwardLH);
+        public Quaternion CameraOrientation = MathCompat.LookAtLH(Vector3.Zero, MathCompat.Up, MathCompat.ForwardLH);
         public Entity CameraEntity = new Entity();
 
         public bool OnGround = false;
@@ -67,7 +69,7 @@ namespace CodeWalker.World
 
             ForwardVec = Vector3.UnitY;
             CameraEntity.Orientation = CameraOrientation;
-            CameraEntity.OrientationInv = Quaternion.Invert(Orientation);
+            CameraEntity.OrientationInv = MathCompat.Invert(Orientation);
         }
 
         public override void PreUpdate(float elapsed)
@@ -150,7 +152,7 @@ namespace CodeWalker.World
                 float absvel = fdisp / Math.Max(elapsed, 0.0001f);
                 Velocity = dispdir * absvel;
 
-                //Vector3 veldir = Vector3.Normalize(Position - oldpos);
+                //Vector3 veldir = MathCompat.Normalize(Position - oldpos);
                 //float vellen = (collpos - oldpos).Length() / Math.Max(elapsed, 0.0001f);
                 //Velocity = veldir * vellen;
 
@@ -187,9 +189,9 @@ namespace CodeWalker.World
         private void SetOrientation(Quaternion ori)
         {
             Orientation = ori;
-            OrientationInv = Quaternion.Invert(Orientation);
+            OrientationInv = MathCompat.Invert(Orientation);
             CameraEntity.Orientation = Quaternion.Multiply(Orientation, CameraOrientation);
-            CameraEntity.OrientationInv = Quaternion.Invert(Orientation);
+            CameraEntity.OrientationInv = MathCompat.Invert(Orientation);
         }
 
     }

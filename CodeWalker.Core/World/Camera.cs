@@ -1,4 +1,6 @@
-using SharpDX;
+using System.Numerics;
+using CodeWalker.Mathematics;
+using Matrix = System.Numerics.Matrix4x4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -44,7 +46,7 @@ namespace CodeWalker.World
         public float ZNear = 0.01f;
         public float ZFar = 100000.0f;
         public Entity FollowEntity = null;
-        public Vector3 LocalLookAt = Vector3.ForwardLH;
+        public Vector3 LocalLookAt = MathCompat.ForwardLH;
         public float VOffset = 0.0f;
         public bool UpdateProj = true;
         public bool IsMapView = false;
@@ -53,8 +55,8 @@ namespace CodeWalker.World
         public float OrthographicTargetSize = 20.0f;
         public Matrix ProjMatrix = Matrix.Identity;
         public Vector3 Position = Vector3.Zero;
-        public Vector3 UpDirection = Vector3.Up;
-        public Vector3 ViewDirection = Vector3.ForwardLH;
+        public Vector3 UpDirection = MathCompat.Up;
+        public Vector3 ViewDirection = MathCompat.ForwardLH;
         public Quaternion ViewQuaternion = Quaternion.Identity;
         public Quaternion ViewInvQuaternion = Quaternion.Identity;
         public Matrix ViewMatrix = Matrix.Identity;
@@ -131,7 +133,7 @@ namespace CodeWalker.World
         {
             const float ythresh = 1.55f;
             const float nythresh = -1.55f;
-            Vector3 up = Vector3.Up;// new Vector3(0.0f, 1.0f, 0.0f);
+            Vector3 up = MathCompat.Up;// new Vector3(0.0f, 1.0f, 0.0f);
             if (TargetRotation.Y > ythresh) TargetRotation.Y = ythresh;
             if (TargetRotation.Y < nythresh) TargetRotation.Y = nythresh;
             float sv = Math.Min(Smoothness * elapsed, 1.0f);
@@ -205,27 +207,27 @@ namespace CodeWalker.World
                 }
                 LocalLookAt = (rdir * CurrentDistance) + lookat;
                 Position = cpos + LocalLookAt;
-                ViewDirection = Vector3.Normalize(-rdir);
+                ViewDirection = MathCompat.Normalize(-rdir);
                 UpDirection = up;
             }
 
 
             //M16FLookAt(LocalProjection.ViewMatrix, V3F(0.0f, 0.0f, 0.0f), LocalProjection.ViewDirection, LocalProjection.UpDirection);
-            ViewQuaternion = Quaternion.LookAtRH(Vector3.Zero, ViewDirection, UpDirection);
-            ViewInvQuaternion = Quaternion.Invert(ViewQuaternion);
+            ViewQuaternion = MathCompat.LookAtRH(Vector3.Zero, ViewDirection, UpDirection);
+            ViewInvQuaternion = MathCompat.Invert(ViewQuaternion);
             ViewMatrix = ViewQuaternion.ToMatrix();
-            ViewInvMatrix = Matrix.Invert(ViewMatrix);
+            ViewInvMatrix = MathCompat.Invert(ViewMatrix);
 
         }
         private void UpdateProjMatrix()
         {
             if (IsMapView)
             {
-                ProjMatrix = Matrix.OrthoRH(AspectRatio * OrthographicSize, OrthographicSize, 3000.0f, 1.0f);
+                ProjMatrix = MathCompat.OrthoRH(AspectRatio * OrthographicSize, OrthographicSize, 3000.0f, 1.0f);
             }
             else if (IsOrthographic)
             {
-                ProjMatrix = Matrix.OrthoRH(AspectRatio * OrthographicSize, OrthographicSize, ZFar, ZNear);
+                ProjMatrix = MathCompat.OrthoRH(AspectRatio * OrthographicSize, OrthographicSize, ZFar, ZNear);
             }
             else
             {
@@ -243,7 +245,7 @@ namespace CodeWalker.World
                 fardist = Math.Max(fardist, neardist * 1000.0f);
                 fardist = Math.Min(fardist, ZFar); //never exceed what the user configured
 
-                ProjMatrix = Matrix.PerspectiveFovRH(FieldOfView, AspectRatio, fardist, neardist);
+                ProjMatrix = MathCompat.PerspectiveFovRH(FieldOfView, AspectRatio, fardist, neardist);
             }
             //ProjMatrix._33/=ZFar;
             //ProjMatrix._43/=ZFar;
@@ -254,11 +256,11 @@ namespace CodeWalker.World
             float mx = MouseX;
             float my = MouseY;
             ViewProjMatrix = Matrix.Multiply(ViewMatrix, ProjMatrix);
-            ViewProjInvMatrix = Matrix.Invert(ViewProjMatrix);
+            ViewProjInvMatrix = MathCompat.Invert(ViewProjMatrix);
             MouseRayNear = ViewProjInvMatrix.MultiplyW(new Vector3(mx, my, 1.0f));
             MouseRayFar = ViewProjInvMatrix.MultiplyW(new Vector3(mx, my, 0.0f));
             MouseRay.Position = Vector3.Zero;
-            MouseRay.Direction = Vector3.Normalize(MouseRayFar - MouseRayNear);
+            MouseRay.Direction = MathCompat.Normalize(MouseRayFar - MouseRayNear);
             if (IsMapView || IsOrthographic)
             {
                 MouseRay.Position = MouseRayNear;
@@ -428,12 +430,12 @@ namespace CodeWalker.World
         public void Update(ref Matrix vp)
         {
             //left, right, top, bottom, near, far
-            Planes[0] = Plane.Normalize(new Plane((vp.M14 + vp.M11), (vp.M24 + vp.M21), (vp.M34 + vp.M31), (vp.M44 + vp.M41)));
-            Planes[1] = Plane.Normalize(new Plane((vp.M14 - vp.M11), (vp.M24 - vp.M21), (vp.M34 - vp.M31), (vp.M44 - vp.M41)));
-            Planes[2] = Plane.Normalize(new Plane((vp.M14 - vp.M12), (vp.M24 - vp.M22), (vp.M34 - vp.M32), (vp.M44 - vp.M42)));
-            Planes[3] = Plane.Normalize(new Plane((vp.M14 + vp.M12), (vp.M24 + vp.M22), (vp.M34 + vp.M32), (vp.M44 + vp.M42)));
-            Planes[4] = Plane.Normalize(new Plane((vp.M14 - vp.M13), (vp.M24 - vp.M23), (vp.M34 - vp.M33), (vp.M44 - vp.M43)));
-            Planes[5] = Plane.Normalize(new Plane((vp.M13), (vp.M23), (vp.M33), 0.0f));//(vp.M43));
+            Planes[0] = MathCompat.Normalize(new Plane((vp.M14 + vp.M11), (vp.M24 + vp.M21), (vp.M34 + vp.M31), (vp.M44 + vp.M41)));
+            Planes[1] = MathCompat.Normalize(new Plane((vp.M14 - vp.M11), (vp.M24 - vp.M21), (vp.M34 - vp.M31), (vp.M44 - vp.M41)));
+            Planes[2] = MathCompat.Normalize(new Plane((vp.M14 - vp.M12), (vp.M24 - vp.M22), (vp.M34 - vp.M32), (vp.M44 - vp.M42)));
+            Planes[3] = MathCompat.Normalize(new Plane((vp.M14 + vp.M12), (vp.M24 + vp.M22), (vp.M34 + vp.M32), (vp.M44 + vp.M42)));
+            Planes[4] = MathCompat.Normalize(new Plane((vp.M14 - vp.M13), (vp.M24 - vp.M23), (vp.M34 - vp.M33), (vp.M44 - vp.M43)));
+            Planes[5] = MathCompat.Normalize(new Plane((vp.M13), (vp.M23), (vp.M33), 0.0f));//(vp.M43));
         }
 
         //public bool ContainsSphere(ref Vector3 c, float cls, float r)
@@ -446,7 +448,7 @@ namespace CodeWalker.World
         //    float nr = -r;
         //    for (int i = 0; i < 6; i++)
         //    {
-        //        if (Plane.DotCoordinate(Planes[i], c) < nr)
+        //        if (MathCompat.DotCoordinate(Planes[i], c) < nr)
         //        {
         //            return false;
         //        }
@@ -458,7 +460,7 @@ namespace CodeWalker.World
             float nr = -r;
             for (int i = 0; i < 5; i++)
             {
-                if (Plane.DotCoordinate(Planes[i], c) < nr)
+                if (MathCompat.DotCoordinate(Planes[i], c) < nr)
                 {
                     return false;
                 }
